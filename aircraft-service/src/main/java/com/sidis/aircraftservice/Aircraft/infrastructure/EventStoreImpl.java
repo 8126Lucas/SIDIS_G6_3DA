@@ -23,12 +23,13 @@ public class EventStoreImpl {
         AircraftEvent aircraftEvent = new AircraftEvent();
         aircraftEvent.setAggregateId(aggregateId);
         aircraftEvent.setVersion(expectedVersion);
+        aircraftEvent.setSchemaVersion(1);
         aircraftEvent.setEventType(eventType);
         aircraftEvent.setPayload(payloadJson);
         aircraftEvent.setUserId(currentUser);
 
         try {
-            repository.save(aircraftEvent);
+            repository.saveAndFlush(aircraftEvent);
         } catch (DataIntegrityViolationException e) {
             throw new DomainException("Optimal concurrency: Version " + expectedVersion +
                     " has already been modified for aircraft " + aggregateId);

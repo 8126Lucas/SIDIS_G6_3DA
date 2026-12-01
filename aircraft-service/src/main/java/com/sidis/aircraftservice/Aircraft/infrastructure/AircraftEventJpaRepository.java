@@ -10,4 +10,5 @@ import java.util.UUID;
 @Repository
 public interface AircraftEventJpaRepository extends JpaRepository<AircraftEvent, UUID> {
     List<AircraftEvent> findByAggregateIdOrderByVersionAsc(String aggregateId);
+    List<AircraftEvent> findAllByOrderByAggregateIdAscVersionAsc();
 }

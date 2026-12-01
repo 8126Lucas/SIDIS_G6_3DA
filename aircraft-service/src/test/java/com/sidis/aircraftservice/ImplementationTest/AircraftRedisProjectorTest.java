@@ -1,7 +1,9 @@
 package com.sidis.aircraftservice.ImplementationTest;
 
 import com.sidis.aircraftservice.Aircraft.domain.AircraftAvailability;
+import com.sidis.aircraftservice.Aircraft.domain.AircraftEvent;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftRedis;
+import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftEventJpaRepository;
 import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftQueryRepository;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftRedisProjector;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftSyncEvent;
@@ -21,10 +23,10 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class AircraftRedisProjectorTest {
-
+    @Mock
+    private AircraftEventJpaRepository eventRepository;
     @Mock
     private AircraftQueryRepository aircraftQueryRepository;
-
     @InjectMocks
     private AircraftRedisProjector projector;
 
@@ -90,5 +92,52 @@ class AircraftRedisProjectorTest {
         when(aircraftQueryRepository.findById("CS-ERR")).thenReturn(Optional.empty());
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> projector.syncAircraftToRedis(event));
         verify(aircraftQueryRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRebuildRedisFromEventStore() {
+        AircraftEvent e1 = new AircraftEvent();
+        e1.setAggregateId("CS-TUA");
+        e1.setVersion(1);
+        e1.setEventType("AircraftRegistered");
+        e1.setSchemaVersion(1);
+        e1.setPayload("""
+                {
+                  "model": {"modelName": "737-800", "manufacturer": "Boeing"},
+                  "manufacturingDate": "2018-05-10",
+                  "totalOperationalHours": 12500.0,
+                  "totalFlightHours": 9800.0
+                }
+                """);
+
+        AircraftEvent e2 = new AircraftEvent();
+        e2.setAggregateId("CS-TUA");
+        e2.setVersion(2);
+        e2.setEventType("AircraftActivated");
+        e2.setSchemaVersion(1);
+        e2.setPayload("{\"status\": \"AVAILABLE\"}");
+
+        AircraftEvent e3 = new AircraftEvent();
+        e3.setAggregateId("CS-TUA");
+        e3.setVersion(3);
+        e3.setEventType("AircraftFeatureAdded");
+        e3.setSchemaVersion(1);
+        e3.setPayload("{\"feature\": \"Wi-Fi\"}");
+
+        when(eventRepository.findAllByOrderByAggregateIdAscVersionAsc())
+                .thenReturn(List.of(e1, e2, e3));
+        projector.rebuildFromEventStore();
+        verify(aircraftQueryRepository).deleteAll();
+        ArgumentCaptor<AircraftRedis> captor = ArgumentCaptor.forClass(AircraftRedis.class);
+        verify(aircraftQueryRepository).save(captor.capture());
+
+        AircraftRedis rebuilt = captor.getValue();
+        assertThat(rebuilt.getRegistrationNumber()).isEqualTo("CS-TUA");
+        assertThat(rebuilt.getModelName()).isEqualTo("737-800");
+        assertThat(rebuilt.getStatus()).isEqualTo(AircraftAvailability.AVAILABLE);
+        assertThat(rebuilt.getTotalOperationalHours()).isEqualTo(12500.0);
+        assertThat(rebuilt.getTotalFlightHours()).isEqualTo(9800.0);
+        assertThat(rebuilt.getMeanRange()).isEqualTo(0.0);
+        assertThat(rebuilt.getFeatures()).containsExactly("Wi-Fi");
     }
 }

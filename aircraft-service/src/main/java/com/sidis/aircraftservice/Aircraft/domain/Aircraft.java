@@ -1,66 +1,29 @@
 package com.sidis.aircraftservice.Aircraft.domain;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModel;
-import com.sidis.aircraftservice.exceptions.DomainException;
-import jakarta.persistence.*;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-@Entity
-@Table(name = "company_aircrafts")
+
 public class Aircraft {
-    @Id
-    @Column(nullable = false, updatable = false)
+    private static final ObjectMapper objectMapper = new ObjectMapper();
     private String registrationNumber;
-
-    @Version
-    private Long version;
-
-    @ManyToOne(optional = false, fetch = FetchType.LAZY)
-    @JoinColumn(name = "model_id")
+    private Integer version = 0;
     private AircraftModel model;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
     private AircraftAvailability status;
-
-    @Column(nullable = false)
     private LocalDate manufacturingDate;
-
-    @Column(nullable = false)
     private Double totalOperationalHours;
-
-    @Column(nullable = false)
     private Double totalFlightHours;
-
     private Double meanRange;
-
-    @ElementCollection(fetch = FetchType.EAGER)
-    @CollectionTable(
-            name = "aircraft_features",
-            joinColumns = @JoinColumn(name = "registration_number")
-    )
-    @Column(name = "feature")
     private List<String> features = new ArrayList<>();
-
-    @Embedded
     private SeatingPack seatingPack;
-
-    @OneToMany(
-            mappedBy = "aircraft",
-            cascade = CascadeType.ALL,
-            orphanRemoval = true
-    )
     private List<InstalledComponent> components = new ArrayList<>();
-
-    @OneToMany(
-            mappedBy = "aircraft",
-            cascade = CascadeType.ALL,
-            orphanRemoval = true
-    )
     private List<AircraftCertification> certifications = new ArrayList<>();
 
     protected Aircraft() {}
@@ -74,6 +37,105 @@ public class Aircraft {
         this.totalFlightHours = totalFlightHours;
         this.meanRange=0.0;
         this.status = AircraftAvailability.INACTIVE;
+    }
+
+    public static Aircraft rehydrate(List<AircraftEvent> history) {
+        Aircraft aircraft = new Aircraft();
+        for (AircraftEvent event : history) {
+            aircraft.apply(event);
+        }
+        return aircraft;
+    }
+    private void apply(AircraftEvent event) {
+        this.version = event.getVersion();
+        this.registrationNumber = event.getAggregateId();
+
+        try {
+            JsonNode payload = AircraftEventUpcaster.upcast(event);
+            switch (event.getEventType()) {
+                case "AircraftRegistered":
+                    if (payload.hasNonNull("model")) {
+                        this.model = objectMapper.treeToValue(payload.get("model"), AircraftModel.class);
+                    }
+                    if (payload.hasNonNull("manufacturingDate")) {
+                        this.manufacturingDate = LocalDate.parse(payload.get("manufacturingDate").asText());
+                    }
+                    if (payload.hasNonNull("totalOperationalHours")) {
+                        this.totalOperationalHours = payload.get("totalOperationalHours").asDouble();
+                    }
+                    if (payload.hasNonNull("totalFlightHours")) {
+                        this.totalFlightHours = payload.get("totalFlightHours").asDouble();
+                    }
+                    if (payload.hasNonNull("meanRange")) {
+                        this.meanRange = payload.get("meanRange").asDouble();
+                    }
+                    if (payload.hasNonNull("status")) {
+                        this.status = AircraftAvailability.valueOf(payload.get("status").asText());
+                    } else if (this.status == null) {
+                        this.status = AircraftAvailability.INACTIVE;
+                    }
+                    break;
+
+                case "AircraftSentToMaintenance":
+                    this.status = AircraftAvailability.MAINTENANCE;
+                    break;
+                case "AircraftActivated":
+                    this.status = AircraftAvailability.AVAILABLE;
+                    break;
+                case "AircraftRetired":
+                case "AircraftDeactivated":
+                    this.status = AircraftAvailability.INACTIVE;
+                    break;
+                case "AircraftSentInFlight":
+                    this.status = AircraftAvailability.IN_FLIGHT;
+                    break;
+
+                case "AircraftOperationalHoursUpdated":
+                    this.totalOperationalHours += payload.get("additionalHours").asDouble();
+                    break;
+                case "AircraftFlightHoursUpdated":
+                    this.totalFlightHours += payload.get("additionalHours").asDouble();
+                    break;
+                case "AircraftMeanRangeUpdated":
+                    this.meanRange += payload.get("newMeanRange").asDouble();
+                    break;
+
+                case "AircraftComponentInstalled":
+                    InstalledComponent newComponent = objectMapper.treeToValue(payload.get("component"), InstalledComponent.class);
+                    this.components.add(newComponent);
+                    break;
+                case "AircraftComponentRemoved":
+                    String serialToRemove = payload.get("serialNumber").asText();
+                    this.components.removeIf(c -> c.getSerialNumber().equals(serialToRemove));
+                    break;
+                case "AircraftCertificationAdded":
+                    AircraftCertification newCert = objectMapper.treeToValue(payload.get("certification"), AircraftCertification.class);
+                    this.certifications.add(newCert);
+                    break;
+                case "AircraftFeatureAdded":
+                    String feature = payload.get("feature").asText();
+                    if (!this.features.contains(feature)) {
+                        this.features.add(feature);
+                    }
+                    break;
+                case "AircraftSpecsUpdated":
+                    if (payload.hasNonNull("seatingPack")) {
+                        this.seatingPack = objectMapper.treeToValue(payload.get("seatingPack"), SeatingPack.class);
+                    }
+                    if (payload.hasNonNull("meanRange")) {
+                        this.meanRange = payload.get("meanRange").asDouble();
+                    }
+                    break;
+
+                default:
+                    throw new IllegalArgumentException("Unsupported aircraft event type: " + event.getEventType());
+            }
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(
+                    "Failed to deserialize payload for event " + event.getId() + " (type: " + event.getEventType() + ")",
+                    e
+            );
+        }
     }
 
     public void sendToMaintenance() {
@@ -109,7 +171,6 @@ public class Aircraft {
             );
         }
         components.add(component);
-        component.setAircraft(this);
     }
 
     public void removeComponent(InstalledComponent component) {
@@ -119,7 +180,6 @@ public class Aircraft {
             );
         }
         components.remove(component);
-        component.setAircraft(null);
     }
 
     public void addCertification(AircraftCertification certification) {
@@ -129,7 +189,6 @@ public class Aircraft {
             );
         }
         certifications.add(certification);
-        certification.setAircraft(this);
     }
 
     public void configureSeating(SeatingPack seatingPack) {
@@ -230,4 +289,6 @@ public class Aircraft {
             );
         }
     }
+
+    public Integer getVersion() {return this.version;}
 }

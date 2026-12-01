@@ -1,7 +1,10 @@
 package com.sidis.aircraftservice;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sidis.aircraftservice.Aircraft.domain.*;
-import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftCommandRepository;
+import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftEventJpaRepository;
+import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModel;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecs;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecsRedis;
@@ -21,18 +24,23 @@ import java.time.LocalDate;
 import java.util.*;
 
 @Component
-//@Profile("dev")
 public class Bootstrap implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(Bootstrap.class);
     private final AircraftModelCommandRepository aircraftModelRepository;
-    private final AircraftCommandRepository aircraftRepository;
+    private final EventStoreImpl eventStore;
+    private final AircraftEventJpaRepository eventRepository;
+    private final ObjectMapper objectMapper;
     private final RabbitTemplate rabbitTemplate;
 
     public Bootstrap(AircraftModelCommandRepository aircraftModelRepository,
-                     AircraftCommandRepository aircraftRepository,
+                     EventStoreImpl eventStore,
+                     AircraftEventJpaRepository eventRepository,
+                     ObjectMapper objectMapper,
                      RabbitTemplate rabbitTemplate) {
         this.aircraftModelRepository = aircraftModelRepository;
-        this.aircraftRepository = aircraftRepository;
+        this.eventStore = eventStore;
+        this.eventRepository = eventRepository;
+        this.objectMapper = objectMapper;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -40,9 +48,8 @@ public class Bootstrap implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         if (aircraftModelRepository.count() == 0) seedAircraftModels();
-        if (aircraftRepository.count() == 0) seedAircraft();
+        if (eventRepository.count() == 0) seedAircraft();
         republishModels();
-        republishAircrafts();
     }
     
     private void republishModels() {
@@ -60,20 +67,7 @@ public class Bootstrap implements ApplicationRunner {
         }
         log.info("Republished {} models", models.size());
     }
-    
-    private void republishAircrafts() {
-        List<Aircraft> aircrafts = aircraftRepository.findAll();
-        for (Aircraft aircraft : aircrafts) {
-            rabbitTemplate.convertAndSend(RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME,
-                    "aircraft.event.created",
-                    new AircraftSyncEvent(aircraft.getRegistrationNumber(),
-                            aircraft.getModel().getModelName(), aircraft.getStatus().name(),
-                            aircraft.getManufacturingDate(), aircraft.getTotalOperationalHours(),
-                            aircraft.getTotalFlightHours(), aircraft.getMeanRange(),
-                            aircraft.getFeatures()));
-        }
-        log.info("Republished {} aircrafts", aircrafts.size());
-    }
+
 
     private void seedAircraftModels() {
         List<AircraftModel> initialAircraftModels = List.of(
@@ -177,169 +171,226 @@ public class Bootstrap implements ApplicationRunner {
                 .findByModelName("737-800")
                 .orElseThrow();
 
-        Aircraft a1 = new Aircraft("CS-TUA", b737,
-                LocalDate.of(2018, 5, 10),
-                12500.0,
-                9800.0);
+        new AircraftHistorySimulator("CS-TUA", b737, LocalDate.of(2018, 5, 10), 12500.0, 9800.0)
+                .configureSeating(new SeatingPack(189, "3-3"))
+                .addFeature("Wi-Fi")
+                .addFeature("USB Charging")
+                .addCertification(new AircraftCertification(
+                        "EASA Safety Compliance Approval", "SAFETY",
+                        LocalDate.of(2023, 6, 1), LocalDate.of(2026, 6, 1)))
+                .installComponent(new InstalledComponent(
+                        "CFM56-7B-001", "CFM56-7B", "ACTIVE"))
+                .retireAircraft()
+                .publishSyncEvent();
 
-        a1.configureSeating(new SeatingPack(189, "3-3"));
-        a1.addFeature("Wi-Fi");
-        a1.addFeature("USB Charging");
-        a1.addCertification(new AircraftCertification(
-                "EASA Safety Compliance Approval",
-                "SAFETY",
-                LocalDate.of(2023, 6, 1),
-                LocalDate.of(2026, 6, 1)
-        ));
-        a1.installComponent(new InstalledComponent(
-                "CFM56-7B-001",
-                "CFM56-7B",
-                "ACTIVE",
-                a1
-        ));
-        a1.retireAircraft();
+        new AircraftHistorySimulator("D-ABXA", b737, LocalDate.of(2016, 2, 18), 18500.0, 14200.0)
+                .configureSeating(new SeatingPack(189, "3-3"))
+                .addFeature("Wi-Fi")
+                .addCertification(new AircraftCertification(
+                        "ICAO Operational Certification", "OPERATIONAL",
+                        LocalDate.of(2021, 1, 10), LocalDate.of(2024, 1, 10)))
+                .installComponent(new InstalledComponent(
+                        "CFM56-7B-002", "CFM56-7B", "ACTIVE"))
+                .activateAircraft()
+                .publishSyncEvent();
 
-        Aircraft a2 = new Aircraft("D-ABXA", b737,
-                LocalDate.of(2016, 2, 18),
-                18500.0,
-                14200.0);
-
-        a2.configureSeating(new SeatingPack(189, "3-3"));
-        a2.addFeature("Wi-Fi");
-        a2.addCertification(new AircraftCertification(
-                "ICAO Operational Certification",
-                "OPERATIONAL",
-                LocalDate.of(2021, 1, 10),
-                LocalDate.of(2024, 1, 10)
-        ));
-        a2.installComponent(new InstalledComponent(
-                "CFM56-7B-002",
-                "CFM56-7B",
-                "ACTIVE",
-                a2
-        ));
-        a2.activateAircraft();
 
         AircraftModel a320 = aircraftModelRepository
                 .findByModelName("A320neo")
                 .orElseThrow();
 
-        Aircraft medium = new Aircraft(
-                "TEST-002",
-                a320,
-                LocalDate.of(2022, 1, 1),
-                1000.0,
-                800.0
-        );
+        new AircraftHistorySimulator("TEST-002", a320, LocalDate.of(2022, 1, 1), 1000.0, 800.0)
+                .configureSeating(new SeatingPack(180, "3-3"))
+                .publishSyncEvent();
 
-        medium.configureSeating(new SeatingPack(180, "3-3"));
-
-        Aircraft a3 = new Aircraft("F-HXKA", a320,
-                LocalDate.of(2020, 9, 5),
-                8200.0,
-                6100.0);
-
-        a3.configureSeating(new SeatingPack(180, "3-3"));
-        a3.addFeature("Wi-Fi");
-        a3.addFeature("In-flight Entertainment");
-        a3.addCertification(new AircraftCertification(
-                "EASA Airworthiness Certificate",
-                "SAFETY",
-                LocalDate.of(2022, 4, 12),
-                LocalDate.of(2025, 4, 12)
-        ));
-        a3.installComponent(new InstalledComponent(
-                "LEAP-1A-001",
-                "LEAP-1A",
-                "ACTIVE",
-                a3
-        ));
-        a3.sendToMaintenance();
+        new AircraftHistorySimulator("F-HXKA", a320, LocalDate.of(2020, 9, 5), 8200.0, 6100.0)
+                .configureSeating(new SeatingPack(180, "3-3"))
+                .addFeature("Wi-Fi")
+                .addFeature("In-flight Entertainment")
+                .addCertification(new AircraftCertification(
+                        "EASA Airworthiness Certificate",
+                        "SAFETY",
+                        LocalDate.of(2022, 4, 12),
+                        LocalDate.of(2025, 4, 12)))
+                .installComponent(new InstalledComponent("LEAP-1A-001", "LEAP-1A", "ACTIVE"))
+                .sendToMaintenance()
+                .publishSyncEvent();
 
         AircraftModel a321 = aircraftModelRepository
                 .findByModelName("A321neo")
                 .orElseThrow();
 
-        Aircraft a4 = new Aircraft("G-X321", a321,
-                LocalDate.of(2021, 1, 20),
-                5400.0,
-                4100.0);
-
-        a4.configureSeating(new SeatingPack(220, "3-3"));
-        a4.addFeature("WiFi");
-        a4.addFeature("Extra Legroom Rows");
-        a4.installComponent(new InstalledComponent(
-                "PW1100G-001",
-                "PW1100G",
-                "ACTIVE",
-                a4
-        ));
+        new AircraftHistorySimulator("G-X321", a321, LocalDate.of(2021, 1, 20), 5400.0, 4100.0)
+                .configureSeating(new SeatingPack(220, "3-3"))
+                .addFeature("Wi-Fi")
+                .addFeature("Extra Legroom Rows")
+                .addCertification(new AircraftCertification(
+                        "EASA Airworthiness Certificate",
+                        "SAFETY",
+                        LocalDate.of(2022, 4, 12),
+                        LocalDate.of(2025, 4, 12)))
+                .installComponent(new InstalledComponent("PW1100G-001", "PW1100G", "ACTIVE"))
+                .publishSyncEvent();
 
         AircraftModel b787 = aircraftModelRepository
                 .findByModelName("787-9 Dreamliner")
                 .orElseThrow();
 
-        Aircraft large = new Aircraft(
-                "TEST-003",
-                b787,
-                LocalDate.of(2022, 1, 1),
-                1000.0,
-                800.0
-        );
+        new AircraftHistorySimulator("TEST-003", b787, LocalDate.of(2022, 1, 1), 1000.0, 800.0)
+                .configureSeating(new SeatingPack(300, "3-3-3"))
+                .publishSyncEvent();
 
-        large.configureSeating(new SeatingPack(300, "3-3-3"));
-
-        Aircraft a5 = new Aircraft("N789DL", b787,
-                LocalDate.of(2019, 7, 30),
-                6000.0,
-                4500.0);
-
-        a5.configureSeating(new SeatingPack(296, "3-3-3"));
-        a5.addFeature("Lie-flat Business Class");
-        a5.addFeature("WiFi");
-        a5.addCertification(new AircraftCertification(
-                "FAA Long-haul Certification",
-                "OPERATIONAL",
-                LocalDate.of(2020, 5, 1),
-                LocalDate.of(2025, 5, 1)
-        ));
-        a5.installComponent(new InstalledComponent(
-                "GEnx-1B-001",
-                "GEnx-1B",
-                "ACTIVE",
-                a5
-        ));
+        new AircraftHistorySimulator("N789DL", b787, LocalDate.of(2019, 7, 30), 6000.0, 4500.0)
+                .configureSeating(new SeatingPack(296, "3-3-3"))
+                .addFeature("Lie-flat Business Class")
+                .addFeature("WiFi")
+                .addCertification(new AircraftCertification(
+                        "FAA Long-haul Certification",
+                        "OPERATIONAL",
+                        LocalDate.of(2020, 5, 1),
+                        LocalDate.of(2025, 5, 1)))
+                .installComponent(new InstalledComponent("GEnx-1B-001", "GEnx-1B", "ACTIVE"))
+                .publishSyncEvent();
 
         AircraftModel e195 = aircraftModelRepository
                 .findByModelName("E195-E2")
                 .orElseThrow();
 
-        Aircraft small = new Aircraft(
-                "TEST-001",
-                e195,
-                LocalDate.of(2022, 1, 1),
-                1000.0,
-                800.0
-        );
+        new AircraftHistorySimulator("TEST-001", e195, LocalDate.of(2022, 1, 1), 1000.0, 800.0)
+                .publishSyncEvent();
 
-        Aircraft a6 = new Aircraft("PR-EMJ", e195,
-                LocalDate.of(2022, 3, 11),
-                3200.0,
-                2100.0);
+        new AircraftHistorySimulator("PR-EMJ", e195, LocalDate.of(2022, 3, 11), 3200.0, 2100.0)
+                .configureSeating(new SeatingPack(132, "2-2"))
+                .addFeature("Wi-Fi")
+                .addFeature("USB Charging")
+                .addCertification(new AircraftCertification(
+                        "FAA Long-haul Certification",
+                        "OPERATIONAL",
+                        LocalDate.of(2020, 5, 1),
+                        LocalDate.of(2025, 5, 1)))
+                .installComponent(new InstalledComponent("PW1900G-001", "PW1900G", "ACTIVE"))
+                .sendAircraftInFlight()
+                .publishSyncEvent();
 
-        a6.configureSeating(new SeatingPack(132, "2-2"));
-        a6.addFeature("Wi-Fi");
-        a6.addFeature("USB Charging");
-        a6.installComponent(new InstalledComponent(
-                "PW1900G-001",
-                "PW1900G",
-                "ACTIVE",
-                a6
-        ));
-        a6.sendAircraftInFlight();
+        log.info("Finished seeding complete Aircraft Event Streams");
+    }
 
-        List<Aircraft> initialAircrafts = List.of(a1, a2, a3, a4, a5, a6,small,medium,large);
+    private class AircraftHistorySimulator {
+        private final String registration;
+        private int currentVersion = 1;
+        private final AircraftModel model;
+        private final LocalDate mfgDate;
+        private Double totalOpHours;
+        private Double totalFlightHours;
+        private String currentStatus = "INACTIVE";
 
-        aircraftRepository.saveAll(initialAircrafts);
+        public AircraftHistorySimulator(String registration, AircraftModel model, LocalDate mfgDate, Double opHours, Double flightHours) {
+            this.registration = registration;
+            this.model = model;
+            this.mfgDate = mfgDate;
+            this.totalOpHours = opHours;
+            this.totalFlightHours = flightHours;
+            
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("model", model);
+            payload.put("manufacturingDate", mfgDate.toString());
+            payload.put("totalOperationalHours", opHours);
+            payload.put("totalFlightHours", flightHours);
+            payload.put("meanRange", 0.0);
+            payload.put("status", currentStatus);
+            append("AircraftRegistered", payload);
+        }
+
+        public AircraftHistorySimulator configureSeating(SeatingPack seatingPack) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("seatingPack", seatingPack);
+            return append("AircraftSpecsUpdated", payload);
+        }
+
+        public AircraftHistorySimulator addFeature(String feature) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("feature", feature);
+            return append("AircraftFeatureAdded", payload);
+        }
+
+        public AircraftHistorySimulator addCertification(AircraftCertification cert) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("certification", cert);
+            return append("AircraftCertificationAdded", payload);
+        }
+
+        public AircraftHistorySimulator installComponent(InstalledComponent component) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("component", component);
+            return append("AircraftComponentInstalled", payload);
+        }
+
+        public AircraftHistorySimulator activateAircraft() {
+            this.currentStatus = "AVAILABLE";
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("status", this.currentStatus);
+            return append("AircraftActivated", payload);
+        }
+
+        public AircraftHistorySimulator retireAircraft() {
+            this.currentStatus = "INACTIVE";
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("status", this.currentStatus);
+            return append("AircraftRetired", payload);
+        }
+
+        public AircraftHistorySimulator sendToMaintenance() {
+            this.currentStatus = "MAINTENANCE";
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("status", this.currentStatus);
+            return append("AircraftSentToMaintenance", payload);
+        }
+
+        public AircraftHistorySimulator sendAircraftInFlight() {
+            this.currentStatus = "IN_FLIGHT";
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("status", this.currentStatus);
+            return append("AircraftSentInFlight", payload);
+        }
+
+        private AircraftHistorySimulator append(String eventType, Map<String, Object> payloadMap) {
+            try {
+                String json = objectMapper.writeValueAsString(payloadMap);
+                eventStore.append(registration, currentVersion, eventType, json);
+                currentVersion++;
+                return this;
+            } catch (JsonProcessingException e) {
+                throw new RuntimeException("Falha ao serializar evento " + eventType + " no Bootstrap", e);
+            }
+        }
+
+        public void publishSyncEvent() {
+            AircraftSyncEvent syncEvent = new AircraftSyncEvent(
+                    registration, model.getModelName(), currentStatus, mfgDate,
+                    totalOpHours, totalFlightHours, 0.0, List.of()
+            );
+            rabbitTemplate.convertAndSend(RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME, "aircraft.event.created", syncEvent);
+        }
+
+        private void appendCreationEvent(String registration, AircraftModel model, LocalDate mfgDate, Double opHours, Double flightHours) {
+            Map<String, Object> eventPayload = new HashMap<>();
+            eventPayload.put("model", model);
+            eventPayload.put("manufacturingDate", mfgDate.toString());
+            eventPayload.put("totalOperationalHours", opHours);
+            eventPayload.put("totalFlightHours", flightHours);
+            eventPayload.put("meanRange", 0.0);
+            eventPayload.put("status", "INACTIVE");
+
+            try {
+                String payloadJson = objectMapper.writeValueAsString(eventPayload);
+                eventStore.append(registration, 1, "AircraftRegistered", payloadJson);
+                AircraftSyncEvent syncEvent = new AircraftSyncEvent(
+                        registration, model.getModelName(), "INACTIVE", mfgDate, opHours, flightHours, 0.0, List.of()
+                );
+                rabbitTemplate.convertAndSend(RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME, "aircraft.event.created", syncEvent);
+            } catch (JsonProcessingException e) {
+                throw new RuntimeException("Failed to serialize Bootstrap aircraft: " + registration, e);
+            }
+        }
     }
 }

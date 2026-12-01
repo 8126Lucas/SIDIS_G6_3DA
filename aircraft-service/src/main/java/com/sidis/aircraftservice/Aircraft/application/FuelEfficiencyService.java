@@ -1,17 +1,14 @@
 package com.sidis.aircraftservice.Aircraft.application;
 
 import com.sidis.aircraftservice.Aircraft.domain.AircraftRedis;
-import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftCommandRepository;
 import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftQueryRepository;
 import com.sidis.aircraftservice.AircraftCatalog.application.AircraftModelSearchService;
-import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModel;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModelRedis;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecsRedis;
 import com.sidis.aircraftservice.infrastructure.client.FlightClientDTO;
 import com.sidis.aircraftservice.infrastructure.client.FlightRestClientService;
 import com.sidis.aircraftservice.infrastructure.client.RouteClientDTO;
 import com.sidis.aircraftservice.infrastructure.client.RouteRestClientService;
-import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecs;
 import com.sidis.aircraftservice.UseCase;
 
 import java.util.ArrayList;
@@ -22,18 +19,15 @@ import java.util.stream.Collectors;
 
 @UseCase
 public class FuelEfficiencyService {
-    private final AircraftCommandRepository aircraftCommandRepository;
     private final AircraftQueryRepository aircraftQueryRepository;
     private final FlightRestClientService flightClient;
     private final RouteRestClientService routeClient;
     private final AircraftModelSearchService aircraftModelSearchService;
 
-    public FuelEfficiencyService(AircraftCommandRepository aircraftCommandRepository,
-                                 AircraftQueryRepository aircraftQueryRepository,
+    public FuelEfficiencyService(AircraftQueryRepository aircraftQueryRepository,
                                  FlightRestClientService flightClient,
                                  RouteRestClientService routeClient,
                                  AircraftModelSearchService aircraftModelSearchService) {
-        this.aircraftCommandRepository = aircraftCommandRepository;
         this.aircraftQueryRepository = aircraftQueryRepository;
         this.flightClient = flightClient;
         this.routeClient = routeClient;

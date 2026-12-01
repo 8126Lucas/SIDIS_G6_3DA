@@ -5,10 +5,10 @@ skinparam ranksep 55
 skinparam shadowing false
 skinparam componentStyle uml2
 
-title Component Diagram (C4 - Level 3) - Aircraft Service (As Implemented, CQRS)
+title Component Diagram (C4 - Level 3) - Aircraft Service (As Implemented, CQRS + Event Sourcing)
 
 component "API Gateway\n<<Spring Cloud Gateway>>" as api_gateway
-database "PostgreSQL\naircraft_db\n<<Write model>>" as aircraft_pg
+database "PostgreSQL\naircraft_db\n<<Event Store & Catalog>>" as aircraft_pg
 database "Redis Cluster\nAircraft, AircraftModel\n<<Read model>>" as aircraft_redis
 queue "RabbitMQ\naircraft.exchange\naircraftmodel.exchange" as rabbit
 component "Route Service\n<<Microservice>>" as route_service
@@ -21,13 +21,16 @@ package "Aircraft Service [Container]" {
     component "HangarController\n<<Spring REST Controller>>" as hangar_controller
     component "HangarViewController\n<<Spring MVC Controller>>" as view_controller
 
-    package "Command side" {
+    package "Command & Event Sourcing side" {
         component "AddModelUseCase\n<<UseCase>>" as add_model_uc
         component "AircraftModelUpdater\n<<Spring Service>>" as model_updater
         component "AddAircraftUseCase\n<<UseCase>>" as add_aircraft_uc
         component "AircraftLifeCycleUpdaterService\n<<Spring Service>>" as lifecycle_svc
+        component "Aircraft\n<<Event-Sourced Aggregate>>\nrehydrate() / apply()" as aircraft_agg
+        component "AircraftEventUpcaster\n<<Schema Migration>>" as upcaster
+        component "EventStoreImpl\n<<Append-Only Store>>" as event_store
+        component "AircraftEventJpaRepository\n<<Spring Data JPA>>" as event_repo
         component "AircraftModelCommandRepository\n<<Spring Data JPA>>" as model_cmd_repo
-        component "AircraftCommandRepository\n<<Spring Data JPA>>" as aircraft_cmd_repo
     }
 
     package "Query side" {
@@ -41,10 +44,10 @@ package "Aircraft Service [Container]" {
         component "AircraftQueryRepository\n<<Spring Data Redis>>" as aircraft_query_repo
     }
 
-    package "Synchronisation" {
+    package "Synchronisation & Replay" {
         component "RabbitMQConfig\n<<topic exchanges, durable queues,\nJSON converter>>" as rabbit_config
         component "AircraftModelRedisProjector\n<<@RabbitListener>>" as model_projector
-        component "AircraftRedisProjector\n<<@RabbitListener>>" as aircraft_projector
+        component "AircraftRedisProjector\n<<@RabbitListener + Replay>>" as aircraft_projector
     }
 
     component "RouteRestClientService\n<<RestClient Adapter>>\n@Retryable x3" as route_client
@@ -71,19 +74,26 @@ hangar_controller --> add_aircraft_uc : "POST /aircraft"
 add_model_uc --> model_cmd_repo : "save"
 model_updater --> model_cmd_repo : "findByModelName / save"
 add_aircraft_uc --> model_cmd_repo : "findByModelName"
-add_aircraft_uc --> aircraft_cmd_repo : "save"
-lifecycle_svc --> aircraft_cmd_repo : "findById / save"
+add_aircraft_uc --> event_store : "append AircraftRegistered (v1)"
+add_aircraft_uc --> aircraft_agg : "rehydrate()"
+lifecycle_svc --> event_repo : "findByAggregateIdOrderByVersionAsc"
+lifecycle_svc --> aircraft_agg : "rehydrate() + domain transition"
+lifecycle_svc --> event_store : "append status event (v+1)"
+aircraft_agg --> upcaster : "upcast(event)"
+event_store --> event_repo : "saveAndFlush"
 
 add_model_uc --> rabbit : "aircraftmodel.event.created"
 model_updater --> rabbit : "aircraftmodel.event.updated"
 add_aircraft_uc --> rabbit : "aircraft.event.created"
 lifecycle_svc --> rabbit : "aircraft.event.updated"
 
-' --- projections ---
+' --- projections & replay ---
 rabbit --> model_projector : "aircraftmodel.sync.queue"
 rabbit --> aircraft_projector : "aircraft.sync.queue"
 model_projector --> model_query_repo : "save AircraftModelRedis"
-aircraft_projector --> aircraft_query_repo : "save AircraftRedis"
+aircraft_projector --> aircraft_query_repo : "save / deleteAll AircraftRedis"
+aircraft_projector --> event_repo : "findAllByOrderByAggregateIdAscVersionAsc\n(rebuildFromEventStore)"
+aircraft_projector --> aircraft_agg : "rehydrate() on replay"
 rabbit_config ..> rabbit : "declares"
 
 ' --- queries ---
@@ -104,12 +114,12 @@ fuel_uc --> aircraft_query_repo : "findAll / findById"
 
 ' --- stores ---
 model_cmd_repo --> aircraft_pg : "aircraft_models_catalog\n[JDBC/JPA]"
-aircraft_cmd_repo --> aircraft_pg : "company_aircrafts\n[JDBC/JPA]"
+event_repo --> aircraft_pg : "aircraft_events (append-only)\n[JDBC/JPA]"
 model_query_repo --> aircraft_redis : "AircraftModel:<modelName>"
 aircraft_query_repo --> aircraft_redis : "Aircraft:<registration>"
 bootstrapper --> model_cmd_repo : "seeds catalog"
-bootstrapper --> aircraft_cmd_repo : "seeds fleet"
-bootstrapper --> rabbit : "republishes every row on start"
+bootstrapper --> event_store : "appends initial event streams"
+bootstrapper --> rabbit : "republishes on start"
 
 ' --- outgoing HTTP ---
 flight_search_svc --> flight_client : "all flights"

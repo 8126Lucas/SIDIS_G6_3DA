@@ -5,7 +5,7 @@ skinparam boxPadding 10
 skinparam participantPadding 10
 skinparam shadowing false
 
-title Sequence Diagram - Scenario 2: Register Aircraft and Change Availability (As Implemented, CQRS)
+title Sequence Diagram - Scenario 2: Register Aircraft and Change Availability (Event Sourcing + CQRS)
 
 autonumber
 
@@ -14,7 +14,10 @@ participant "HAProxy + API Gateway" as gateway
 participant "HangarController\n<<REST Controller>>" as controller
 participant "AircraftLifeCycleUpdaterService\n<<Application Service>>" as lifecycle
 participant "AddAircraftUseCase\n<<UseCase>>" as add_uc
-participant "AircraftModelCommandRepository\nAircraftCommandRepository\n<<JPA>>" as cmd_repo
+participant "AircraftModelCommandRepository\n<<JPA>>" as model_repo
+participant "EventStoreImpl\n<<Event Store>>" as event_store
+participant "AircraftEventJpaRepository\n<<JPA>>" as event_repo
+participant "Aircraft\n<<Aggregate>>" as aircraft_agg
 database "PostgreSQL\naircraft_db" as pg
 queue "RabbitMQ\naircraft.exchange" as mq
 participant "AircraftRedisProjector\n<<@RabbitListener>>\n(any instance)" as projector
@@ -25,7 +28,10 @@ box "Aircraft Service [Container]" #LightBlue
     participant controller
     participant lifecycle
     participant add_uc
-    participant cmd_repo
+    participant model_repo
+    participant event_store
+    participant event_repo
+    participant aircraft_agg
     participant projector
     participant exception_handler
 end box
@@ -41,24 +47,30 @@ controller -> controller : AircraftAvailability.valueOf(availability)\n(invalid 
 
 controller -> add_uc : execute(registrationNumber, modelName, ...)
 activate add_uc
-add_uc -> cmd_repo : findByModelName(modelName)
-cmd_repo -> pg : SELECT ... FROM aircraft_models_catalog
+add_uc -> model_repo : findByModelName(modelName)
+model_repo -> pg : SELECT ... FROM aircraft_models_catalog
 alt model missing
     add_uc -[#red]> exception_handler : throw DomainException\n("Aircraft Model does not exist!")
     exception_handler --> client : 409 Conflict
 else model found
-    add_uc -> cmd_repo : save(new Aircraft) (status INACTIVE)
-    cmd_repo -> pg : INSERT INTO company_aircrafts (+ features, components, certifications)
+    add_uc -> event_store : append(reg, version=1, "AircraftRegistered", payloadJson)
+    event_store -> event_repo : saveAndFlush(AircraftEvent)
+    event_repo -> pg : INSERT INTO aircraft_events (schema_version=1)
+    add_uc -> event_repo : findByAggregateIdOrderByVersionAsc(reg)
+    add_uc -> aircraft_agg : Aircraft.rehydrate(stream)
     add_uc -> mq : AircraftSyncEvent\nkey aircraft.event.created
     add_uc --> controller : void
     deactivate add_uc
 
     controller -> lifecycle : changeAvailability(registrationNumber, availability)
     activate lifecycle
-    lifecycle -> cmd_repo : findById(registrationNumber)
-    cmd_repo -> pg : SELECT ... FROM company_aircrafts
-    lifecycle -> lifecycle : apply requested availability
-    lifecycle -> cmd_repo : save(aircraft)
+    lifecycle -> event_repo : findByAggregateIdOrderByVersionAsc(reg)
+    event_repo -> pg : SELECT ... FROM aircraft_events ORDER BY version ASC
+    lifecycle -> aircraft_agg : Aircraft.rehydrate(stream)
+    lifecycle -> aircraft_agg : activate / sendToMaintenance / retire
+    lifecycle -> event_store : append(reg, version=2, eventType, payloadJson)
+    event_store -> event_repo : saveAndFlush(AircraftEvent)
+    event_repo -> pg : INSERT INTO aircraft_events
     lifecycle -> mq : AircraftSyncEvent\nkey aircraft.event.updated
     lifecycle --> controller : void
     deactivate lifecycle
@@ -87,15 +99,17 @@ alt path and body registration differ
 else registrations match
     controller -> lifecycle : changeAvailability(registrationNumber, availability)
     activate lifecycle
-    lifecycle -> cmd_repo : findById(registrationNumber)
-    cmd_repo -> pg : SELECT ... FROM company_aircrafts
-    alt aircraft missing
+    lifecycle -> event_repo : findByAggregateIdOrderByVersionAsc(reg)
+    event_repo -> pg : SELECT ... FROM aircraft_events ORDER BY version ASC
+    alt stream empty
         lifecycle -[#red]> exception_handler : throw ResourceNotFoundException
         exception_handler --> client : 404 Not Found
-    else found
-        lifecycle -> lifecycle : activate / sendToMaintenance / retire / sendAircraftInFlight
-        lifecycle -> cmd_repo : save(aircraft)
-        cmd_repo -> pg : UPDATE company_aircrafts SET status = ?, version = version + 1
+    else stream found
+        lifecycle -> aircraft_agg : Aircraft.rehydrate(stream)
+        lifecycle -> aircraft_agg : activate / sendToMaintenance / retire
+        lifecycle -> event_store : append(reg, version+1, eventType, payloadJson)
+        event_store -> event_repo : saveAndFlush(AircraftEvent)
+        event_repo -> pg : INSERT INTO aircraft_events\n(UNIQUE aggregate_id, version -> 409 on conflict)
         lifecycle -> mq : AircraftSyncEvent\nkey aircraft.event.updated
         lifecycle --> controller : void
         controller --> client : 200 OK

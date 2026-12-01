@@ -11,7 +11,7 @@ import java.lang.System;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GetTopFiveModelsHttpTest extends OperationalHttpTest {
-    @Test //wait
+    @Test
     void shouldRankModelsByNumberOfAssignments() throws Exception {
         List<String> aircrafts=seedAircrafts();
         assertNotNull(aircrafts);
