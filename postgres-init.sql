@@ -10,6 +10,7 @@ CREATE TABLE aircraft_events (
     id UUID PRIMARY KEY,
     aggregate_id VARCHAR(255) NOT NULL,
     version INT NOT NULL,
+    schema_version INT NOT NULL,
     event_type VARCHAR(255) NOT NULL,
     payload JSONB NOT NULL,
     user_id VARCHAR(255) NOT NULL,

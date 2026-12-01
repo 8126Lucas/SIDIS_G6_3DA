@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Disabled;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
-// Persistence is verified through the public API; Java overloads share the same HTTP operation.
 class FuelEfficiencyUseCaseTest extends GatewayHttpTest {
 
     @Test void shouldCalculateFuelConsumptionRatePerAircraft() throws Exception {

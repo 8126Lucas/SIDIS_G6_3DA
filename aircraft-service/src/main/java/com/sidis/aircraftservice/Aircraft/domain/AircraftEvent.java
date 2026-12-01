@@ -22,6 +22,8 @@ public class AircraftEvent {
     private String aggregateId;
     @Column(nullable = false)
     private Integer version;
+    @Column(name = "schema_version", nullable = false)
+    private Integer schemaVersion = 1;
     @Column(name = "event_type", nullable = false)
     private String eventType;
     @JdbcTypeCode(SqlTypes.JSON)
@@ -50,6 +52,8 @@ public class AircraftEvent {
     public void setVersion(Integer version) {
         this.version = version;
     }
+    public Integer getSchemaVersion() {return this.schemaVersion;}
+    public void setSchemaVersion(Integer schemaVersion) {this.schemaVersion = schemaVersion;}
     public String getEventType() {
         return eventType;
     }

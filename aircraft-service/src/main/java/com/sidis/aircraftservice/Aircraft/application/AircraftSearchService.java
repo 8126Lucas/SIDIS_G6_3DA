@@ -1,15 +1,11 @@
 package com.sidis.aircraftservice.Aircraft.application;
 
-import com.sidis.aircraftservice.Aircraft.domain.Aircraft;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftAvailability;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftRedis;
-import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftCommandRepository;
 import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftQueryRepository;
-import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModel;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -18,12 +14,9 @@ import java.util.stream.Collectors;
 
 @Service
 public class AircraftSearchService {
-    private final AircraftCommandRepository aircraftCommandRepository;
     private final AircraftQueryRepository aircraftQueryRepository;
 
-    public AircraftSearchService(AircraftCommandRepository aircraftCommandRepository,
-                                 AircraftQueryRepository aircraftQueryRepository) {
-        this.aircraftCommandRepository = aircraftCommandRepository;
+    public AircraftSearchService(AircraftQueryRepository aircraftQueryRepository) {
         this.aircraftQueryRepository = aircraftQueryRepository;
     }
 

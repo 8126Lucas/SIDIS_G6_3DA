@@ -3,6 +3,9 @@ package com.sidis.aircraftservice.AircraftCatalog.domain;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 @Embeddable
 public class AircraftSpecs {
     @Column(nullable = false)
@@ -18,7 +21,11 @@ public class AircraftSpecs {
 
     public AircraftSpecs() {}
 
-    public AircraftSpecs(Double fuelCapacity, Double maximumRange, Double cruisingSpeed, Integer standardSeatingCapacity) {
+    @JsonCreator
+    public AircraftSpecs(@JsonProperty("fuelCapacityLiters") Double fuelCapacity,
+                         @JsonProperty("maximumRangeKm") Double maximumRange,
+                         @JsonProperty("cruisingSpeedKph") Double cruisingSpeed,
+                         @JsonProperty("standardSeatingCapacity") Integer standardSeatingCapacity) {
         this.fuelCapacityLiters = fuelCapacity;
         this.maximumRangeKm = maximumRange;
         this.cruisingSpeedKph = cruisingSpeed;

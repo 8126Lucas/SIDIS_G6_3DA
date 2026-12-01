@@ -57,7 +57,7 @@ In every flow the API Gateway first validates the JWT and forwards the request w
 
 ### Description
 
-Scenario 2 describes the write flows in `POST /api/hangar/aircraft` (US102) and `PATCH /api/hangar/aircraft/{registrationNumber}` (US105).
+Scenario 2 describes the Event Sourcing write flows in `POST /api/hangar/aircraft` (US102) and `PATCH /api/hangar/aircraft/{registrationNumber}` (US105), as well as asynchronous projection into Redis.
 
 ### Sequence Diagram Source
 
@@ -67,10 +67,10 @@ Scenario 2 describes the write flows in `POST /api/hangar/aircraft` (US102) and 
 
 1. Client sends `POST /api/hangar/aircraft` with model name, registration, dates, hours, and availability.
 2. `@PreAuthorize` requires the `ATCC` role (`403` otherwise). The controller parses `availability` (`400` if invalid).
-3. `AddAircraftUseCase` loads the model from PostgreSQL (`409` if missing), saves the aircraft as `INACTIVE` and publishes `aircraft.event.created`.
-4. `AircraftLifeCycleUpdaterService.changeAvailability(...)` applies the requested availability, saves and publishes `aircraft.event.updated`; the controller answers `201 Created`.
-5. `AircraftRedisProjector` (on whichever instance takes the message from `aircraft.sync.queue`) writes `Aircraft:<registration>` to Redis.
-6. `PATCH` requires `BACKOFFICE` (`403` otherwise), validates path/body match (`409`), loads the aircraft from PostgreSQL (`404`), applies the new availability, saves, publishes `aircraft.event.updated`, and returns `200 OK`; the projector then replaces the Redis hash.
+3. `AddAircraftUseCase` loads the model from PostgreSQL (`409` if missing), appends `AircraftRegistered` (`version = 1`, `schemaVersion = 1`) via `EventStoreImpl` (`aircraft_events`), rehydrates the aggregate via `Aircraft.rehydrate(...)`, and publishes `aircraft.event.created`.
+4. `AircraftLifeCycleUpdaterService.changeAvailability(...)` loads the event stream, rehydrates the `Aircraft`, applies the requested availability transition, appends the new event (`version = 2`) via `EventStoreImpl`, and publishes `aircraft.event.updated`; the controller answers `201 Created`.
+5. `AircraftRedisProjector` (on whichever instance takes the message from `aircraft.sync.queue`) writes `Aircraft:<registration>` to Redis. If Redis ever needs full recovery, `AircraftRedisProjector.rebuildFromEventStore()` replays all streams from `aircraft_events`.
+6. `PATCH` requires `BACKOFFICE` (`403` otherwise), validates path/body match (`409`), loads the event stream from `aircraft_events` (`404` if empty), rehydrates the `Aircraft` (running `AircraftEventUpcaster` on each event), applies the new availability, appends `version + 1` via `EventStoreImpl` (`409` on concurrent version conflict), publishes `aircraft.event.updated`, and returns `200 OK`; the projector then updates the Redis hash.
 
 ---
 
@@ -121,8 +121,8 @@ Note:
 | `HttpMessageNotReadableException` | `400 Bad Request` |
 | `IllegalArgumentException` | `400 Bad Request` |
 | `DomainException` | `409 Conflict` |
-| `ObjectOptimisticLockingFailureException` | `409 Conflict` |
+| `ObjectOptimisticLockingFailureException` | `409 Conflict` (`"The record was modified by another user."`) |
 | `IllegalStateException` | `409 Conflict` |
 | `Exception` | `500 Internal Server Error` |
 
-Optimistic locking exists (`@Version` on `Aircraft`) and conflicts map to `409`. Downstream `RestClient` calls have 2-second timeouts and are retried up to 3 times; after that they are not handled separately (`500`). The `403` from `gatewaySecretFilter` and the `401` from the gateway are not `ErrorDetails` payloads.
+Optimistic concurrency on `Aircraft` is enforced by the Event Store (`UNIQUE (aggregate_id, version)` in `aircraft_events`, mapping `DataIntegrityViolationException` to `DomainException` → `409`). Downstream `RestClient` calls have 2-second timeouts and are retried up to 3 times; after that they are not handled separately (`500`). The `403` from `gatewaySecretFilter` and the `401` from the gateway are not `ErrorDetails` payloads.

@@ -1,9 +1,7 @@
 package com.sidis.aircraftservice.Aircraft.application;
 
-import com.sidis.aircraftservice.Aircraft.domain.Aircraft;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftRedis;
 import com.sidis.aircraftservice.AircraftCatalog.application.AircraftModelSearchService;
-import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModel;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModelRedis;
 import com.sidis.aircraftservice.infrastructure.client.RouteClientDTO;
 import org.springframework.stereotype.Service;

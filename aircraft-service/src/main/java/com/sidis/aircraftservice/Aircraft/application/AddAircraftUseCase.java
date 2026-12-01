@@ -1,8 +1,9 @@
 package com.sidis.aircraftservice.Aircraft.application;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sidis.aircraftservice.Aircraft.domain.Aircraft;
-import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftCommandRepository;
-import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftQueryRepository;
+import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModel;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecs;
 import com.sidis.aircraftservice.AircraftCatalog.infrastructure.AircraftModelCommandRepository;
@@ -13,6 +14,8 @@ import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -27,18 +30,18 @@ import java.util.Optional;
 
 @UseCase
 public class AddAircraftUseCase {
-    private final AircraftCommandRepository aircraftCommandRepository;
+    private final EventStoreImpl eventStore;
+    private final ObjectMapper objectMapper;
     private final AircraftModelCommandRepository aircraftModelCommandRepository;
-    private final AircraftQueryRepository aircraftQueryRepository;
     private final RabbitTemplate rabbitTemplate;
 
-    public AddAircraftUseCase(AircraftCommandRepository aircraftCommandRepository,
+    public AddAircraftUseCase(EventStoreImpl eventStore,
+                              ObjectMapper objectMapper,
                               AircraftModelCommandRepository aircraftModelCommandRepository,
-                              AircraftQueryRepository aircraftQueryRepository,
                               RabbitTemplate rabbitTemplate) {
-        this.aircraftCommandRepository = aircraftCommandRepository;
+        this.eventStore = eventStore;
+        this.objectMapper = objectMapper;
         this.aircraftModelCommandRepository = aircraftModelCommandRepository;
-        this.aircraftQueryRepository = aircraftQueryRepository;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -55,8 +58,23 @@ public class AddAircraftUseCase {
                         Double totalOperationalHours, Double totalFlightHours) {
         Optional<AircraftModel> model = aircraftModelCommandRepository.findByModelName(modelName);
         if(model.isPresent()) {
+            Map<String, Object> eventPayload = new HashMap<>();
+            eventPayload.put("model", model.get());
+            eventPayload.put("manufacturingDate", manufacturingDate.toString());
+            eventPayload.put("totalOperationalHours", totalOperationalHours);
+            eventPayload.put("totalFlightHours", totalFlightHours);
+            eventPayload.put("meanRange", 0.0);
+            eventPayload.put("status", "INACTIVE");
+
+            try {
+                String payloadJson = objectMapper.writeValueAsString(eventPayload);
+                eventStore.append(registrationNumber, 1, "AircraftRegistered", payloadJson);
+
+            } catch (JsonProcessingException e) {
+                throw new DomainException("Internal error serializing Aircraft data.");
+            }
+
             Aircraft aircraft = new Aircraft(registrationNumber, model.get(), manufacturingDate, totalOperationalHours,totalFlightHours);
-            aircraftCommandRepository.save(aircraft);
 
             AircraftSyncEvent event = new AircraftSyncEvent(
                     aircraft.getRegistrationNumber(),
@@ -84,7 +102,22 @@ public class AddAircraftUseCase {
      * @param aircraft the model object to be persisted
      */
     public void execute(Aircraft aircraft) {
-        aircraftCommandRepository.save(aircraft);
+        Map<String, Object> eventPayload = new HashMap<>();
+        eventPayload.put("model", aircraft.getModel());
+        eventPayload.put("manufacturingDate", aircraft.getManufacturingDate().toString());
+        eventPayload.put("totalOperationalHours", aircraft.getTotalOperationalHours());
+        eventPayload.put("totalFlightHours", aircraft.getTotalFlightHours());
+        eventPayload.put("meanRange", aircraft.getMeanRange());
+        eventPayload.put("status", aircraft.getStatus().name());
+
+        try {
+            String payloadJson = objectMapper.writeValueAsString(eventPayload);
+            eventStore.append(aircraft.getRegistrationNumber(), 1, "AircraftRegistered", payloadJson);
+
+        } catch (JsonProcessingException e) {
+            throw new DomainException("Internal error serializing Aircraft data.");
+        }
+
 
         AircraftSyncEvent event = new AircraftSyncEvent(
                 aircraft.getRegistrationNumber(),

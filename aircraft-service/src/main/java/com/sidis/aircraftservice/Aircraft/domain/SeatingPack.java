@@ -1,8 +1,5 @@
 package com.sidis.aircraftservice.Aircraft.domain;
 
-import jakarta.persistence.Embeddable;
-
-@Embeddable
 public class SeatingPack {
 
     private Integer seatingCapacity;

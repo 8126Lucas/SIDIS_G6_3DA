@@ -2,7 +2,7 @@
 
 ## 1. Domain Model
 
-The service has two bounded areas: **AircraftCatalog** (models) and **Aircraft** (hangar instances).
+The service has two bounded areas: **AircraftCatalog** (models, relational CRUD) and **Aircraft** (hangar instances, Event Sourced).
 
 ### 1.1. `AircraftModel` (table `aircraft_models_catalog`)
 
@@ -11,18 +11,31 @@ The service has two bounded areas: **AircraftCatalog** (models) and **Aircraft**
 * `modelImage`: element collection in table `aircraft_images`.
 * `aircraftModelSpecs`: embedded `AircraftSpecs` value object:
   * `fuelCapacityLiters` (required), `maximumRangeKm` (required), `cruisingSpeedKph` (required), `standardSeatingCapacity`.
+* Annotated with `@JsonCreator` / `@JsonProperty` (alongside `AircraftSpecs`) so model snapshots embedded inside `AircraftRegistered` event payloads can be deserialized cleanly during aggregate rehydration.
 
-### 1.2. `Aircraft` (table `company_aircrafts`)
+### 1.2. `Aircraft` (Event-Sourced Aggregate, persisted in table `aircraft_events`)
 
-* `registrationNumber`: assigned identifier (`@Id`, not updatable).
-* `version`: optimistic locking field (`@Version`).
-* `model`: `@ManyToOne` to `AircraftModel`.
+`Aircraft` is a pure domain POJO with no JPA entity annotations. Its state is never persisted as a mutable row; instead, it is reconstructed in memory via `Aircraft.rehydrate(List<AircraftEvent>)` by sequentially applying domain events (`apply(AircraftEvent)`):
+
+* `registrationNumber`: aggregate identifier (`aggregate_id` in `aircraft_events`).
+* `version`: current stream version derived from the last applied event.
+* `model`: `AircraftModel` snapshot restored from `AircraftRegistered`.
 * `status`: enum `AircraftAvailability` (`AVAILABLE`, `IN_FLIGHT`, `MAINTENANCE`, `INACTIVE`).
 * `manufacturingDate`, `totalOperationalHours`, `totalFlightHours`, `meanRange`.
-* `features`: element collection in table `aircraft_features`.
-* `seatingPack`: embedded `SeatingPack` (`seatingCapacity`, `seatingOrientation`).
-* `components`: `@OneToMany` `InstalledComponent` (`serialNumber`, `partNumber`, `status`).
-* `certifications`: `@OneToMany` `AircraftCertification` (`name`, `category`, `startAt`, `expiresAt`).
+* `features`: list of string capabilities (`AircraftFeatureAdded`).
+* `seatingPack`: `SeatingPack` (`seatingCapacity`, `seatingOrientation`, updated via `AircraftSpecsUpdated`).
+* `components`: list of `InstalledComponent` (`serialNumber`, `partNumber`, `status`, updated via `AircraftComponentInstalled` / `AircraftComponentRemoved`).
+* `certifications`: list of `AircraftCertification` (`name`, `category`, `startAt`, `expiresAt`, updated via `AircraftCertificationAdded`).
+
+Event Store schema (`aircraft_events`):
+
+* `id` (`UUID` primary key), `aggregate_id` (`VARCHAR`), `version` (`INT`), `schema_version` (`INT`), `event_type` (`VARCHAR`), `payload` (`JSONB`), `user_id` (`VARCHAR`), `created_at` (`TIMESTAMP`).
+* Enforces `UNIQUE (aggregate_id, version)` at the database level.
+
+Event Versioning & Upcasting (`AircraftEventUpcaster`):
+
+* Every event carries an explicit `schemaVersion` (currently `1`).
+* Before `Aircraft.apply(...)` parses the payload, `AircraftEventUpcaster.upcast(event)` transforms older `JsonNode` structures in memory (e.g., supplying default `meanRange = 0.0` and `status = INACTIVE` when replaying v1 `AircraftRegistered` payloads) without mutating stored historical events.
 
 Aggregate invariants enforced in `Aircraft`:
 
@@ -33,18 +46,18 @@ Aggregate invariants enforced in `Aircraft`:
 
 ## 2. Lifecycle Rules
 
-New aircraft start as `INACTIVE` with `meanRange = 0.0`.
+New aircraft start as `INACTIVE` with `meanRange = 0.0` upon `AircraftRegistered`.
 
 Transitions applied by `AircraftLifeCycleUpdaterService.changeAvailability(...)`:
 
-| Requested Status | Domain Method |
-| :--- | :--- |
-| `AVAILABLE` | `activateAircraft()` |
-| `MAINTENANCE` | `sendToMaintenance()` |
-| `INACTIVE` | `retireAircraft()` |
-| `IN_FLIGHT` | Rejected with `IllegalArgumentException` (`400`) |
+| Requested Status | Domain Method | Appended Event Type |
+| :--- | :--- | :--- |
+| `AVAILABLE` | `activateAircraft()` | `AircraftActivated` |
+| `MAINTENANCE` | `sendToMaintenance()` | `AircraftSentToMaintenance` |
+| `INACTIVE` | `retireAircraft()` | `AircraftRetired` |
+| `IN_FLIGHT` | Rejected with `IllegalArgumentException` (`400`) | — |
 
-`sendAircraftInFlight()` exists in the domain but is only used by `Bootstrap`.
+`sendAircraftInFlight()` (`AircraftSentInFlight`) exists in the domain and event handler, and is used by `Bootstrap`.
 
 There is no transition guard (for example, any status can move to any other allowed status).
 
@@ -54,9 +67,9 @@ There is no transition guard (for example, any status can move to any other allo
 | :--- | :--- | :--- |
 | `AddModelUseCase` (`@UseCase`) | Persist a new `AircraftModel` (rejects an existing `modelName` with `409`) | US101, US202 |
 | `AircraftModelUpdater` | Patch images, manufacturer, and specs | US201 |
-| `AddAircraftUseCase` (`@UseCase`) | Persist a new `Aircraft` | US102 |
-| `AircraftSearchService` | Lookup, filtered search, counts, features | US103, US104, US205, US206 |
-| `AircraftLifeCycleUpdaterService` | Availability transitions | US105 |
+| `AddAircraftUseCase` (`@UseCase`) | Validate model, append `AircraftRegistered` (v1) to Event Store, and publish sync event | US102 |
+| `AircraftSearchService` | Lookup, filtered search, counts, features (from Redis) | US103, US104, US205, US206 |
+| `AircraftLifeCycleUpdaterService` | Rehydrate `Aircraft` stream, apply availability transition, append event (`v+1`), and publish sync event | US105 |
 | `RouteSearchService` | Filter compatible routes | US203 |
 | `FlightSearchService` | Count flights per aircraft (from `flight-service`) for model rankings | US204 |
 | `AircraftSearchService.findMostUsedModelsByFlyingAircraftHours` | Sum `totalFlightHours` per model for rankings | US204 |
@@ -104,8 +117,12 @@ Inbound consumers of this service (all over `http://aircraft-service` with their
 
 Optimistic locking:
 
-* Implemented with `@Version` on `Aircraft.version`.
+* For `Aircraft`, optimistic concurrency is enforced by the Event Store (`EventStoreImpl`): appending an event requires the next sequential `version` for `aggregate_id`. If two instances attempt to append the same `(aggregate_id, version)` concurrently, PostgreSQL rejects the insert via `UNIQUE (aggregate_id, version)` and `EventStoreImpl` translates `DataIntegrityViolationException` into `DomainException` (`409 Conflict`).
 * `AircraftModel` has no version field; concurrent patches are last-write-wins. Creating a model with an existing `modelName` is rejected (`409`) by a lookup before the save, so two simultaneous `POST`s of the same new name can still both pass the check and the second merges over the first.
+
+Read Model recovery (Replay):
+
+* `AircraftRedisProjector.rebuildFromEventStore()` clears Redis (`deleteAll()`) and replays all event streams from `aircraft_events` ordered by `(aggregate_id, version)`, rehydrating each `Aircraft` and repopulating `AircraftRedis`.
 
 Exception handling:
 
@@ -153,7 +170,7 @@ Known weaknesses:
 
 ## 8. Bootstrap
 
-`Bootstrap` (`ApplicationRunner`) seeds data in PostgreSQL when the tables are empty. Then, on every start, it reads every model and aircraft from PostgreSQL and publishes one `aircraftmodel.event.created` / `aircraft.event.created` per row (`republishModels`, `republishAircrafts`, logged as `Republished N ...`), so Redis is rebuilt from the write side. Seed data:
+`Bootstrap` (`ApplicationRunner`) seeds `aircraft_models_catalog` when empty and appends initial event streams (`AircraftRegistered`, status transitions, `AircraftSpecsUpdated`, `AircraftFeatureAdded`, `AircraftCertificationAdded`, `AircraftComponentInstalled`) to `aircraft_events` via `EventStoreImpl` when no events exist. On every start, it reads all models from PostgreSQL and rehydrates every `Aircraft` stream from `aircraft_events` (`Aircraft.rehydrate(...)`), publishing sync events to RabbitMQ (`republishModels`, `republishAircrafts`) so Redis is rebuilt from the event store. Seed data:
 
 * 13 aircraft models (Boeing, Airbus, Embraer, Bombardier, ATR).
 * 9 aircraft: `CS-TUA` (`INACTIVE`), `D-ABXA` (`AVAILABLE`), `F-HXKA` (`MAINTENANCE`), `G-X321`, `N789DL` (`INACTIVE`), `PR-EMJ` (`IN_FLIGHT`), and `TEST-001`, `TEST-002`, `TEST-003` (`INACTIVE`), with seating packs, features, certifications, and installed components.

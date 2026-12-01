@@ -5,6 +5,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,9 +36,11 @@ public class AircraftModel {
 
     protected AircraftModel() {}
 
-    public AircraftModel(String modelName, String manufacturer,
-                         AircraftSpecs aircraftModelSpecs,
-                         List<String> modelImage) {
+    @JsonCreator
+    public AircraftModel(@JsonProperty("modelName") String modelName,
+                         @JsonProperty("manufacturer") String manufacturer,
+                         @JsonProperty("aircraftModelSpecs") AircraftSpecs aircraftModelSpecs,
+                         @JsonProperty("modelImage") List<String> modelImage) {
         this.modelName = modelName;
         this.manufacturer = manufacturer;
         this.aircraftModelSpecs = aircraftModelSpecs;
