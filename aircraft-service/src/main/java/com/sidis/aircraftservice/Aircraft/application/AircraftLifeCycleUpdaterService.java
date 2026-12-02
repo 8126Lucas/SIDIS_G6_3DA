@@ -4,11 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sidis.aircraftservice.Aircraft.domain.Aircraft;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftAvailability;
-import com.sidis.aircraftservice.Aircraft.domain.AircraftEvent;
-import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftEventJpaRepository;
 import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import com.sidis.aircraftservice.exceptions.DomainException;
-import com.sidis.aircraftservice.exceptions.ResourceNotFoundException;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import jakarta.transaction.Transactional;
@@ -16,33 +13,25 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 @Service
 public class AircraftLifeCycleUpdaterService {
     private final EventStoreImpl eventStore;
-    private final AircraftEventJpaRepository eventRepository;
     private final ObjectMapper objectMapper;
     private final RabbitTemplate rabbitTemplate;
 
     public AircraftLifeCycleUpdaterService(EventStoreImpl eventStore,
-                                           AircraftEventJpaRepository eventRepository,
                                            ObjectMapper objectMapper,
                                            RabbitTemplate rabbitTemplate) {
         this.eventStore = eventStore;
-        this.eventRepository = eventRepository;
         this.objectMapper = objectMapper;
         this.rabbitTemplate = rabbitTemplate;
     }
 
     @Transactional
     public void changeAvailability(String registrationNumber, AircraftAvailability newStatus) {
-        List<AircraftEvent> eventStream = eventRepository.findByAggregateIdOrderByVersionAsc(registrationNumber);
-        if (eventStream.isEmpty()) {
-            throw new ResourceNotFoundException("Aircraft not found in Event Store");
-        }
-        Aircraft aircraft = Aircraft.rehydrate(eventStream);
+        Aircraft aircraft = eventStore.load(registrationNumber);
 
         String eventName;
         if (newStatus == AircraftAvailability.AVAILABLE) {
@@ -63,7 +52,6 @@ public class AircraftLifeCycleUpdaterService {
 
         Map<String, Object> eventPayload = new HashMap<>();
         eventPayload.put("status", aircraft.getStatus().name());
-
 
         try {
             String payloadJson = objectMapper.writeValueAsString(eventPayload);

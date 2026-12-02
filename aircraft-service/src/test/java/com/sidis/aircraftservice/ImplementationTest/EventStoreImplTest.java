@@ -1,7 +1,10 @@
 package com.sidis.aircraftservice.ImplementationTest;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftEvent;
+import com.sidis.aircraftservice.Aircraft.domain.AircraftSnapshot;
 import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftEventJpaRepository;
+import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftSnapshotJpaRepository;
 import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,29 +14,31 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class EventStoreImplTest {
-
     @Autowired
-    private AircraftEventJpaRepository jpaRepository;
-
+    private AircraftEventJpaRepository eventRepository;
+    @Autowired
+    private AircraftSnapshotJpaRepository snapshotRepository;
+    @Autowired
+    private ObjectMapper objectMapper;
     @Autowired
     private EntityManager entityManager;
-
     private EventStoreImpl eventStore;
 
     @BeforeEach
     void setUp() {
-        eventStore = new EventStoreImpl(jpaRepository);
+        eventStore = new EventStoreImpl(eventRepository, snapshotRepository, objectMapper);
     }
 
     @Test
     void shouldAppendAndRetrieveEventStream() {
-        String registration = "CS-TST";
+        String registration = "LS-TST";
         String payloadV1 = "{\"model\": \"A320\", \"status\": \"INACTIVE\"}";
         String payloadV2 = "{\"status\": \"AVAILABLE\"}";
 
@@ -43,7 +48,7 @@ class EventStoreImplTest {
         entityManager.flush();
         entityManager.clear();
 
-        List<AircraftEvent> stream = jpaRepository.findByAggregateIdOrderByVersionAsc(registration);
+        List<AircraftEvent> stream = eventRepository.findByAggregateIdOrderByVersionAsc(registration);
 
         assertNotNull(stream);
         assertEquals(2, stream.size());
@@ -63,7 +68,29 @@ class EventStoreImplTest {
 
     @Test
     void shouldReturnEmptyStreamWhenAircraftDoesNotExist() {
-        List<AircraftEvent> stream = jpaRepository.findByAggregateIdOrderByVersionAsc("UNKNOWN");
+        List<AircraftEvent> stream = eventRepository.findByAggregateIdOrderByVersionAsc("UNKNOWN");
         assertTrue(stream.isEmpty());
+    }
+
+    @Test
+    void shouldCreateSnapshotAtVersion11() {
+        String registration = "LS-SNAP";
+        String payload = "{\"status\": \"AVAILABLE\"}";
+
+        for (int i = 1; i <= 11; i++) {
+            eventStore.append(registration, i, "AircraftActivated", payload);
+        }
+
+        entityManager.flush();
+        entityManager.clear();
+
+        List<AircraftEvent> events = eventRepository.findByAggregateIdOrderByVersionAsc(registration);
+        assertEquals(11, events.size());
+
+        Optional<AircraftSnapshot> snapshotOptional = snapshotRepository.findTopByAggregateIdOrderByVersionDesc(registration);
+        assertTrue(snapshotOptional.isPresent());
+        assertEquals(11, snapshotOptional.get().getVersion());
+
+        System.out.println("Snapshot Payload: " + snapshotOptional.get().getPayload());
     }
 }

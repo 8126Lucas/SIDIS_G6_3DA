@@ -1,5 +1,6 @@
 package com.sidis.aircraftservice.Aircraft.domain;
 
+import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,7 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-
+@JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 public class Aircraft {
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private String registrationNumber;
@@ -42,6 +43,18 @@ public class Aircraft {
     public static Aircraft rehydrate(List<AircraftEvent> history) {
         Aircraft aircraft = new Aircraft();
         for (AircraftEvent event : history) {
+            aircraft.apply(event);
+        }
+        return aircraft;
+    }
+    public static Aircraft rehydrate(AircraftSnapshot snapshot, List<AircraftEvent> posteriorEvents) {
+        Aircraft aircraft;
+        try {
+            aircraft = objectMapper.readValue(snapshot.getPayload(), Aircraft.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to deserialize snapshot for aircraft " + snapshot.getAggregateId(), e);
+        }
+        for (AircraftEvent event : posteriorEvents) {
             aircraft.apply(event);
         }
         return aircraft;
