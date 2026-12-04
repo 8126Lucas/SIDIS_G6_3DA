@@ -14,7 +14,7 @@ class CreateRouteHttpTest extends OperationalHttpTest {
     @Test void shouldCreateRouteWithRegisteredAirportsAndRequirements() throws Exception {
         String origin = createAirport(), destination = createAirport();
         var body = routeBody(origin, destination);
-        authenticateAs("atcc");
+        authenticateAs("planner");
         var created = expect(201, request("POST", "/api/routes", body));
         assertTrue(created.path("routeId").asLong() > 0);
         var route = get("/api/routes/" + created.path("routeId").asLong());
@@ -29,19 +29,19 @@ class CreateRouteHttpTest extends OperationalHttpTest {
 
     @Test void shouldRejectUnknownOrigin() throws Exception {
         String destination = createAirport(), unknown = unusedIata();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejected(request("POST", "/api/routes", routeBody(unknown, destination)), "Unknown origin");
     }
 
     @Test void shouldRejectUnknownDestination() throws Exception {
         String origin = createAirport(), unknown = unusedIata();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejected(request("POST", "/api/routes", routeBody(origin, unknown)), "Unknown destination");
     }
 
     @Test void shouldRejectIdenticalAirports() throws Exception {
         String code = createAirport();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejected(request("POST", "/api/routes", routeBody(code, code)), "Identical endpoints");
     }
 
@@ -49,7 +49,7 @@ class CreateRouteHttpTest extends OperationalHttpTest {
         String origin = createAirport(), destination = createAirport();
         var body = routeBody(origin, destination);
         body.put("estimatedFlightTimeHours", -1.0);
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejected(request("POST", "/api/routes", body), "Negative duration");
     }
 
@@ -57,7 +57,7 @@ class CreateRouteHttpTest extends OperationalHttpTest {
         String origin = createAirport(), destination = createAirport();
         var body = routeBody(origin, destination);
         body.remove("requirements");
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejected(request("POST", "/api/routes", body), "Missing aircraft requirements");
     }
 

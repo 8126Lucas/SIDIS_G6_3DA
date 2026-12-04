@@ -19,7 +19,7 @@ class RouteUtilizationReportHttpTest extends OperationalHttpTest {
         schedule(busiest.path("routeId").asLong(), registration, departure);
         schedule(busiest.path("routeId").asLong(), registration, departure.plusDays(1));
         schedule(lessUsed.path("routeId").asLong(), registration, departure.plusDays(2));
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         var rows = get("/api/flights/reports/route-utilization");
         var first = find(rows, "routeId", busiest.path("routeId").asText());
         var second = find(rows, "routeId", lessUsed.path("routeId").asText());

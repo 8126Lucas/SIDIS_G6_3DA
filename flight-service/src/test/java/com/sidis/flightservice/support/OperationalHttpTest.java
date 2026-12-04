@@ -43,7 +43,7 @@ public abstract class OperationalHttpTest extends GatewayHttpTest {
     }
 
     protected String createAirport() throws Exception {
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         for (int attempt = 0; attempt < 5; attempt++) {
             String code = unusedIata();
             var response = request("POST", "/api/airports", airportBody(code));
@@ -65,7 +65,7 @@ public abstract class OperationalHttpTest extends GatewayHttpTest {
     }
 
     protected JsonNode createRoute(String origin, String destination) throws Exception {
-        authenticateAs("atcc");
+        authenticateAs("planner");
         return expect(201, request("POST", "/api/routes", routeBody(origin, destination)));
     }
 
@@ -74,14 +74,14 @@ public abstract class OperationalHttpTest extends GatewayHttpTest {
     }
 
     protected String createAircraft() throws Exception {
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         String model = unique();
         expect(201, request("POST", "/api/catalog/model", Map.of(
                 "modelName", model, "manufacturer", "Airbus",
                 "modelImage", List.of("https://example.com/aircraft.jpg"),
                 "specs", Map.of("fuelCapacityLiters", 24210.0, "maximumRangeKm", 6150.0,
                         "cruisingSpeedKph", 828.0, "standardSeatingCapacity", 180))));
-        authenticateAs("atcc");
+        authenticateAs("planner");
         String registration = unique();
         expect(201, request("POST", "/api/hangar/aircraft", Map.of(
                 "registrationNumber", registration, "modelName", model,
@@ -98,7 +98,7 @@ public abstract class OperationalHttpTest extends GatewayHttpTest {
     }
 
     protected JsonNode schedule(long routeId, String registration, LocalDateTime departure) throws Exception {
-        authenticateAs("atcc");
+        authenticateAs("planner");
         return expect(201, request("POST", "/api/flights/scheduled",
                 flightBody(routeId, registration, departure)));
     }

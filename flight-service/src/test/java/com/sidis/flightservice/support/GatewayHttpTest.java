@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Real gateway tests: start the services before running these tests.
- * Override SIDIS_BASE_URL and SIDIS_BACKOFFICE_USERNAME/PASSWORD as needed.
+ * Tokens come from Keycloak (see KeycloakLogin); override SIDIS_BASE_URL as needed.
  * Fixtures use unique names and remain in the test environment (no delete API).
  */
 public abstract class GatewayHttpTest {
@@ -48,12 +48,7 @@ public abstract class GatewayHttpTest {
             builder.sslContext(tls);
         }
         client = builder.build();
-        HttpResponse<String> response = request("POST", "/api/auth/login", Map.of(
-                "username", System.getenv().getOrDefault("SIDIS_BACKOFFICE_USERNAME", "backoffice"),
-                "password", System.getenv().getOrDefault("SIDIS_BACKOFFICE_PASSWORD", "backoffice123")));
-        assertEquals(200, response.statusCode(), "Gateway login failed (check test credentials).");
-        token = JSON.readTree(response.body()).path("token").asText();
-        assertFalse(token.isBlank(), "Login must return a token");
+        token = KeycloakLogin.accessToken(client, "admin");
     }
 
     @AfterEach
@@ -63,8 +58,7 @@ public abstract class GatewayHttpTest {
 
     protected HttpResponse<String> request(String method, String path, Object body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .timeout(Duration.ofSeconds(30)).header("Accept", "application/json")
-                .header("X-Gateway-Secret", "sidis-g6-secret");
+                .timeout(Duration.ofSeconds(30)).header("Accept", "application/json");
         if (token != null) builder.header("Authorization", "Bearer " + token);
         if (body != null) builder.header("Content-Type", "application/json");
         builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
@@ -78,15 +72,9 @@ public abstract class GatewayHttpTest {
     }
 
 
-    /** Authenticate as the actor named in the US; fixtures may first need BACKOFFICE. */
+    /** Authenticate as a Keycloak seed user (admin, planner, engineer, auditor). */
     protected void authenticateAs(String role) throws Exception {
-        String key = role.toUpperCase(java.util.Locale.ROOT);
-        var response = request("POST", "/api/auth/login", Map.of(
-                "username", System.getenv().getOrDefault("SIDIS_" + key + "_USERNAME", role),
-                "password", System.getenv().getOrDefault("SIDIS_" + key + "_PASSWORD", role + "123")));
-        var login = expect(200, response);
-        token = login.path("token").asText();
-        assertFalse(token.isBlank(), "Login must return a token for " + role);
+        token = KeycloakLogin.accessToken(client, role);
     }
 
     protected HttpResponse<String> postCsv(String path, String csv) throws Exception {

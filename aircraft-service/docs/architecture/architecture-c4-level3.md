@@ -9,7 +9,7 @@ This document describes the current internal component architecture at C4 Level 
 The `aircraft-service` currently exposes three controllers and the following main application services:
 
 * **`AircraftSecurityConfig`**
-  * Stateless `SecurityFilterChain` with `gatewaySecretFilter`, which rejects requests without `X-Gateway-Secret` (`403`).
+  * Stateless `SecurityFilterChain` as an OAuth2 resource server (`JwtDecoderConfig`, `KeycloakJwtConverter`, `@EnableMethodSecurity`): `401` without a valid token, `403` for a denied role.
 * **`ModelCatalogController`** (`/api/catalog`)
   * `POST /model`
   * `PATCH /model/{modelName}`
@@ -58,7 +58,7 @@ External integration clients:
 * `RouteRestClientService` -> `route-service`
 * `FlightRestClientService` -> `flight-service`
 * `PeerForwarder` -> other `aircraft-service` instances (aircraft lookup on a local miss)
-* All are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `JwtTokenInterceptor` for `X-Gateway-Secret` + `Authorization` propagation); client methods are `@Retryable` (3 attempts).
+* All are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`); client methods are `@Retryable` (3 attempts).
 
 ---
 
@@ -72,8 +72,8 @@ PlantUML source file:
 
 ## 3. Data Flow and Dependencies
 
-1. Inbound requests arrive through the API Gateway for `/api/hangar/**` and `/api/catalog/**`; the gateway validates the JWT and adds `X-Gateway-Secret`.
-2. `gatewaySecretFilter` checks the secret header before any controller runs (`403` when missing).
+1. Inbound requests arrive through the API Gateway for `/api/hangar/**` and `/api/catalog/**`; the gateway validates the JWT and forwards it, and the service validates it again (`401`) and checks the role (`403`).
+2. The resource server filter validates the Bearer token before any controller runs (`401` when missing or invalid).
 3. Catalog commands go from `ModelCatalogController` to `AddModelUseCase` / `AircraftModelUpdater`, which save through `AircraftModelCommandRepository` and publish to `aircraftmodel.exchange`.
 4. Aircraft registration calls `AddAircraftUseCase` (appending `AircraftRegistered` to `aircraft_events`) and then `AircraftLifeCycleUpdaterService` (rehydrating the stream and appending the availability event); both publish sync events to `aircraft.exchange`.
 5. The projectors receive the events from the sync queues and save the read models in the Redis cluster. Whenever needed, `AircraftRedisProjector.rebuildFromEventStore()` can replay all streams from `aircraft_events` to rebuild Redis from scratch.

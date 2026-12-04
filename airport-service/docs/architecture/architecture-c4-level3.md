@@ -9,7 +9,7 @@ This document describes the current internal component architecture at C4 Level 
 The `airport-service` currently exposes one controller and the following main application services:
 
 * **`AirportSecurityConfig`**
-   * Stateless `SecurityFilterChain` with `gatewaySecretFilter`, which rejects requests without `X-Gateway-Secret` (`403`).
+   * Stateless `SecurityFilterChain` as an OAuth2 resource server (`JwtDecoderConfig`, `KeycloakJwtConverter`, `@EnableMethodSecurity`): `401` without a valid token, `403` for a denied role.
 * **`AirportController`** (`/api/airports`)
    * Registration (`POST /`), CSV import (`POST /import`), certifications (`POST /{iataCode}/certifications`).
    * Queries (`GET /{iataCode}`, `GET /`, `GET /grouped`).
@@ -41,7 +41,7 @@ The `airport-service` currently exposes one controller and the following main ap
 External integration clients:
 
 * `RouteRestClientService` -> `route-service`
-* Built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `JwtTokenInterceptor` for `X-Gateway-Secret` + `Authorization` propagation).
+* Built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`).
 
 ---
 
@@ -56,7 +56,7 @@ PlantUML source file:
 
 ## 3. Data Flow and Dependencies
 
-1. Inbound requests arrive through the API Gateway for `/api/airports/**`; the gateway validates the JWT and adds `X-Gateway-Secret`, which `gatewaySecretFilter` checks (`403` when missing).
+1. Inbound requests arrive through the API Gateway for `/api/airports/**`; the gateway validates the JWT and forwards it, and the service validates it again (`401`) and checks the role (`403`).
 2. Commands go from `AirportController` to `AirportService`, which saves through `AirportRepository` (PostgreSQL); after commit, `AirportEventPublisher` sends the change to RabbitMQ and `AirportRedisProjector` writes it to Redis. Queries go to `AirportQueryService`, which reads `AirportReadRepository` (Redis).
 3. The CSV import goes through `AirportCsvService` to build the aggregates, then calls `AirportService.execute(...)` once per airport.
 4. Airport routes and busiest airports call `route-service` through `RouteRestClientService`.

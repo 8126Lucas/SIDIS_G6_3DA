@@ -23,7 +23,6 @@ Every client module now uses the same configuration: `defaultZone=${EUREKA_URL_1
 | Module | Registered Name | Instances (PC) |
 | :--- | :--- | :--- |
 | `APIgateway` | `APIGATEWAY` | `7979` (PC1), `7980` (PC4) |
-| `auth-service` | `AUTH-SERVICE` | `8101` (PC2), `8102` (PC3) |
 | `aircraft-service` | `AIRCRAFT-SERVICE` | `8081` (PC2), `8082` (PC5) |
 | `maintenance-service` | `MAINTENANCE-SERVICE` | `8121` (PC2), `8122` (PC3) |
 | `airport-service` | `AIRPORT-SERVICE` | `8091` (PC3), `8092` (PC4) |

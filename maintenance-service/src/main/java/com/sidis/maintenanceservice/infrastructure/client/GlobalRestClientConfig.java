@@ -1,6 +1,7 @@
 package com.sidis.maintenanceservice.infrastructure.client;
 
-import com.sidis.maintenanceservice.infrastructure.JwtTokenInterceptor;
+import com.sidis.maintenanceservice.infrastructure.security.ServiceTokenInterceptor;
+import com.sidis.maintenanceservice.infrastructure.security.ServiceTokenProvider;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.context.annotation.Bean;
@@ -21,12 +22,12 @@ import java.io.IOException;
 public class GlobalRestClientConfig {
     @Bean
     @LoadBalanced
-    public RestClient.Builder globalLoadBalancedBuilder() {
+    public RestClient.Builder globalLoadBalancedBuilder(ServiceTokenProvider serviceTokens) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(2000);
         return RestClient.builder()
                 .requestFactory(factory)
-                .requestInterceptor(new JwtTokenInterceptor());
+                .requestInterceptor(new ServiceTokenInterceptor(serviceTokens));
     }
 }

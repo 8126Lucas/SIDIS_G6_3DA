@@ -1,6 +1,8 @@
 package com.sidis.airportservice.exceptions;
 
-import org.springframework.orm.ObjectOptimisticLockingFailureException;import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.AccessDeniedException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -75,6 +77,19 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONFLICT,
                 "Conflict",
                 ex.getMessage(),
+                request.getRequestURI(),
+                null
+        );
+    }
+
+    // @PreAuthorize recusado (role sem acesso ao endpoint): 403 e não 500
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorDetails> handleAccessDenied(AccessDeniedException ex,
+                                                           HttpServletRequest request) {
+        return buildError(
+                HttpStatus.FORBIDDEN,
+                "Forbidden",
+                "Access Denied",
                 request.getRequestURI(),
                 null
         );

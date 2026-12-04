@@ -17,7 +17,7 @@ Current implemented responsibilities:
 * Report ongoing maintenance (US219), maintenance costs per aircraft or model (US220), and average turnaround time per aircraft model (US221).
 * Raise maintenance alerts by calendar days or flight hours (US222).
 * Summarize used parts and raise low-stock alerts (US226).
-* Reject requests that do not come through the API Gateway (`X-Gateway-Secret` filter).
+* Validate the Keycloak JWT of every request (OAuth2 resource server) and authorise each endpoint by realm role.
 * Return standardized API errors via `GlobalExceptionHandler`.
 
 Important implementation notes:
@@ -26,13 +26,10 @@ Important implementation notes:
 * The read models have `@Indexed` fields, so template lookups by id and status-based reports work on Redis.
 * `Bootstrap` seeds PostgreSQL when it is empty and then, on **every** start, republishes every template and record, so Redis is rebuilt from PostgreSQL.
 * **Known gaps (checked by running commit `5240749`):**
-  * **Roles are not enforced.** The controller has `@PreAuthorize` on every endpoint, but `MaintenanceSecurityConfig` lacks `@EnableMethodSecurity` (the controller tests enable it themselves, so they pass). For example, an `ATCC` token creates templates.
-  * **Alerts are empty for everyone except `ATCC`.** `GET /alerts` loads the fleet with `GET /api/hangar/aircraft`, which needs `ATCC`; with any other token (including the supervisor, who is allowed on `/alerts`) `aircraft-service` answers `403` and the client returns an empty list.
-  * **`ADMIN` cannot create records.** `aircraft-service` refuses the forwarded `ADMIN` token (`403`), which becomes `500` here.
   * **No protection against failing projections.** The listeners have no error handling or dead-letter queue, so an event that cannot be projected is redelivered forever (see `../../docs/data-architecture-cqrs.md`, section 7). `PATCH /records/{id}` now rejects a null attribute (`400`), which was the known way to cause this.
 * Creating a template or a record answers `201 Created` with the created template or record in the body.
-* With the Spring profile `test` active, `gatewaySecretFilter` does not check `X-Gateway-Secret` (used by CI).
-* `GET /api/maintenance/reports/hours` (iteration 2, `ATCC`) returns the total maintenance hours per aircraft, from the `MaintenanceHoursReport` read model.
+* **Security (WP4, #58).** `MaintenanceSecurityConfig` makes the service an OAuth2 resource server (Keycloak JWT: signature, issuer, expiry, `aud` = `maintenance-service`) and enforces the `@PreAuthorize` roles (section 2.1); calls to `aircraft-service` carry this service's own Keycloak token, so alerts and record creation work for every allowed role (before, the forwarded user token made alerts empty for everyone but `ATCC` and record creation fail for `ADMIN`).
+* `GET /api/maintenance/reports/hours` (iteration 2, `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`) returns the total maintenance hours per aircraft, from the `MaintenanceHoursReport` read model.
 * There is optimistic locking on `MaintenanceRecord` via `@Version` (not on `MaintenanceTemplate`); conflicts map to `409`.
 * Records are completed through `PATCH /api/maintenance/records/{id}/complete`; `updateProgress(...)` (duration and used parts) is still not exposed.
 * `DomainException` now maps to `404 Not Found`, so every business-rule rejection (for example an invalid status transition) is also reported as `404`.
@@ -52,34 +49,47 @@ Important implementation notes:
 | Read database | Redis cluster `${SPRING_REDIS_CLUSTER_NODES}` (profile `docker`) | Default `localhost:6382,6383,6384`; in the lab `redis-maintenance-1..3`; hashes `MaintenanceRecord`, `MaintenanceTemplate`. Without the `docker` profile: standalone Redis on `localhost:6379` (`6382` with the `test` profile) |
 | Profiles | `docker` (set in `docker-compose.yml`), `test` (CI) | `application-docker.properties`: Redis cluster. `application-test.properties`: PostgreSQL, Eureka, RabbitMQ and Redis on `localhost` |
 | Message broker | RabbitMQ `${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674` | Exchanges `maintenance.exchange`, `maintenancetemplate.exchange` |
-| Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; exempt from the gateway secret filter |
+| Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; public (no token) |
 | OpenAPI Docs | `/api/docs` | springdoc API docs path |
 | Swagger UI | `/api/swagger-ui` | springdoc Swagger UI path |
 | Service Registry | `${EUREKA_URL_1},${EUREKA_URL_2}` | Both discovery nodes; registers with `${IP_PC<n>}` as its address |
 | Outgoing Call Timeouts | `2000` ms connect / `2000` ms read | `GlobalRestClientConfig` |
-| Gateway Secret | `sidis-g6-secret` | Hardcoded in `MaintenanceSecurityConfig` and `JwtTokenInterceptor` |
+| Token issuer / JWKS | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI`, `aisafe.security.jwk-set-uri` | Default `http://localhost:8180/realms/aisafe`; Docker `http://${IP_PC1}:8180/realms/aisafe` |
+| Audience | `aisafe.security.audience=maintenance-service` | Tokens without it in `aud` get `401` |
+| Client Credentials | `aisafe.security.client-id=maintenance-service`, `client-secret` ← `MAINTENANCE_SERVICE_CLIENT_SECRET` | Token endpoint `aisafe.security.token-uri` (default `<issuer>/protocol/openid-connect/token`) |
 
-### 2.1. Roles per Endpoint (declared, not enforced)
+### 2.1. Roles per Endpoint (enforced)
 
-| Endpoint | `@PreAuthorize` role |
+| Endpoint | `@PreAuthorize` roles |
 | :--- | :--- |
-| `POST /templates`, `GET /templates/{id}`, `POST /record`, `GET /records/{id}`, `PATCH /records/{id}/status`, `PATCH /records/{id}`, `PATCH /records/{id}/complete` | `MAINTENANCE_TECHNICIAN` |
-| `GET /ongoing`, `GET /turnaround-average`, `GET /parts/inventory`, `GET /parts/low-stock` | `MAINTENANCE_SUPERVISOR` |
-| `GET /reports/costs`, `GET /reports/hours` | `ATCC` |
-| `GET /alerts` | `ATCC` or `MAINTENANCE_SUPERVISOR` |
-| `GET /templates`, `GET /records` | any authenticated user |
+| `POST /templates` | `MAINTENANCE_ENGINEER`, `ADMIN` |
+| `GET /templates/{id}` | `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR` |
+| `GET /templates` | any valid token |
+| `POST /record` | `MAINTENANCE_ENGINEER`, `ADMIN` |
+| `GET /records/{id}` | `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR` |
+| `PATCH /records/{id}/status` | `MAINTENANCE_ENGINEER`, `ADMIN` |
+| `GET /turnaround-average` | `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR` |
+| `GET /ongoing` | `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR` |
+| `GET /reports/costs` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR` |
+| `GET /alerts` | `FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR` |
+| `PATCH /records/{id}` | `MAINTENANCE_ENGINEER`, `ADMIN` |
+| `PATCH /records/{id}/complete` | `MAINTENANCE_ENGINEER`, `ADMIN` |
+| `GET /reports/hours` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR` |
+| `GET /records` | any valid token |
+| `GET /parts/inventory` | `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR` |
+| `GET /parts/low-stock` | `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR` |
 
-Without `@EnableMethodSecurity` these annotations have no effect at runtime (see section 1).
+`ADMIN` is on every endpoint and `AUDITOR` on every `GET` with a role rule. `SERVICE` marks the endpoints other services call with their service token. A missing or invalid token gets `401`, a role not listed gets `403`. Full matrix: [`../../docs/security-access-matrix.md`](../../docs/security-access-matrix.md).
 
 External client base URLs configured in code (resolved through Eureka via `@LoadBalanced` `RestClient.Builder`):
 
 * `aircraft-service`: `http://aircraft-service`
 
-All outgoing calls go through `JwtTokenInterceptor`, which adds `X-Gateway-Secret` and forwards the caller's `Authorization: Bearer` header.
+All outgoing calls go through `ServiceTokenInterceptor`, which adds this service's Keycloak service token (Client Credentials, `ServiceTokenProvider`; see [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md)). `PeerForwarder` keeps the user's token.
 
 API Gateway routing (clients call HAProxy at `https://192.168.137.1`, which forwards to one of the two gateways):
 
-* `/api/maintenance/**` is routed to `lb://maintenance-service` with the `JwtAuthentication` filter, which validates the JWT issued by `auth-service` and adds `X-User-Name` and `X-Gateway-Secret`.
+* `/api/maintenance/**` is routed to `lb://maintenance-service` after the gateway validates the Keycloak JWT; the `Authorization` header is forwarded unchanged.
 * `/api/welcome` is not under `/api/maintenance`, so it is only reachable directly on the service port.
 
 ---
@@ -109,13 +119,13 @@ docker compose --profile pc2 up -d    # maintenance-service-1 (8121)
 docker compose --profile pc3 up -d    # maintenance-service-2 (8122)
 ```
 
-Call the API through HAProxy (requires a token from `POST /api/auth/login`):
+Call the API through HAProxy (requires a token from Keycloak, realm `aisafe`, client `aisafe-web`):
 
 ```bash
 curl -k -H "Authorization: Bearer <token>" https://192.168.137.1/api/maintenance/templates
 ```
 
-Calling `http://<IP_PC2>:8121/api/...` directly without `X-Gateway-Secret` returns `403` (`"Unauthorized Access! Please use the API Gateway!"`).
+Calling `http://<IP_PC2>:8121/api/...` directly without a valid token returns `401`; with a valid token it behaves as through the gateway.
 
 Inspect the read model: `redis-cli -c -p 6382 KEYS 'MaintenanceTemplate*'`. Inspect the queues: RabbitMQ management on `http://<IP_PC5>:15672` (`guest` / `guest`).
 

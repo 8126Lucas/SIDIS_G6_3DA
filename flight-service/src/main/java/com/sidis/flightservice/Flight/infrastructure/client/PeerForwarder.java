@@ -26,7 +26,6 @@ public class PeerForwarder {
             try {
                 return restClient.get()
                         .uri(peer.getUri() + endpoint)
-                        .header("X-Gateway-Secret", "sidis-g6-secret")
                         .header("Authorization", authHeader)
                         .retrieve()
                         .body(responseType);

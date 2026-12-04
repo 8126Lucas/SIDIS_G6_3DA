@@ -11,7 +11,7 @@ This document reflects the current implementation in `MaintenanceRecordControlle
 * **API Prefix:** `/api/maintenance`
 * **Content-Type:** `application/json`
 
-**Read side (iteration 2).** Templates, record searches, reports, alerts and parts summaries read from Redis (`MaintenanceRecordRedis`, `MaintenanceTemplateRedis`, `MaintenanceHoursReportRedis`). `GET /records/{id}` and the `PATCH` endpoints work on the PostgreSQL entity. Calls to `aircraft-service` forward the caller's token: the single-aircraft lookup (`POST /record`, `GET /records?aircraft=`, reports) accepts maintenance roles, while the fleet list used by `/alerts` needs `ATCC`.
+**Read side (iteration 2).** Templates, record searches, reports, alerts and parts summaries read from Redis (`MaintenanceRecordRedis`, `MaintenanceTemplateRedis`, `MaintenanceHoursReportRedis`). `GET /records/{id}` and the `PATCH` endpoints work on the PostgreSQL entity. Calls to `aircraft-service` carry this service's Keycloak service token (role `SERVICE`), which both the single-aircraft lookup and the fleet list used by `/alerts` accept, whatever the caller's role.
 
 See [`../../docs/data-architecture-cqrs.md`](../../docs/data-architecture-cqrs.md), section 7.
 
@@ -19,18 +19,17 @@ See [`../../docs/data-architecture-cqrs.md`](../../docs/data-architecture-cqrs.m
 
 | Header | Where it is checked | Effect when missing / invalid |
 | :--- | :--- | :--- |
-| `Authorization: Bearer <JWT>` | API Gateway (`JwtAuthentication` filter) | `401 Unauthorized` (empty body) from the gateway |
-| `X-Gateway-Secret: sidis-g6-secret` | `MaintenanceSecurityConfig.gatewaySecretFilter` | `403 Forbidden`, body `Unauthorized Access! Please use the API Gateway!` |
+| `Authorization: Bearer <JWT>` (Keycloak, realm `aisafe`) | API Gateway (signature, issuer, expiry) and again in this service (`JwtDecoderConfig`: also `aud` must contain `maintenance-service`) | `401 Unauthorized` (empty body, `WWW-Authenticate: Bearer`) |
 
-* The gateway adds `X-Gateway-Secret` and `X-User-Name` after validating the JWT, so clients only send `Authorization`.
-* Since iteration 2 the service validates the JWT again (`JwtAuthenticationFilter`) and requires an authenticated request. Each endpoint has a `@PreAuthorize` role (see `README.md`, section 2.1), but `MaintenanceSecurityConfig` has no `@EnableMethodSecurity`, so the roles are **not enforced**: any valid token passes (checked: an `ATCC` token created a template, a technician's token read `/ongoing`).
-* Paths containing `/actuator`, `/h2-console`, `/swagger-ui` or `/api-docs` skip the secret filter. With the Spring profile `test` active, no path is checked.
+* The gateway forwards the `Authorization` header unchanged; no other header is needed.
+* The `@PreAuthorize` roles (see `README.md`, section 2.1) are enforced; a valid token without an allowed role gets `403 Forbidden` (`ErrorDetails`, message `Access Denied`).
+* `/actuator/health`, `/actuator/info`, `/actuator/prometheus` and the OpenAPI paths need no token. The `test` profile no longer relaxes any check.
 
 ---
 
 ## 2. Implemented Endpoints Summary
 
-All endpoints additionally return `403` when `X-Gateway-Secret` is missing (and `401` at the gateway when the JWT is missing or invalid).
+All endpoints additionally return `401` when the JWT is missing or invalid and `403` when the role is not allowed.
 
 | Method | Endpoint Path | Description | User Story | Status Codes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -160,7 +159,7 @@ Execution steps:
 
 Notes:
 
-* Only `HttpClientErrorException.NotFound` is caught in `AircraftRestClientService`; any other downstream error (`403`, `5xx`, timeout) is retried up to 3 times and then becomes `500`. `aircraft-service` accepts `ATCC`, `BACKOFFICE`, `MAINTENANCE_TECHNICIAN` and `MAINTENANCE_SUPERVISOR` on this call, so only other roles (for example `ADMIN`) get the `500`.
+* Only `HttpClientErrorException.NotFound` is caught in `AircraftRestClientService`; any other downstream error (`403`, `5xx`, timeout) is retried up to 3 times and then becomes `500`. The call carries the service token (role `SERVICE`), which `aircraft-service` accepts, so the caller's role no longer matters here.
 
 ---
 
@@ -398,7 +397,7 @@ Current behavior:
 Notes:
 
 * `AircraftRestClientService.findAll()` calls `GET /api/hangar/aircraft?size=1000`, so only the first 1000 aircraft are checked.
-* A `4xx` from `aircraft-service` returns an empty list (no alerts); other errors are retried up to 3 times and then end in `500`. `GET /api/hangar/aircraft` needs `ATCC`, so with any other token (including the supervisor's, allowed by `@PreAuthorize` here) the alert list is always empty.
+* A `4xx` from `aircraft-service` returns an empty list (no alerts); other errors are retried up to 3 times and then end in `500`. `GET /api/hangar/aircraft` is called with the service token (role `SERVICE`), so the alert list no longer depends on the caller's role.
 * An aircraft with `totalFlightHours = null` makes the threshold comparison throw (`500`).
 
 ---
@@ -476,4 +475,4 @@ Notes:
 
 * `DomainException` is used both for missing resources and for business-rule rejections (for example invalid status transitions), so both are reported as `404`.
 * There is no dedicated handler for `RestClient` errors from `aircraft-service`; after the retries they map to `500`.
-* The `403` from the gateway secret filter is written directly by the filter as plain text, not as `ErrorDetails`.
+* `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` for a denied role is an `ErrorDetails` payload (`Access Denied`).

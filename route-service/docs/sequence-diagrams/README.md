@@ -60,7 +60,7 @@ Scenario 2 describes the write flows in `POST /api/routes` and `PATCH /api/route
 1. Client sends `POST /api/routes` with name, airports, flight time, type, and requirements.
 2. Controller rejects missing `requirements` (`409`).
 3. `RouteService` validates IATA codes, distinct airports, positive flight time, and unique name (`409`).
-4. For each airport, `AirportRestClientService` calls `GET /api/airports/{iataCode}` on `airport-service` (with `X-Gateway-Secret` and `Authorization`); a `4xx` becomes `DomainException("Airport does not exist")` → `409`.
+4. For each airport, `AirportRestClientService` calls `GET /api/airports/{iataCode}` on `airport-service` (with this service's service token); a `4xx` becomes `DomainException("Airport does not exist")` → `409`.
 5. Non-operational airports are rejected (`409`).
 6. Each airport DTO, including its location, is converted into an `AirportReference`.
 7. The route is saved as `ACTIVE` with `distanceKm = 1.0` and `201 Created` is returned.
@@ -124,4 +124,4 @@ Note:
 | `IllegalStateException` | `409 Conflict` |
 | `Exception` (incl. `RestClient` errors other than `4xx` from `airport-service`) | `500 Internal Server Error` |
 
-Optimistic locking exists (`@Version` on `Route`) and conflicts map to `409`. Calls to `airport-service` have 2-second timeouts; `@Retryable` is present but inactive (no `@EnableRetry`). The `403` from `gatewaySecretFilter` and the `401` from the gateway are not `ErrorDetails` payloads.
+Optimistic locking exists (`@Version` on `Route`) and conflicts map to `409`. Calls to `airport-service` have 2-second timeouts; `@Retryable` is present but inactive (no `@EnableRetry`). The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).

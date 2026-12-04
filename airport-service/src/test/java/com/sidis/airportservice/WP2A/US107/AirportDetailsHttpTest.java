@@ -14,7 +14,7 @@ class AirportDetailsHttpTest extends OperationalHttpTest {
     @Test void shouldReadAirportByIataAsAtcc() throws Exception {
         String code = createAirport();
         Thread.sleep(1000);
-        authenticateAs("atcc");
+        authenticateAs("planner");
         var airport = get("/api/airports/" + code);
         assertEquals(code, airport.path("iataCode").asText());
         assertEquals("OPERATIONAL", airport.path("status").asText());
@@ -23,7 +23,7 @@ class AirportDetailsHttpTest extends OperationalHttpTest {
     }
 
     @Test void shouldRejectUnknownAirport() throws Exception {
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejected(request("GET", "/api/airports/" + unusedIata(), null), "Unknown airport");
     }
 

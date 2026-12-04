@@ -21,11 +21,14 @@
                   "pm.test(\"Status is 200\", function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "pm.test(\"Token stored and run data reset\", function () {",
+                  "pm.test(\"Keycloak returns an access token\", function () {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
-                  "    pm.collectionVariables.set(\"token\", data.token);",
-                  "    pm.collectionVariables.set(\"tokenExpiresAt\", Date.now() + 55 * 60 * 1000);",
+                  "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(data.expires_in).to.eql(300);",
+                  "});",
+                  "pm.test(\"Token stored and run data reset\", function () {",
+                  "    pm.collectionVariables.set(\"token\", pm.response.json().access_token);",
+                  "    pm.collectionVariables.set(\"tokenExpiresAt\", Date.now() + 240 * 1000);",
                   "    pm.collectionVariables.unset(\"runId\");",
                   "});"
                 ]
@@ -33,45 +36,56 @@
             }
           ],
           "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/login",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "login"
-              ]
-            },
             "auth": {
               "type": "noauth"
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"{{authUsername}}\",\n  \"password\": \"{{authPassword}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
               }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "aisafe-web"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakTokenUrl}}",
+              "host": [
+                "{{keycloakTokenUrl}}"
+              ]
             }
           }
         }
       ]
     },
     {
-      "name": "01 - Auth Service",
-      "description": "`/api/auth/**` is the only route without the gateway JWT filter. Users are created by the auth-service Bootstrap. Each login stores a role token (`adminToken`, `backofficeToken`, ...): the requests in this collection use `{{token}}`, and role tokens exist to try a call as another user.",
+      "name": "01 - Keycloak",
+      "description": "Tokens come from Keycloak (realm aisafe, client aisafe-web, password grant at {{keycloakTokenUrl}}). The seed users are admin, planner, engineer and auditor; their passwords are the adminPassword/plannerPassword/engineerPassword/auditorPassword variables. Each request stores a role token (`adminToken`, `plannerToken`, ...): the requests in this collection use `{{token}}` (admin), and role tokens exist to try a call as another user.",
       "item": [
         {
-          "name": "Login by role",
-          "description": "One login for each seeded role.",
+          "name": "Token by role",
           "item": [
             {
-              "name": "Login as Admin - 200",
+              "name": "Token for admin - 200",
               "event": [
                 {
                   "listen": "test",
@@ -81,42 +95,58 @@
                       "pm.test(\"Status is 200\", function () {",
                       "    pm.response.to.have.status(200);",
                       "});",
-                      "pm.test(\"Login returns a token\", function () {",
+                      "pm.test(\"Keycloak returns an access token\", function () {",
                       "    const data = pm.response.json();",
-                      "    pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
-                      "    pm.collectionVariables.set(\"adminToken\", data.token);",
+                      "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+                      "    pm.expect(data.expires_in).to.eql(300);",
+                      "    pm.collectionVariables.set(\"adminToken\", data.access_token);",
                       "});"
                     ]
                   }
                 }
               ],
               "request": {
+                "auth": {
+                  "type": "noauth"
+                },
                 "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/x-www-form-urlencoded"
+                  }
+                ],
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "password"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "aisafe-web"
+                    },
+                    {
+                      "key": "username",
+                      "value": "admin"
+                    },
+                    {
+                      "key": "password",
+                      "value": "{{adminPassword}}"
+                    }
                   ]
                 },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin123\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
+                "url": {
+                  "raw": "{{keycloakTokenUrl}}",
+                  "host": [
+                    "{{keycloakTokenUrl}}"
+                  ]
                 }
               }
             },
             {
-              "name": "Login as Backoffice - 200",
+              "name": "Token for planner - 200",
               "event": [
                 {
                   "listen": "test",
@@ -126,42 +156,58 @@
                       "pm.test(\"Status is 200\", function () {",
                       "    pm.response.to.have.status(200);",
                       "});",
-                      "pm.test(\"Login returns a token\", function () {",
+                      "pm.test(\"Keycloak returns an access token\", function () {",
                       "    const data = pm.response.json();",
-                      "    pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
-                      "    pm.collectionVariables.set(\"backofficeToken\", data.token);",
+                      "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+                      "    pm.expect(data.expires_in).to.eql(300);",
+                      "    pm.collectionVariables.set(\"plannerToken\", data.access_token);",
                       "});"
                     ]
                   }
                 }
               ],
               "request": {
+                "auth": {
+                  "type": "noauth"
+                },
                 "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/x-www-form-urlencoded"
+                  }
+                ],
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "password"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "aisafe-web"
+                    },
+                    {
+                      "key": "username",
+                      "value": "planner"
+                    },
+                    {
+                      "key": "password",
+                      "value": "{{plannerPassword}}"
+                    }
                   ]
                 },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"backoffice\",\n  \"password\": \"backoffice123\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
+                "url": {
+                  "raw": "{{keycloakTokenUrl}}",
+                  "host": [
+                    "{{keycloakTokenUrl}}"
+                  ]
                 }
               }
             },
             {
-              "name": "Login as ATCC - 200",
+              "name": "Token for engineer - 200",
               "event": [
                 {
                   "listen": "test",
@@ -171,42 +217,58 @@
                       "pm.test(\"Status is 200\", function () {",
                       "    pm.response.to.have.status(200);",
                       "});",
-                      "pm.test(\"Login returns a token\", function () {",
+                      "pm.test(\"Keycloak returns an access token\", function () {",
                       "    const data = pm.response.json();",
-                      "    pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
-                      "    pm.collectionVariables.set(\"atccToken\", data.token);",
+                      "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+                      "    pm.expect(data.expires_in).to.eql(300);",
+                      "    pm.collectionVariables.set(\"engineerToken\", data.access_token);",
                       "});"
                     ]
                   }
                 }
               ],
               "request": {
+                "auth": {
+                  "type": "noauth"
+                },
                 "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/x-www-form-urlencoded"
+                  }
+                ],
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "password"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "aisafe-web"
+                    },
+                    {
+                      "key": "username",
+                      "value": "engineer"
+                    },
+                    {
+                      "key": "password",
+                      "value": "{{engineerPassword}}"
+                    }
                   ]
                 },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"atcc\",\n  \"password\": \"atcc123\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
+                "url": {
+                  "raw": "{{keycloakTokenUrl}}",
+                  "host": [
+                    "{{keycloakTokenUrl}}"
+                  ]
                 }
               }
             },
             {
-              "name": "Login as Maintenance Technician - 200",
+              "name": "Token for auditor - 200",
               "event": [
                 {
                   "listen": "test",
@@ -216,263 +278,229 @@
                       "pm.test(\"Status is 200\", function () {",
                       "    pm.response.to.have.status(200);",
                       "});",
-                      "pm.test(\"Login returns a token\", function () {",
+                      "pm.test(\"Keycloak returns an access token\", function () {",
                       "    const data = pm.response.json();",
-                      "    pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
-                      "    pm.collectionVariables.set(\"technicianToken\", data.token);",
+                      "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+                      "    pm.expect(data.expires_in).to.eql(300);",
+                      "    pm.collectionVariables.set(\"auditorToken\", data.access_token);",
                       "});"
                     ]
                   }
                 }
               ],
               "request": {
+                "auth": {
+                  "type": "noauth"
+                },
                 "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/x-www-form-urlencoded"
+                  }
+                ],
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "password"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "aisafe-web"
+                    },
+                    {
+                      "key": "username",
+                      "value": "auditor"
+                    },
+                    {
+                      "key": "password",
+                      "value": "{{auditorPassword}}"
+                    }
                   ]
                 },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"technician\",\n  \"password\": \"technician123\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "Login as Maintenance Supervisor - 200",
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test(\"Status is 200\", function () {",
-                      "    pm.response.to.have.status(200);",
-                      "});",
-                      "pm.test(\"Login returns a token\", function () {",
-                      "    const data = pm.response.json();",
-                      "    pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
-                      "    pm.collectionVariables.set(\"supervisorToken\", data.token);",
-                      "});"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "POST",
-                "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
+                  "raw": "{{keycloakTokenUrl}}",
                   "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
+                    "{{keycloakTokenUrl}}"
                   ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"supervisor\",\n  \"password\": \"supervisor123\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
                 }
               }
             }
           ]
         },
         {
-          "name": "Login errors",
-          "description": "Rejected logins. As implemented and documented, invalid credentials answer 409, not 401.",
+          "name": "Token errors",
           "item": [
             {
-              "name": "Wrong password - 409",
+              "name": "Wrong password - 401",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"Status is 409\", function () {",
-                      "    pm.response.to.have.status(409);",
-                      "});",
-                      "pm.test(\"Error message mentions the cause\", function () {",
-                      "    pm.expect(pm.response.json().message).to.include(\"Invalid credentials\");",
+                      "pm.test(\"Status is 401\", function () {",
+                      "    pm.response.to.have.status(401);",
                       "});"
                     ]
                   }
                 }
               ],
               "request": {
-                "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
-                  ]
+                "auth": {
+                  "type": "noauth"
                 },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"backoffice\",\n  \"password\": \"wrong\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "Unknown user - 409",
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test(\"Status is 409\", function () {",
-                      "    pm.response.to.have.status(409);",
-                      "});",
-                      "pm.test(\"Error message mentions the cause\", function () {",
-                      "    pm.expect(pm.response.json().message).to.include(\"Invalid credentials\");",
-                      "});"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
-                  ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"nobody\",\n  \"password\": \"wrong\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "Blank username - 400",
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test(\"Status is 400\", function () {",
-                      "    pm.response.to.have.status(400);",
-                      "});"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
-                  ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"username\": \"\",\n  \"password\": \"backoffice123\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "name": "Malformed JSON - 400",
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test(\"Status is 400\", function () {",
-                      "    pm.response.to.have.status(400);",
-                      "});"
-                    ]
-                  }
-                }
-              ],
-              "request": {
                 "method": "POST",
                 "header": [
                   {
                     "key": "Content-Type",
-                    "value": "application/json"
+                    "value": "application/x-www-form-urlencoded"
                   }
                 ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/auth/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "auth",
-                    "login"
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "password"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "aisafe-web"
+                    },
+                    {
+                      "key": "username",
+                      "value": "admin"
+                    },
+                    {
+                      "key": "password",
+                      "value": "wrong"
+                    }
                   ]
                 },
+                "url": {
+                  "raw": "{{keycloakTokenUrl}}",
+                  "host": [
+                    "{{keycloakTokenUrl}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Unknown user - 401",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 401\", function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/x-www-form-urlencoded"
+                  }
+                ],
                 "body": {
-                  "mode": "raw",
-                  "raw": "{ not json"
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "password"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "aisafe-web"
+                    },
+                    {
+                      "key": "username",
+                      "value": "nobody"
+                    },
+                    {
+                      "key": "password",
+                      "value": "wrong"
+                    }
+                  ]
+                },
+                "url": {
+                  "raw": "{{keycloakTokenUrl}}",
+                  "host": [
+                    "{{keycloakTokenUrl}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Unknown client - 401",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 401\", function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/x-www-form-urlencoded"
+                  }
+                ],
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "password"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "no-such-client"
+                    },
+                    {
+                      "key": "username",
+                      "value": "admin"
+                    },
+                    {
+                      "key": "password",
+                      "value": "{{adminPassword}}"
+                    }
+                  ]
+                },
+                "url": {
+                  "raw": "{{keycloakTokenUrl}}",
+                  "host": [
+                    "{{keycloakTokenUrl}}"
+                  ]
                 }
               }
             }
           ]
         }
-      ],
-      "auth": {
-        "type": "noauth"
-      }
+      ]
     },
     {
       "name": "02 - Gateway and Discovery",
@@ -788,18 +816,18 @@
           "description": "Services refuse traffic that does not come through the gateway, and the gateway only exposes known routes.",
           "item": [
             {
-              "name": "Direct call to a service, bypassing the gateway - 403",
+              "name": "Direct call to a service without a token - 401",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"Status is 403\", function () {",
-                      "    pm.response.to.have.status(403);",
+                      "pm.test(\"Status is 401\", function () {",
+                      "    pm.response.to.have.status(401);",
                       "});",
-                      "pm.test(\"Service points the caller to the gateway\", function () {",
-                      "    pm.expect(pm.response.text()).to.include(\"API Gateway\");",
+                      "pm.test(\"The service itself asks for a bearer token\", function () {",
+                      "    pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.include(\"Bearer\");",
                       "});"
                     ]
                   }
@@ -822,19 +850,19 @@
                 "auth": {
                   "type": "noauth"
                 },
-                "description": "Reaches aircraft-service directly over HTTP. No `X-Gateway-Secret` header, so the service answers 403."
+                "description": "Reaches aircraft-service directly over HTTP without a token. The service validates tokens itself (OAuth2 resource server), so it answers 401."
               }
             },
             {
-              "name": "Unknown route - 404",
+              "name": "Unknown route without a token - 401",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"Status is 404\", function () {",
-                      "    pm.response.to.have.status(404);",
+                      "pm.test(\"Status is 401\", function () {",
+                      "    pm.response.to.have.status(401);",
                       "});"
                     ]
                   }
@@ -877,7 +905,7 @@
                       "});",
                       "pm.test(\"All services are registered\", function () {",
                       "    const names = pm.response.json().applications.application.map(a => a.name);",
-                      "    [\"APIGATEWAY\", \"AUTH-SERVICE\", \"AIRCRAFT-SERVICE\", \"AIRPORT-SERVICE\", \"ROUTE-SERVICE\", \"FLIGHT-SERVICE\", \"MAINTENANCE-SERVICE\"]",
+                      "    [\"APIGATEWAY\", \"AIRCRAFT-SERVICE\", \"AIRPORT-SERVICE\", \"ROUTE-SERVICE\", \"FLIGHT-SERVICE\", \"MAINTENANCE-SERVICE\"]",
                       "        .forEach(service => pm.expect(names).to.include(service));",
                       "});"
                     ]
@@ -908,6 +936,501 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "WP4 - Keycloak roles (401 / 403 / 200)",
+      "item": [
+        {
+          "name": "Keycloak - wrong password - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "aisafe-web"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "wrong-password"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakTokenUrl}}",
+              "host": [
+                "{{keycloakTokenUrl}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Keycloak - unknown client - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "no-such-client"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakTokenUrl}}",
+              "host": [
+                "{{keycloakTokenUrl}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Expired-looking token is rejected - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/flights",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Engineer creates a model (ADMIN only) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/catalog/model",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "catalog",
+                "model"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{engineerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modelName\": \"PM-Forbidden\",\n  \"manufacturer\": \"Airbus\",\n  \"modelImage\": [],\n  \"specs\": {\n    \"fuelCapacityLiters\": 24210,\n    \"maximumRangeKm\": 6150,\n    \"cruisingSpeedKph\": 828,\n    \"standardSeatingCapacity\": 180\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "Planner reads route utilization (ADMIN/AUDITOR) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/flights/reports/route-utilization",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "flights",
+                "reports",
+                "route-utilization"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{plannerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Auditor reads route utilization - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/flights/reports/route-utilization",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "flights",
+                "reports",
+                "route-utilization"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auditorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Auditor reads aircraft list - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/hangar/aircraft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hangar",
+                "aircraft"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auditorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Auditor creates a route (read-only role) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/routes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "routes"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auditorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origin\": \"LIS\",\n  \"destination\": \"OPO\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Engineer reads ongoing maintenance - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/maintenance/ongoing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "maintenance",
+                "ongoing"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{engineerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Planner reads ongoing maintenance (engineer only) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/maintenance/ongoing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "maintenance",
+                "ongoing"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{plannerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin reads ongoing maintenance - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/maintenance/ongoing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "maintenance",
+                "ongoing"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -8218,27 +8741,29 @@
           "    Object.entries(values).forEach(([key, value]) => pm.collectionVariables.set(key, value));",
           "}",
           "",
-          "// Logs in when there is no token or it is about to expire (tokens last 1 hour).",
+          "// Gets a Keycloak token (password grant, client aisafe-web) when there is none or it is about to expire (tokens last 5 minutes).",
           "const expiresAt = Number(pm.collectionVariables.get(\"tokenExpiresAt\") || 0);",
           "if (!pm.collectionVariables.get(\"token\") || Date.now() >= expiresAt) {",
           "    pm.sendRequest({",
-          "        url: pm.variables.replaceIn(\"{{baseUrl}}/api/auth/login\"),",
+          "        url: pm.variables.replaceIn(\"{{keycloakTokenUrl}}\"),",
           "        method: \"POST\",",
-          "        header: { \"Content-Type\": \"application/json\" },",
+          "        header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
           "        body: {",
-          "            mode: \"raw\",",
-          "            raw: JSON.stringify({",
-          "                username: pm.variables.replaceIn(\"{{authUsername}}\"),",
-          "                password: pm.variables.replaceIn(\"{{authPassword}}\")",
-          "            })",
+          "            mode: \"urlencoded\",",
+          "            urlencoded: [",
+          "                { key: \"grant_type\", value: \"password\" },",
+          "                { key: \"client_id\", value: \"aisafe-web\" },",
+          "                { key: \"username\", value: pm.variables.replaceIn(\"{{authUsername}}\") },",
+          "                { key: \"password\", value: pm.variables.replaceIn(\"{{adminPassword}}\") }",
+          "            ]",
           "        }",
           "    }, function (err, res) {",
           "        if (err || res.code !== 200) {",
-          "            console.error(\"Automatic login failed\", err || res.status);",
+          "            console.error(\"Automatic Keycloak login failed\", err || res.status);",
           "            return;",
           "        }",
-          "        pm.collectionVariables.set(\"token\", res.json().token);",
-          "        pm.collectionVariables.set(\"tokenExpiresAt\", Date.now() + 55 * 60 * 1000);",
+          "        pm.collectionVariables.set(\"token\", res.json().access_token);",
+          "        pm.collectionVariables.set(\"tokenExpiresAt\", Date.now() + 240 * 1000);",
           "    });",
           "}"
         ]
@@ -8260,11 +8785,7 @@
     },
     {
       "key": "authUsername",
-      "value": "backoffice"
-    },
-    {
-      "key": "authPassword",
-      "value": "backoffice123"
+      "value": "admin"
     },
     {
       "key": "token",
@@ -8379,19 +8900,15 @@
       "value": ""
     },
     {
-      "key": "backofficeToken",
+      "key": "plannerToken",
       "value": ""
     },
     {
-      "key": "atccToken",
+      "key": "engineerToken",
       "value": ""
     },
     {
-      "key": "technicianToken",
-      "value": ""
-    },
-    {
-      "key": "supervisorToken",
+      "key": "auditorToken",
       "value": ""
     }
   ]

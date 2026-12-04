@@ -7,10 +7,10 @@ skinparam linetype ortho
 title Context Diagram (C4 - Level 1) - AISafe Flight Management System
 
 ' Actors (System Users)
-Person(backoffice, "Backoffice Operator", "Manages aircraft models, airports, operator rules, and global data.")
-Person(atcc, "ATCC", "Air Transport Company Collaborator: Manages fleet instances, flight routes, and schedules.")
-Person(technician, "Maintenance Technician", "Creates and updates maintenance records and templates.")
-Person(supervisor, "Maintenance Supervisor", "Monitors ongoing maintenance activities and turnaround times.")
+Person(backoffice, "Admin (ADMIN)", "Manages aircraft models, airports, operator rules, and global data. Can use every endpoint.")
+Person(atcc, "Flight Planner (FLIGHT_PLANNER)", "Manages fleet instances, flight routes, airports and schedules.")
+Person(technician, "Maintenance Engineer (MAINTENANCE_ENGINEER)", "Creates and updates maintenance records and templates, follows ongoing work and parts.")
+Person(supervisor, "Auditor (AUDITOR)", "Read-only access to every resource, including the event history.")
 
 ' External Systems / Clients
 System_Ext(postman, "API Client (Postman)", "Tool used to simulate interactions with the system's endpoints.")
@@ -25,6 +25,6 @@ Rel(technician, postman, )
 Rel(supervisor, postman, )
 
 ' Relationships: Postman -> System
-Rel(postman, aisafe, "Sends REST requests & receives JSON", "HTTPS / REST")
+Rel(postman, aisafe, "Gets a Keycloak token, then sends REST requests with it & receives JSON", "OIDC + HTTPS / REST")
 
 @enduml

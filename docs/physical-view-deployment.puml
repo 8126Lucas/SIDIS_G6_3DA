@@ -12,13 +12,13 @@ node "Client workstation" as ClientHost {
 node "PC1  (192.168.137.1)\ndocker compose --profile pc1 up -d" as PC1 {
     node "haproxy\n:443 (TCP) / :8404 stats" as HAP
     node "api-gateway-1\n:7979 HTTPS" as GW1
+    node "keycloak\n:8180 (realm aisafe)" as KC
     node "discovery-node1\n:8761" as DN1
     node "prometheus\n:9090" as PROM
     database "redis-aircraft-1 :6379\nredis-maintenance-1 :6382" as R1
 }
 
 node "PC2\n--profile pc2" as PC2 {
-    node "auth-service-1 :8101\n(SQLite file)" as AU1
     node "aircraft-service-1 :8081" as AC1
     node "maintenance-service-1 :8121" as MT1
     database "redis-aircraft-2 :6380\nredis-maintenance-2 :6383" as R2
@@ -26,7 +26,6 @@ node "PC2\n--profile pc2" as PC2 {
 
 node "PC3\n--profile pc3" as PC3 {
     node "discovery-node2\n:8762" as DN2
-    node "auth-service-2 :8102\n(SQLite file)" as AU2
     node "airport-service-1 :8091" as AP1
     node "maintenance-service-2 :8122" as MT2
     queue "rabbitmq-3 :5674" as MQ3
@@ -70,14 +69,16 @@ note bottom of PC1
   Every container registers in Eureka by the PC's IP
   (EUREKA_INSTANCE_IP_ADDRESS=${IP_PC<n>}), so the gateways
   reach every instance across PCs with lb://<service>.
-  Each PC sets IP_PC1..IP_PC5, EUREKA_URL_1 and EUREKA_URL_2.
+  Each PC fills .env from .env.example (IPs, Eureka URLs,
+  Keycloak client secrets, seed user passwords).
 end note
 
 note bottom of PC5
   All services: two instances, 300M memory limit.
   aircraft, maintenance, airport, flight and route write to
   PostgreSQL, publish events to RabbitMQ and read from their
-  own Redis cluster. auth keeps a SQLite file per instance.
+  own Redis cluster. Keycloak (PC1, one instance) issues the
+  tokens; every gateway and service validates them (JWKS).
 end note
 
 @enduml

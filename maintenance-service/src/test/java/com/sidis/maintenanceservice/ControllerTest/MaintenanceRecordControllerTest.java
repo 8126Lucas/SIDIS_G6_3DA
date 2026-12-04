@@ -77,7 +77,7 @@ class MaintenanceRecordControllerTest {
 
     // ATIVIDADES DE MANUTENÇÃO EM CURSO
     @Test
-    @WithMockUser(roles = "MAINTENANCE_SUPERVISOR")
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
     void shouldGetOngoingMaintenanceActivities() throws Exception {
         when(maintenanceReportService.ongoingMaintenanceActivities())
                 .thenReturn(List.of());
@@ -89,7 +89,7 @@ class MaintenanceRecordControllerTest {
 
     // MÉDIA DE TEMPO DE MANUTENÇÃO
     @Test
-    @WithMockUser(roles = "MAINTENANCE_SUPERVISOR")
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
     void shouldGetTurnaroundAverage() throws Exception {
         when(maintenanceReportService.averageTurnaroundTimePerAircraftType())
                 .thenReturn(List.of());
@@ -101,7 +101,7 @@ class MaintenanceRecordControllerTest {
 
     // CUSTOS DE MANUTENÇÃO
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetMaintenanceCosts() throws Exception {
         when(maintenanceReportService.maintenanceCosts("aircraft"))
                 .thenReturn(List.of());
@@ -112,7 +112,7 @@ class MaintenanceRecordControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetMaintenanceCostsGroupedByModel() throws Exception {
         when(maintenanceReportService.maintenanceCosts("model"))
                 .thenReturn(List.of());
@@ -125,7 +125,7 @@ class MaintenanceRecordControllerTest {
 
     // ALERTAS DE MANUTENÇÃO
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetMaintenanceAlerts() throws Exception {
         when(maintenanceAlertService.findAircraftDueForMaintenance(180, 500.0))
                 .thenReturn(List.of());
@@ -137,7 +137,7 @@ class MaintenanceRecordControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetMaintenanceAlertsWithCustomThresholds() throws Exception {
         when(maintenanceAlertService.findAircraftDueForMaintenance(90, 300.0))
                 .thenReturn(List.of());
@@ -152,7 +152,7 @@ class MaintenanceRecordControllerTest {
 
     // RELATÓRIO DE HORAS
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetMaintenanceHours() throws Exception {
         when(maintenanceReportService.totalMaintenanceHoursByAircraft())
                 .thenReturn(List.of());
@@ -164,7 +164,7 @@ class MaintenanceRecordControllerTest {
 
     // INVENTÁRIO DE PEÇAS
     @Test
-    @WithMockUser(roles = "MAINTENANCE_SUPERVISOR")
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
     void shouldGetPartsInventory() throws Exception {
         when(partsInventoryService.getPartsUsageSummary())
                 .thenReturn(List.of());
@@ -176,7 +176,7 @@ class MaintenanceRecordControllerTest {
 
     // ALERTAS DE STOCK BAIXO
     @Test
-    @WithMockUser(roles = "MAINTENANCE_SUPERVISOR")
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
     void shouldGetLowStockAlerts() throws Exception {
         when(partsInventoryService.getLowStockAlerts(10))
                 .thenReturn(List.of());
@@ -187,7 +187,7 @@ class MaintenanceRecordControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "MAINTENANCE_SUPERVISOR")
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
     void shouldGetLowStockAlertsWithCustomThreshold() throws Exception {
         when(partsInventoryService.getLowStockAlerts(20))
                 .thenReturn(List.of());
@@ -217,13 +217,13 @@ class MaintenanceRecordControllerTest {
     // SEGURANÇA
     @Test
     @WithMockUser(roles = "OTHER")
-    void shouldReturn403WhenUserIsNotATCC() throws Exception {
+    void shouldReturn403WhenUserIsNotFlightPlanner() throws Exception {
         mockMvc.perform(get("/api/maintenance/reports/hours"))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenUserIsNotMaintenanceSupervisor() throws Exception {
         mockMvc.perform(get("/api/maintenance/ongoing"))
                 .andExpect(status().isForbidden());
@@ -235,7 +235,7 @@ class MaintenanceRecordControllerTest {
     // =====================================================
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn400WhenCalendarDaysThresholdIsInvalid() throws Exception {
         mockMvc.perform(get("/api/maintenance/alerts")
                         .param("calendarDaysThreshold", "abc"))
@@ -243,7 +243,7 @@ class MaintenanceRecordControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn400WhenFlightHoursThresholdIsInvalid() throws Exception {
         mockMvc.perform(get("/api/maintenance/alerts")
                         .param("flightHoursThreshold", "abc"))
@@ -251,7 +251,7 @@ class MaintenanceRecordControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "MAINTENANCE_SUPERVISOR")
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
     void shouldReturn400WhenLowStockThresholdIsInvalid() throws Exception {
         mockMvc.perform(get("/api/maintenance/parts/low-stock")
                         .param("threshold", "abc"))
@@ -298,13 +298,13 @@ class MaintenanceRecordControllerTest {
 
     @Test
     @WithMockUser(roles = "OTHER")
-    void shouldReturn403WhenUserIsNotATCCForCosts() throws Exception {
+    void shouldReturn403WhenUserIsNotFlightPlannerForCosts() throws Exception {
         mockMvc.perform(get("/api/maintenance/reports/costs")).andExpect(status().isForbidden());
     }
 
     @Test
     @WithMockUser(roles = "OTHER")
-    void shouldReturn403WhenUserIsNotATCCForAlerts() throws Exception {
+    void shouldReturn403WhenUserIsNotFlightPlannerForAlerts() throws Exception {
         mockMvc.perform(get("/api/maintenance/alerts")).andExpect(status().isForbidden());
     }
 

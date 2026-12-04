@@ -16,7 +16,7 @@ class BusiestAirportsHttpTest extends OperationalHttpTest {
         createRoute(hub, createAirport());
         createRoute(createAirport(), hub);
         Thread.sleep(1000);
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         var rows = get("/api/airports/busiest");
         assertEquals(2, find(rows, "iataCode", hub).path("numberOfRoutes").asLong());
         for (int i = 1; i < rows.size(); i++)

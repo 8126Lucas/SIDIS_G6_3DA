@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modulo: [aircraft-service, airport-service, APIgateway, auth-service, discovery-service, flight-service, maintenance-service, route-service]
+        modulo: [aircraft-service, airport-service, APIgateway, discovery-service, flight-service, maintenance-service, route-service]
 
     steps:
       - name: Checkout do código

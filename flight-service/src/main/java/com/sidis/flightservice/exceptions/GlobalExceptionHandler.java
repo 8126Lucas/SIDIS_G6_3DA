@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -76,6 +77,19 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONFLICT,
                 "Conflict",
                 ex.getMessage(),
+                request.getRequestURI(),
+                null
+        );
+    }
+
+    // @PreAuthorize recusado (role sem acesso ao endpoint): 403 e não 500
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorDetails> handleAccessDenied(AccessDeniedException ex,
+                                                           HttpServletRequest request) {
+        return buildError(
+                HttpStatus.FORBIDDEN,
+                "Forbidden",
+                "Access Denied",
                 request.getRequestURI(),
                 null
         );

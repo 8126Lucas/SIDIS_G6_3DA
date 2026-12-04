@@ -15,7 +15,7 @@ participant "MaintenanceRecordController\n<<REST Controller>>" as controller
 participant "MaintenanceReportService\n<<UseCase>>" as report_svc
 participant "MaintenanceAlertService\n<<UseCase>>" as alert_svc
 participant "AircraftRestClientService\n<<RestClient Adapter>>" as aircraft_client
-participant "JwtTokenInterceptor\n<<ClientHttpRequestInterceptor>>" as interceptor
+participant "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>" as interceptor
 participant "MaintenanceRecordQueryRepository\n<<Spring Data Redis>>" as record_repo
 participant "GlobalExceptionHandler\n<<ControllerAdvice>>" as exception_handler
 participant "Aircraft Service\n<<External Microservice>>" as aircraft_api
@@ -35,7 +35,7 @@ end box
 client -> gateway : GET /api/maintenance/reports/costs?groupBy=model
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> report_svc : maintenanceCosts("model")
@@ -48,7 +48,7 @@ loop for each record
     activate aircraft_client
     aircraft_client -> interceptor : GET /api/hangar/aircraft/{registration}
     activate interceptor
-    interceptor -> interceptor : add X-Gateway-Secret\n+ copy Authorization
+    interceptor -> interceptor : add Authorization: Bearer\n<service token> (ServiceTokenProvider)
     interceptor -> aircraft_api : GET /api/hangar/aircraft/{registration}
     activate aircraft_api
     aircraft_api --> interceptor : AircraftResponse or 404
@@ -72,7 +72,7 @@ deactivate gateway
 client -> gateway : GET /api/maintenance/alerts?calendarDaysThreshold=180&flightHoursThreshold=500
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> alert_svc : findAircraftDueForMaintenance(180, 500)
@@ -84,7 +84,7 @@ alert_svc -> aircraft_client : findAll()
 activate aircraft_client
 aircraft_client -> interceptor : GET /api/hangar/aircraft?size=1000
 activate interceptor
-interceptor -> aircraft_api : GET /api/hangar/aircraft?size=1000\n(+ X-Gateway-Secret, Authorization)
+interceptor -> aircraft_api : GET /api/hangar/aircraft?size=1000\n(Bearer service token)
 activate aircraft_api
 aircraft_api --> interceptor : AircraftResponse[] (JSON array)
 deactivate aircraft_api

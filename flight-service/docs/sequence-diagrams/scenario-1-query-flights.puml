@@ -29,7 +29,7 @@ end box
 client -> gateway : GET /api/flights/aircraft/{registrationNumber}
 activate gateway
 
-gateway -> controller : Forward GET /api/flights/aircraft/{registrationNumber}\n(+ X-Gateway-Secret, X-User-Name; checked by gatewaySecretFilter)
+gateway -> controller : Forward GET /api/flights/aircraft/{registrationNumber}\n(same Bearer JWT; validated again: aud, role)
 activate controller
 
 controller -> report_svc : getScheduledFlightsForAircraft(registrationNumber)
@@ -60,7 +60,7 @@ deactivate gateway
 client -> gateway : GET /api/flights/reports/route-utilization
 activate gateway
 
-gateway -> controller : Forward GET /api/flights/reports/route-utilization\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward GET /api/flights/reports/route-utilization\n(same Authorization: Bearer)
 activate controller
 
 controller -> report_svc : getRouteUtilizationReport()
@@ -91,7 +91,7 @@ deactivate gateway
 
 client -> gateway : GET /api/flights
 activate gateway
-gateway -> controller : Forward GET /api/flights\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward GET /api/flights\n(same Authorization: Bearer)
 activate controller
 controller -> repo : flightSearchService.findAll()
 activate repo
@@ -111,6 +111,6 @@ activate gateway
 gateway --[#red]> client : 401 Unauthorized (empty body)
 deactivate gateway
 
-note over controller, exception_handler : A direct call to port 8111 without X-Gateway-Secret is stopped by\ngatewaySecretFilter with 403 (plain text) before the controller runs.
+note over controller, exception_handler : A direct call to port 8111 without a valid Bearer token is stopped\nby the resource server filter with 401 before the controller runs.
 
 @enduml

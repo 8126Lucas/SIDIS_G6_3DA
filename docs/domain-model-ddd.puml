@@ -149,23 +149,22 @@ package "Aircraft Management" #FDF2FD {
 }
 
 ' ======================================================
-' IDENTITY AND ACCESS MANAGEMENT (auth-service)
+' IDENTITY AND ACCESS MANAGEMENT (Keycloak, realm aisafe; replaced auth-service)
 ' ======================================================
-package "Identity and Access Management" #F3F3FD {
-    class Collaborator <<Aggregate Root>> #DAE8FC {
-        collaboratorId : UUID
-        username : String
-        password : String
+package "Identity and Access Management (Keycloak)" #F3F3FD {
+    class Collaborator <<Keycloak user>> #DAE8FC {
+        id : UUID (sub)
+        username : String (preferred_username)
         email : String
     }
-    enum Role {
+    enum Role <<realm role>> {
         ADMIN
-        ATCC
-        BACKOFFICE
-        MAINTENANCE_TECHNICIAN
-        MAINTENANCE_SUPERVISOR
+        FLIGHT_PLANNER
+        MAINTENANCE_ENGINEER
+        AUDITOR
+        SERVICE
     }
-    Collaborator --> "1..*" Role : roles
+    Collaborator --> "1..*" Role : realm_access.roles
 }
 
 ' ======================================================
@@ -237,7 +236,7 @@ legend bottom right
   Solid diamond = composition inside the aggregate
   Dashed arrow = reference to another bounded context by id only
   (each context lives in its own service and database: its own PostgreSQL database
-   and Redis cluster, except Identity, which uses SQLite)
+   and Redis cluster; Identity lives in Keycloak and reaches the services only as JWT claims)
 endlegend
 
 @enduml

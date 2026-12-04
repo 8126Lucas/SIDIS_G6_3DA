@@ -13,9 +13,9 @@ Scenario 1 contains local read operations exposed by `MaintenanceRecordControlle
 * **Flow A:** `GET /api/maintenance/templates/{id}` (US117)
 * **Flow B:** `GET /api/maintenance/records/{id}` (US119)
 * **Flow C:** `GET /api/maintenance/records?aircraft=&attribute=&initialDate=&finalDate=` (US218)
-* **Flow D:** rejected requests (gateway `401`, `gatewaySecretFilter` `403`)
+* **Flow D:** rejected requests (`401` without a valid token, `403` for a denied role)
 
-In every flow the API Gateway first validates the JWT and forwards the request with `X-Gateway-Secret` and `X-User-Name`; `gatewaySecretFilter` lets it through before the controller runs.
+In every flow the API Gateway first validates the JWT and forwards it unchanged; the service validates it again (signature, issuer, audience) and checks the role before the controller runs.
 
 ### Sequence Diagram Source
 
@@ -46,7 +46,7 @@ In every flow the API Gateway first validates the JWT and forwards the request w
 #### Flow D — Rejected Requests
 
 1. A request without a valid `Authorization: Bearer` header is stopped by the gateway with `401` (empty body).
-2. A direct call to the service port without `X-Gateway-Secret` is stopped by `gatewaySecretFilter` with `403` and the plain-text body `Unauthorized Access! Please use the API Gateway!`.
+2. A direct call to the service port without a valid Bearer token is stopped by the resource server filter with `401` (empty body).
 3. Paths containing `/actuator`, `/h2-console`, `/swagger-ui` or `/api-docs` are not checked.
 
 ---
@@ -111,7 +111,7 @@ Scenario 3 describes flows that depend on `aircraft-service`:
 #### Flow A — Costs by Model
 
 1. `MaintenanceReportService` loads all records.
-2. For each record, `AircraftRestClientService` calls `GET /api/hangar/aircraft/{registration}` through `JwtTokenInterceptor` and reads `modelName` (`""` on `404`).
+2. For each record, `AircraftRestClientService` calls `GET /api/hangar/aircraft/{registration}` with the service token (`ServiceTokenInterceptor`) and reads `modelName` (`""` on `404`).
 3. Costs (`quantity × price` of used parts) are summed per model and sorted.
 4. Controller returns `200 OK`.
 
@@ -142,4 +142,4 @@ Notes:
 | `IllegalStateException` | `409 Conflict` |
 | `Exception` | `500 Internal Server Error` |
 
-Optimistic locking exists (`@Version` on `MaintenanceRecord`) and conflicts map to `409`. Downstream `RestClient` calls have 2-second timeouts and up to 3 attempts; after that they are not handled separately (`500`). The `403` from `gatewaySecretFilter` and the `401` from the gateway are not `ErrorDetails` payloads.
+Optimistic locking exists (`@Version` on `MaintenanceRecord`) and conflicts map to `409`. Downstream `RestClient` calls have 2-second timeouts and up to 3 attempts; after that they are not handled separately (`500`). The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).
