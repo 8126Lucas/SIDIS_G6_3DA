@@ -8,16 +8,16 @@ This `docs/` folder contains the high-level system architectural blueprints, C4 
 
 ## 1. System Overview & Bounded Contexts
 
-The **AISafe Flight Management System** is a distributed, microservice-based platform built on **Java 21** and **Spring Boot 3.x**. It provides full-lifecycle support for airline operations, including fleet management, airport infrastructure, maintenance records, route definitions, authentication, and flight scheduling.
+The **AISafe Flight Management System** is a distributed, microservice-based platform built on **Java 21** and **Spring Boot 3.x**. It provides full-lifecycle support for airline operations, including fleet management, airport infrastructure, maintenance records, route definitions and flight scheduling, with authentication and authorisation delegated to Keycloak.
 
 In iteration 2 the system runs on **five PCs**, with **two instances of every component** spread over them, a load balancer in front of the gateways, and a shared data layer (PostgreSQL, Redis, RabbitMQ) used by every business service with data, all following CQRS.
 
 ### Core Ecosystem Components
 
 * **HAProxy (`443`, PC1):** Single entry point (`https://192.168.137.1`). Balances connections between the two gateways (round robin) and stops using a gateway that does not answer.
-* **API Gateway (`7979` PC1, `7980` PC4, HTTPS):** Spring Cloud Gateway (WebFlux). Validates the JWT and routes requests to the services through Eureka.
+* **API Gateway (`7979` PC1, `7980` PC4, HTTPS):** Spring Cloud Gateway (WebFlux), OAuth2 resource server. Validates the Keycloak JWT and routes requests to the services through Eureka, forwarding the token.
 * **Discovery Service (`8761` PC1, `8762` PC3):** Two peer Spring Cloud Netflix Eureka Server nodes for the service registry and client-side load balancing.
-* **Auth Service (`8101 - 8110`):** Manages user accounts, credentials, and JWT token issuance. SQLite file per instance.
+* **Keycloak (`8180`, PC1):** OAuth2 / OIDC authorization server (realm `aisafe`, `keycloak/realm-aisafe.json`): users and roles, user tokens (client `aisafe-web`) and service tokens (one confidential client per service, Client Credentials). Replaced `auth-service` in iteration 3 ([ADR-005](architecture/decisions/ADR-005-keycloak-replaces-auth-service.md)). Every business service validates the JWT itself and checks the role of each endpoint ([access matrix](security-access-matrix.md)).
 * **Aircraft Service (`8081 - 8090`):** Manages aircraft models, operational specifications, and fleet hangar instances. CQRS: PostgreSQL + Redis + RabbitMQ.
 * **Airport Service (`8091 - 8100`):** Manages airport infrastructure, runway specs, and OpenCSV data imports. CQRS: PostgreSQL + Redis + RabbitMQ.
 * **Maintenance Service (`8121 - 8130`):** Manages checklists, maintenance logs, and scheduled aircraft overhauls. CQRS: PostgreSQL + Redis + RabbitMQ.
@@ -41,14 +41,17 @@ docs/
 ├── physical-view-deployment.puml          # Physical View: containers per PC, ports, entry point, data stores
 ├── domain-model-ddd.puml                  # UML class diagram of the domain model per bounded context (DDD)
 ├── global-network-and-ports.md            # HAProxy, PC distribution, ports, routing, security, inter-service calls
+├── security-access-matrix.md              # Keycloak roles and the role x endpoint matrix (generated from @PreAuthorize)
 ├── data-architecture-cqrs.md              # PostgreSQL, CQRS with Redis, RabbitMQ synchronisation, known gaps
 ├── cqrs-data-flow.puml                    # Sequence: command -> PostgreSQL -> RabbitMQ -> Redis -> query
 ├── ci-cd-pipelines.md                     # GitHub Actions CI (tests on the running system) and CD (Docker images)
+├── architecture/decisions/                # ADRs (003-004 event store / event sourcing, 005-006 Keycloak and tokens)
 └── postman/
     ├── README.md                                     # How to run the collection and how it is organised
     ├── AISafe-Global-System.postman_collection.json  # Global Postman integration collection
     ├── AISafe-Local.postman_environment.json         # Postman environment for the local system
-    └── SIDIS HTTP Tests.postman_collection.json      # Previous HTTP test collection
+    ├── AISafe-Lab.postman_environment.json           # Postman environment for the lab (HAProxy)
+    └── SIDIS HTTP Tests.postman_collection.json      # HTTP test collection run by CI
 ``
 
 ---
@@ -57,11 +60,11 @@ docs/
 
 ### 3.1. C4 Level 1 — System Context Diagram
 * **File:** `system-context-c4-level1.puml`
-* **Scope:** Defines the system boundary of the AISafe platform and its interactions with external actors (*Backoffice Operator*, *ATCC*, *Maintenance Technician*, *Maintenance Supervisor*) via REST/HTTPS clients (Postman).
+* **Scope:** Defines the system boundary of the AISafe platform and its interactions with external actors (*Admin*, *Flight Planner*, *Maintenance Engineer*, *Auditor*) and Keycloak via REST/HTTPS clients (Postman).
 
 ### 3.2. C4 Level 2 — Container Diagram
 * **File:** `container-diagram-c4-level2.puml`
-* **Scope:** Illustrates the internal container structure: **HAProxy** in front of the two **API Gateway** instances, the routing to the microservices, the two **Eureka** nodes, the write store (**PostgreSQL**), read store (**Redis cluster**) and message broker (**RabbitMQ**) of the business services, the SQLite of `auth-service`, and **Prometheus**. Inter-service REST calls are listed in `global-network-and-ports.md`, section 8.
+* **Scope:** Illustrates the internal container structure: **HAProxy** in front of the two **API Gateway** instances, the routing to the microservices, the two **Eureka** nodes, the write store (**PostgreSQL**), read store (**Redis cluster**) and message broker (**RabbitMQ**) of the business services, **Keycloak** (tokens, JWKS, Client Credentials) and **Prometheus**. Inter-service REST calls are listed in `global-network-and-ports.md`, section 8.
 
 ### 3.3. UML Logical View — Level 1
 * **File:** `global-logical-view-level1.puml`
@@ -77,7 +80,7 @@ docs/
 
 ### 3.6. Domain Model (DDD) — UML Class Diagram
 * **File:** `domain-model-ddd.puml`
-* **Scope:** One package per bounded context (Flight Operations, Maintenance, Route, Aircraft, Identity and Access, Airport) with its aggregate roots, entities and value objects as mapped in JPA. Contexts reference each other only by identifier (registration number, IATA code, route id, usernames), resolved over HTTP/REST.
+* **Scope:** One package per bounded context (Flight Operations, Maintenance, Route, Aircraft, Airport; identity and access now live in Keycloak) with its aggregate roots, entities and value objects as mapped in JPA. Contexts reference each other only by identifier (registration number, IATA code, route id, usernames), resolved over HTTP/REST.
 
 ### 3.7. CI/CD
 * **File:** `ci-cd-pipelines.md`
@@ -96,7 +99,7 @@ All microservices run within designated port ranges to facilitate cloning and sc
 | **Eureka Discovery Service** | `8761` (PC1) / `8762` (PC3) | HTTP / Eureka Server |
 | **Aircraft Service** | `8081` / `8082` (range `8081 - 8090`) | HTTP / Spring Web / JPA / Redis / AMQP |
 | **Airport Service** | `8091` / `8092` (range `8091 - 8100`) | HTTP / Spring Web / OpenCSV |
-| **Authentication Service** | `8101` / `8102` (range `8101 - 8110`) | HTTP / Spring Security / JWT |
+| **Keycloak** | `8180` (PC1, single instance) | HTTP / OAuth2 / OIDC |
 | **Flight Operations Service** | `8111` / `8112` (range `8111 - 8120`) | HTTP / Spring Web / JPA |
 | **Maintenance Service** | `8121` / `8122` (range `8121 - 8130`) | HTTP / Spring Web / JPA / Redis / AMQP |
 | **Route Service** | `8131` / `8132` (range `8131 - 8140`) | HTTP / Spring Web / JPA |
@@ -118,7 +121,6 @@ For specific component-level architecture, REST API endpoints, sequence diagrams
 * 📄 [Airport Service Documentation](../airport-service/docs/README.md)
 * 📄 [Maintenance Service Documentation](../maintenance-service/docs/README.md)
 * 📄 [Route Service Documentation](../route-service/docs/README.md)
-* 📄 [Auth Service Documentation](../auth-service/docs/README.md)
 * 📄 [API Gateway Documentation](../APIgateway/docs/README.md)
 * 📄 [Discovery Service Documentation](../discovery-service/docs/README.md)
 

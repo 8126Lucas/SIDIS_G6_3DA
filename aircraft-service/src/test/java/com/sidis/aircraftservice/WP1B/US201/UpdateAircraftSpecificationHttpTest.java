@@ -21,7 +21,7 @@ public class UpdateAircraftSpecificationHttpTest extends GatewayHttpTest {
                         "standardSeatingCapacity", 60
                 )
         );
-        authenticate("backoffice", "backoffice123");
+        authenticate("admin");
         assertEquals(200, patch("/api/catalog/model/" + model, body));
     }
 

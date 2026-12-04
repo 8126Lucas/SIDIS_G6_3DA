@@ -29,7 +29,7 @@ class SearchRoutesHttpTest extends OperationalHttpTest {
 
     @Test void shouldReturnEmptyWhenNoRouteMatches() throws Exception {
         String code = createAirport();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertTrue(get("/api/routes?origin=" + code).isEmpty());
     }
 

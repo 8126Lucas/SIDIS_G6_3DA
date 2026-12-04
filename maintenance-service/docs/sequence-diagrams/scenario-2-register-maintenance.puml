@@ -41,7 +41,7 @@ end box
 client -> gateway : POST /api/maintenance/templates\n(name, expectedDuration, templateChecklist, operation, attribute)
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 alt Bean validation fails or operation/attribute unknown
@@ -71,12 +71,12 @@ projector -> redis : save MaintenanceTemplate:<templateId>
 client -> gateway : POST /api/maintenance/record\n(registrationNumber, templateId, durationHours, description, startDate)
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> aircraft_client : findAircraftByRegistration(registrationNumber)
 activate aircraft_client
-aircraft_client -> aircraft_api : GET /api/hangar/aircraft/{registrationNumber}\n(+ X-Gateway-Secret, Authorization via JwtTokenInterceptor)
+aircraft_client -> aircraft_api : GET /api/hangar/aircraft/{registrationNumber}\n(Bearer service token via ServiceTokenInterceptor)
 activate aircraft_api
 aircraft_api --> aircraft_client : AircraftResponse (registrationNumber, modelName, ...) or 404
 deactivate aircraft_api
@@ -114,7 +114,7 @@ note over aircraft_client, aircraft_api : Client calls: 2 s timeouts, @Retryable
 client -> gateway : PATCH /api/maintenance/records/{id}/status\n{ "status": "ONGOING" }
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> progress_svc : advanceStatus(id, MaintenanceStatus.valueOf(status))
@@ -150,7 +150,7 @@ deactivate gateway
 client -> gateway : PATCH /api/maintenance/records/{id}/complete\n{ notes, tasksDone, endDate }
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> progress_svc : completeRecord(id, notes, tasksDone, endDate)

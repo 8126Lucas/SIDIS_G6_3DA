@@ -6,49 +6,52 @@
 
 Routes are defined in `application.properties` (`spring.cloud.gateway.server.webflux.routes[*]`).
 
-| Route Id | Path Predicate | Target | JWT Filter |
-| :--- | :--- | :--- | :--- |
-| `auth-service` | `/api/auth/**` | `lb://auth-service` | No (public) |
-| `aircraft-service` | `/api/hangar/**`, `/api/catalog/**` | `lb://aircraft-service` | `JwtAuthentication` |
-| `airport-service` | `/api/airports/**` | `lb://airport-service` | `JwtAuthentication` |
-| `maintenance-service` | `/api/maintenance/**` | `lb://maintenance-service` | `JwtAuthentication` |
-| `route-service` | `/api/routes/**` | `lb://route-service` | `JwtAuthentication` |
-| `flight-service` | `/api/flights/**` | `lb://flight-service` | `JwtAuthentication` |
+| Route Id | Path Predicate | Target |
+| :--- | :--- | :--- |
+| `aircraft-service` | `/api/hangar/**`, `/api/catalog/**` | `lb://aircraft-service` |
+| `airport-service` | `/api/airports/**` | `lb://airport-service` |
+| `maintenance-service` | `/api/maintenance/**` | `lb://maintenance-service` |
+| `route-service` | `/api/routes/**` | `lb://route-service` |
+| `flight-service` | `/api/flights/**` | `lb://flight-service` |
 
-* All six routes use the `spring.cloud.gateway.server.webflux.routes[n].*` keys.
-* The `test` profile (`application-test.properties`, used by CI) declares the same six routes and points Eureka to `http://localhost:8761/eureka/`.
-* Paths are forwarded unchanged (no `StripPrefix` / `RewritePath`).
-* A path that matches no route returns `404 Not Found` from the gateway.
+* All five routes use the `spring.cloud.gateway.server.webflux.routes[n].*` keys.
+* The `test` profile (`application-test.properties`, used by CI) declares the same five routes and points Eureka to `http://localhost:8761/eureka/`.
+* Paths are forwarded unchanged (no `StripPrefix` / `RewritePath`), and so is the `Authorization` header.
+* With a valid token, a path under `/api/` that matches no route returns `404 Not Found`; without a token it returns `401` first.
 * `lb://` names are resolved through the Eureka registry; if no instance is registered, the gateway returns `503 Service Unavailable`.
 * The gateway talks to the services over plain HTTP; HTTPS only applies between the client and the gateway.
+* There is no `/api/auth/**` route any more: tokens come from Keycloak (`http://<IP_PC1>:8180`), which clients call directly.
 
 ---
 
-## 2. JWT Filter (`JwtAuthenticationGatewayFilterFactory`)
+## 2. Token Validation (`GatewaySecurityConfig`)
 
-Applied to every route except `auth-service`. Rules, in order:
+The gateway is an OAuth2 resource server (Spring Security WebFlux, `spring-boot-starter-oauth2-resource-server`).
 
-| Check | Result on Failure |
+| Path | Rule |
 | :--- | :--- |
-| `Authorization` header present | `401 Unauthorized` (empty body) |
-| Header starts with `Bearer ` | `401 Unauthorized` (empty body) |
-| Token parses with `security.jwt.secret` (signature valid, not expired, well-formed) | `401 Unauthorized` (empty body) |
+| `/actuator/health`, `/actuator/health/**`, `/actuator/info`, `/actuator/prometheus` | Public |
+| `/api/**` | Valid Keycloak JWT required |
+| Anything else | Denied |
 
-On success the request is forwarded with two headers added (they replace any value sent by the client):
+A token is valid when (`ReactiveJwtDecoder` built from the realm JWKS):
 
-| Header | Value | Used By |
-| :--- | :--- | :--- |
-| `X-User-Name` | The token `sub` claim (the collaborator's UUID, not the username) | Not read by any service |
-| `X-Gateway-Secret` | `sidis-g6-secret` | `gatewaySecretFilter` in aircraft, airport, flight, maintenance and route services (`403` if missing) |
+| Check | Source |
+| :--- | :--- |
+| RS256 signature matches a key of the realm | `aisafe.security.jwk-set-uri` (default `${aisafe.security.issuer-uri}/protocol/openid-connect/certs`, cached) |
+| `iss` equals the configured issuer | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI` (default `http://localhost:8180/realms/aisafe`) |
+| `exp` / `nbf` within 60 s of clock skew | Spring Security default |
 
-The token itself is issued by `auth-service` (`HS384`, 1-hour expiration); see `auth-service/docs/security-and-authorization.md`.
+Otherwise the gateway answers `401 Unauthorized` with an empty body and a `WWW-Authenticate: Bearer …` header. The gateway does **not** check the audience or the roles: each business service validates the token again with its own audience and checks the role of the endpoint (`403`), see [`../../docs/security-access-matrix.md`](../../docs/security-access-matrix.md).
+
+No headers are added: the old `X-User-Name` and `X-Gateway-Secret` are gone, and the services no longer trust any header from the gateway.
+
+Decision: [`ADR-005`](../../docs/architecture/decisions/ADR-005-keycloak-replaces-auth-service.md).
 
 ---
 
 ## 3. Known Limitations
 
-* **No authorization by role.** The `roles` claim is ignored by the gateway and by the services.
-* **Static gateway secret.** `X-Gateway-Secret` is a fixed string, hardcoded in the gateway and in each service. The service ports are also published by `docker-compose.yml`, so anyone who knows the string can call a service directly and skip JWT validation.
-* **Duplicated JWT secret.** `security.jwt.secret` must have the same value in `APIgateway` and `auth-service`; changing only one makes every protected request return `401`.
-* **No error body.** `401` responses from the filter have no JSON payload, unlike the `ErrorDetails` returned by the services.
-* **Secrets in source.** The JWT secret and the keystore password are stored in `application.properties`.
+* **Two validations per request.** The gateway and the service both check the token (defence in depth); the cost is low because both use the cached JWKS.
+* **No error body.** `401` responses have no JSON payload, unlike the `ErrorDetails` returned by the services.
+* **Keystore password in source.** The TLS keystore password is still stored in `application.properties` (to move to Kubernetes Secrets with WP4 #59).

@@ -18,14 +18,14 @@ class SearchAirportsHttpTest extends OperationalHttpTest {
         var airport = get("/api/airports/" + code);
         String value = filter.equals("name") ? airport.path("name").asText()
                 : airport.path("location").path(filter).asText();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         var rows = get("/api/airports?" + filter + "=" + value);
         assertEquals(1, rows.size(), "Unique fixture must be the only match");
         assertEquals(code, rows.get(0).path("iataCode").asText());
     }
 
     @Test void shouldReturnEmptyWhenNoAirportMatches() throws Exception {
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertTrue(get("/api/airports?city=" + unique()).isEmpty());
     }
 

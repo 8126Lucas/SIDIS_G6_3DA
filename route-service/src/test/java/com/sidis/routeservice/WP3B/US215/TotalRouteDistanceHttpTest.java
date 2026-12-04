@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class TotalRouteDistanceHttpTest extends OperationalHttpTest {
 
     @Test void shouldSumDistancesAndIncludeANewRouteExactlyOnce() throws Exception {
-        authenticateAs("atcc");
+        authenticateAs("planner");
         double before = get("/api/routes/total-distance").path("totalDistanceKm").asDouble();
         var route = createRoute();
         double after = get("/api/routes/total-distance").path("totalDistanceKm").asDouble();

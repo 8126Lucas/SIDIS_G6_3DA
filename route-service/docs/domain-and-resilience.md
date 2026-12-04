@@ -72,7 +72,7 @@ Consequences of the current rules:
 
 ## 4. External Integrations
 
-Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 2-second timeouts and `JwtTokenInterceptor`):
+Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 2-second timeouts and `ServiceTokenInterceptor`):
 
 * `airport-service` (`AirportRestClientService`, base URL `http://airport-service`)
   * `GET /api/airports/{iataCode}` (route creation and destination change)
@@ -81,7 +81,7 @@ Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced`
 * `flight-service` (`FlightRestClientService`, base URL `http://flight-service`)
   * The class has no methods and is not injected anywhere.
 
-`JwtTokenInterceptor` adds `X-Gateway-Secret: sidis-g6-secret` to every outgoing call and copies the incoming `Authorization: Bearer` header, so calls pass `airport-service`'s gateway secret filter.
+`ServiceTokenInterceptor` adds `Authorization: Bearer <service token>` to every outgoing call; the token comes from `ServiceTokenProvider` (Client Credentials on this service's confidential client, cached until it expires, role `SERVICE`). A request that already has an `Authorization` header (`PeerForwarder`) keeps it. See [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md).
 
 Contract notes:
 
@@ -89,7 +89,7 @@ Contract notes:
 * Any `4xx` from `airport-service` (for example `409` for a missing airport) is caught and rethrown as `DomainException("Airport does not exist")` → `409`.
 * `AircraftClientDTO` now reads `modelName`; `RouteQueryService.findCompatibleRoutes(...)` takes the model specs as a separate argument. Neither is used by an endpoint.
 
-Inbound consumers of this service (over `http://route-service` with their own `JwtTokenInterceptor`):
+Inbound consumers of this service (over `http://route-service` with their own service token, role `SERVICE`):
 
 * `aircraft-service` → `GET /api/routes`, `GET /api/routes/{routeId}`, and `GET /api/routes/aircraft/{registration}` (the last one is not exposed here).
 * `airport-service` → `GET /api/routes` (it still declares `GET /api/routes/from/{iataCode}`, but no longer calls it).
@@ -132,11 +132,19 @@ Current gaps:
 
 Security:
 
-* `RouteSecurityConfig` defines a stateless `SecurityFilterChain`: CSRF, form login and HTTP Basic disabled, all requests `permitAll()`. The controller declares `@PreAuthorize` roles (see `README.md`, section 2.1), but there is no `@EnableMethodSecurity` and no filter that turns the JWT into an authentication, so the roles are not checked.
-* `gatewaySecretFilter` (registered before `UsernamePasswordAuthenticationFilter`) requires `X-Gateway-Secret: sidis-g6-secret`; otherwise it writes `403` with the plain-text body `Unauthorized Access! Please use the API Gateway!`.
-* Paths containing `/h2-console`, `/swagger-ui` or `/api-docs` skip the check.
-* JWT validation happens only in the API Gateway; the service does not read `X-User-Name`.
-* The gateway secret is a hardcoded constant, so any client that knows it can call the service directly without a JWT.
+`RouteSecurityConfig` makes the service an OAuth2 resource server (WP4, #58; decisions in [`ADR-005`](../../docs/architecture/decisions/ADR-005-keycloak-replaces-auth-service.md) and [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md)):
+
+* CSRF, form login and HTTP Basic are disabled; sessions are `STATELESS`; `@EnableMethodSecurity` is on.
+* Public: `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, the OpenAPI paths (`/api/docs/**`, `/api/swagger-ui/**`, `/swagger-ui/**`, `/v3/api-docs/**`) and `/error`. Every other request needs a valid JWT, also on direct calls to the service port.
+* `JwtDecoderConfig` validates the token locally: RS256 signature with the realm JWKS (`aisafe.security.jwk-set-uri`, fetched on first use and cached), `exp`/`nbf`, `iss` = `aisafe.security.issuer-uri` and `aud` containing `route-service`. Any failure → `401` (empty body, `WWW-Authenticate: Bearer`).
+* `KeycloakJwtConverter` maps `realm_access.roles` to `ROLE_<role>` and uses `preferred_username` as the principal name.
+* The `@PreAuthorize` rules (roles per endpoint: `README.md`, section 2.1) are enforced; a denied rule → `403` (`ErrorDetails`, `Access Denied`, mapped by `GlobalExceptionHandler`).
+* Calls to other services use `ServiceTokenInterceptor`: the service token of the confidential client `route-service` (Client Credentials via `ServiceTokenProvider`, cached until it expires, role `SERVICE`). `PeerForwarder` relays the caller's own token to the other instance.
+
+Responsibilities split with the API Gateway:
+
+* The gateway validates signature, issuer and expiry (`401`) and forwards the `Authorization` header unchanged; it adds no headers.
+* `route-service` validates the token again, including the audience, and checks the role.
 
 ## 7. Bootstrap
 

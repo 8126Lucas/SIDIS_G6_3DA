@@ -30,7 +30,7 @@ end box
 
 client -> gateway : GET /api/airports/{iataCode}/routes
 activate gateway
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> airport_uc : findRoutesByAirport(iataCode)
@@ -48,7 +48,7 @@ alt airport not found
 else airport found
     airport_uc -> route_client : getRoutes()
     activate route_client
-    route_client -> route_api : GET /api/routes\n(+ X-Gateway-Secret, Authorization via JwtTokenInterceptor)
+    route_client -> route_api : GET /api/routes\n(Bearer service token via ServiceTokenInterceptor)
     activate route_api
     route_api --> route_client : RouteClientDTO[] (all routes)
     deactivate route_api
@@ -68,7 +68,7 @@ deactivate gateway
 
 client -> gateway : GET /api/airports/busiest
 activate gateway
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> airport_uc : busiestAirports()

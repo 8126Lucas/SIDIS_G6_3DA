@@ -13,9 +13,9 @@ Scenario 1 contains the read operations exposed by `FlightController`:
 * **Flow A:** `GET /api/flights/aircraft/{registrationNumber}` (US213)
 * **Flow B:** `GET /api/flights/reports/route-utilization` (US229)
 * **Flow C:** `GET /api/flights`
-* **Rejected requests:** gateway `401`, `gatewaySecretFilter` `403`
+* **Rejected requests:** `401` without a valid token (gateway or service), `403` for a denied role
 
-In every flow the API Gateway first validates the JWT and forwards the request with `X-Gateway-Secret` and `X-User-Name`; `gatewaySecretFilter` lets it through before the controller runs.
+In every flow the API Gateway first validates the JWT and forwards it unchanged; the service validates it again (signature, issuer, audience) and checks the role before the controller runs.
 
 ### Sequence Diagram Source
 
@@ -61,7 +61,7 @@ Scenario 2 describes `POST /api/flights/scheduled` (US212), which checks `aircra
 
 Notes:
 
-* Every outgoing call goes through `JwtTokenInterceptor` and has a 2-second timeout; retries are not active.
+* Every outgoing call goes through `ServiceTokenInterceptor` (Keycloak service token) and has a 2-second timeout; retries are not active.
 * Downstream errors that the clients do not turn into `DomainException` (unavailable service, timeout, `5xx`) → `500`.
 
 ---
@@ -79,4 +79,4 @@ Notes:
 | `IllegalStateException` | `409 Conflict` |
 | `Exception` | `500 Internal Server Error` |
 
-Optimistic locking exists (`@Version` on `Flight`) and conflicts map to `409`. The `403` from `gatewaySecretFilter` and the `401` from the gateway are not `ErrorDetails` payloads.
+Optimistic locking exists (`@Version` on `Flight`) and conflicts map to `409`. The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).

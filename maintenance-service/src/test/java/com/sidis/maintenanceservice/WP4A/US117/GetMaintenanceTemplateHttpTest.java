@@ -23,7 +23,7 @@ class GetMaintenanceTemplateHttpTest extends GatewayHttpTest {
                 .anyMatch(created::equals));
     }
     @Test void shouldReturn404WhenTemplateNotFound() throws Exception {
-        authenticate("technician", "technician123");
+        authenticate("engineer");
         expect(404, request("GET", "/api/maintenance/templates/9223372036854775807", null));
     }
 }

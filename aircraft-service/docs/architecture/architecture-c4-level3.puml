@@ -15,7 +15,7 @@ component "Route Service\n<<Microservice>>" as route_service
 component "Flight Service\n<<Microservice>>" as flight_service
 
 package "Aircraft Service [Container]" {
-    component "AircraftSecurityConfig\n<<SecurityFilterChain + gatewaySecretFilter>>" as security_filter
+    component "AircraftSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
 
     component "ModelCatalogController\n<<Spring REST Controller>>" as catalog_controller
     component "HangarController\n<<Spring REST Controller>>" as hangar_controller
@@ -53,17 +53,17 @@ package "Aircraft Service [Container]" {
     component "RouteRestClientService\n<<RestClient Adapter>>\n@Retryable x3" as route_client
     component "FlightRestClientService\n<<RestClient Adapter>>\n@Retryable x3" as flight_client
     component "PeerForwarder\n<<DiscoveryClient + RestClient>>" as peer_forwarder
-    component "JwtTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n(shared builder, 2 s timeouts)" as jwt_interceptor
+    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider\n(shared builder, 2 s timeouts)" as jwt_interceptor
 
     component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
 
     component "GlobalExceptionHandler\n<<@RestControllerAdvice>>" as exception_handler
 }
 
-api_gateway --> security_filter : "Routes /api/hangar/~**, /api/catalog/~**\n(JWT validated, X-Gateway-Secret added)\n[HTTP/JSON]"
-security_filter --> hangar_controller : "secret OK"
-security_filter --> catalog_controller : "secret OK"
-security_filter --> view_controller : "secret OK"
+api_gateway --> security_filter : "Routes /api/hangar/~**, /api/catalog/~**\n(user JWT, forwarded unchanged)\n[HTTP/JSON]"
+security_filter --> hangar_controller : "token + role OK"
+security_filter --> catalog_controller : "token + role OK"
+security_filter --> view_controller : "token + role OK"
 
 ' --- commands ---
 catalog_controller --> add_model_uc : "POST /model"
@@ -131,8 +131,8 @@ hangar_controller --> flight_client : "legacy fuel efficiency"
 route_client --> jwt_interceptor : "outgoing request"
 flight_client --> jwt_interceptor : "outgoing request"
 peer_forwarder --> jwt_interceptor : "GET /api/hangar/aircraft/{reg}\non other instances"
-jwt_interceptor --> route_service : "HTTP RestClient\n(X-Gateway-Secret, Authorization)"
-jwt_interceptor --> flight_service : "HTTP RestClient\n(X-Gateway-Secret, Authorization)"
+jwt_interceptor --> route_service : "HTTP RestClient\n(Bearer service token)"
+jwt_interceptor --> flight_service : "HTTP RestClient\n(Bearer service token)"
 jwt_interceptor -[hidden]down- aircraft_pg
 jwt_interceptor -[hidden]down- aircraft_redis
 jwt_interceptor -[hidden]down- rabbit

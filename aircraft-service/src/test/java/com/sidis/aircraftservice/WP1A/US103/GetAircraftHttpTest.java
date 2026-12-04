@@ -9,10 +9,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class GetAircraftHttpTest extends GatewayHttpTest {
 
     @Test void shouldReturnAircraftWhenExists() throws Exception {
-        authenticate("backoffice","backoffice123");
+        authenticate("admin");
         String model = createModel();
 
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         String registration = createAircraft(model);
         var aircraft = get("/api/hangar/aircraft/" + registration);
 
@@ -23,7 +23,7 @@ class GetAircraftHttpTest extends GatewayHttpTest {
         assertEquals(800.0, aircraft.path("totalFlightHours").asDouble());
     }
     @Test void shouldReturn404WhenAircraftNotFound() throws Exception {
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         expect(404, request("GET", "/api/hangar/aircraft/" + unique(), null));
     }
 }

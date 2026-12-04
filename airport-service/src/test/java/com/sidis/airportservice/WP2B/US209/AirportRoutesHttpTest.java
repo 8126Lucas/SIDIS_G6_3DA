@@ -16,7 +16,7 @@ class AirportRoutesHttpTest extends OperationalHttpTest {
         var outgoing = createRoute(hub, createAirport());
         var incoming = createRoute(createAirport(), hub);
         Thread.sleep(1000);
-        authenticateAs("atcc");
+        authenticateAs("planner");
         var rows = get("/api/airports/" + hub + "/routes");
         find(rows, "routeId", outgoing.path("routeId").asText());
         find(rows, "routeId", incoming.path("routeId").asText());
@@ -26,7 +26,7 @@ class AirportRoutesHttpTest extends OperationalHttpTest {
     @Test void shouldReturnEmptyForAirportWithoutRoutes() throws Exception {
         String code = createAirport();
         Thread.sleep(1000);
-        authenticateAs("atcc");
+        authenticateAs("planner");
         var rows = get("/api/airports/" + code + "/routes");
         assertTrue(rows.isArray());
         assertTrue(rows.isEmpty());

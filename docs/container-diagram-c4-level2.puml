@@ -5,7 +5,7 @@ skinparam nodesep 90
 skinparam ranksep 90
 skinparam linetype polyline
 
-title Container Diagram (C4 - Level 2) - AISafe Flight Management System (Iteration 2)
+title Container Diagram (C4 - Level 2) - AISafe Flight Management System (Iteration 3)
 
 System_Ext(postman, "API Client (Postman)", "Simulates HTTP/REST requests to the system.")
 
@@ -13,12 +13,11 @@ System_Boundary(aisafe_boundary, "AISafe Flight Management System") {
 
     ' Entry point
     Container(haproxy, "HAProxy", "HAProxy 2.8 (TCP mode)", "Single entry point on PC1, port 443.\nRound robin and failover between the two gateways.")
-    Container(api_gateway, "API Gateway (x2)", "Spring Cloud Gateway (WebFlux)", "Ports 7979 (PC1) and 7980 (PC4), HTTPS.\nValidates the JWT and routes through Eureka.")
+    Container(api_gateway, "API Gateway (x2)", "Spring Cloud Gateway (WebFlux), OAuth2 Resource Server", "Ports 7979 (PC1) and 7980 (PC4), HTTPS.\nValidates the JWT (signature, issuer, expiry)\nand routes through Eureka, forwarding the token.")
     Container(discovery_service, "Discovery Service (x2)", "Spring Cloud Netflix Eureka", "Peer nodes on 8761 (PC1) and 8762 (PC3).")
 
     ' Security
-    Container(auth_service, "Auth Service (x2)", "Spring Boot, Spring Security, JWT", "Authenticates collaborators and issues JWTs.")
-    ContainerDb(auth_db, "Auth DB", "SQLite (one file per instance)", "Seeded collaborators and roles.")
+    Container(keycloak, "Keycloak", "Keycloak 26 (PC1, port 8180)", "OAuth2 / OIDC authorization server, realm aisafe.\nRoles ADMIN, FLIGHT_PLANNER, MAINTENANCE_ENGINEER,\nAUDITOR, SERVICE. One confidential client per service.\nRS256 tokens, 5 min.")
 
     ' Business services (all CQRS: commands to PostgreSQL, queries from Redis)
     Container(aircraft_service, "Aircraft Service (x2)", "Spring Boot, JPA, Spring Data Redis, AMQP", "Catalog of models and fleet (hangar).")
@@ -36,20 +35,21 @@ System_Boundary(aisafe_boundary, "AISafe Flight Management System") {
 }
 
 ' Entry
+Rel_R(postman, keycloak, "Gets a user token (aisafe-web client)", "OIDC, HTTP :8180")
 Rel_D(postman, haproxy, "REST requests, Bearer JWT", "HTTPS :443")
 Rel_D(haproxy, api_gateway, "Forwards the TLS connection", "TCP, round robin")
 
-' Routing
-Rel_D(api_gateway, auth_service, "/api/auth/**", "HTTP")
-Rel_D(api_gateway, aircraft_service, "/api/hangar/~**, /api/catalog/~**", "HTTP + X-Gateway-Secret")
-Rel_D(api_gateway, maintenance_service, "/api/maintenance/**", "HTTP + X-Gateway-Secret")
-Rel_D(api_gateway, airport_service, "/api/airports/**", "HTTP + X-Gateway-Secret")
-Rel_D(api_gateway, route_service, "/api/routes/**", "HTTP + X-Gateway-Secret")
-Rel_D(api_gateway, flight_service, "/api/flights/**", "HTTP + X-Gateway-Secret")
+' Routing (user token forwarded; every service validates it again with its own audience)
+Rel_D(api_gateway, aircraft_service, "/api/hangar/~**, /api/catalog/~**", "HTTP + Bearer JWT")
+Rel_D(api_gateway, maintenance_service, "/api/maintenance/**", "HTTP + Bearer JWT")
+Rel_D(api_gateway, airport_service, "/api/airports/**", "HTTP + Bearer JWT")
+Rel_D(api_gateway, route_service, "/api/routes/**", "HTTP + Bearer JWT")
+Rel_D(api_gateway, flight_service, "/api/flights/**", "HTTP + Bearer JWT")
 Rel_L(api_gateway, discovery_service, "Registers & discovers", "Eureka")
+Rel_R(api_gateway, keycloak, "Public keys", "JWKS")
+Rel_U(flight_service, keycloak, "JWKS; service token\n(Client Credentials)", "OIDC")
 
 ' Data
-Rel_D(auth_service, auth_db, "Reads/writes", "JDBC")
 Rel_D(aircraft_service, postgres, "Commands", "JDBC")
 Rel_D(maintenance_service, postgres, "Commands", "JDBC")
 Rel_D(airport_service, postgres, "Commands", "JDBC")
@@ -75,6 +75,11 @@ note as N1
   Every service registers in Eureka, and the services call each other over
   HTTP through Eureka (see global-network-and-ports.md, section 8).
   Those arrows are left out to keep the diagram readable.
+
+  Security (ADR-005, ADR-006): every business service is an OAuth2
+  resource server and talks to Keycloak like flight_service does
+  (JWKS + its own confidential client). Calls between services carry a
+  service token (role SERVICE); calls to a peer instance relay the user's token.
 end note
 
 @enduml

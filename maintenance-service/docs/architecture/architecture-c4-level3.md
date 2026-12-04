@@ -9,7 +9,7 @@ This document describes the current internal component architecture at C4 Level 
 The `maintenance-service` currently exposes two controllers and the following main application services:
 
 * **`MaintenanceSecurityConfig`**
-   * Stateless `SecurityFilterChain` with `gatewaySecretFilter`, which rejects requests without `X-Gateway-Secret` (`403`).
+   * Stateless `SecurityFilterChain` as an OAuth2 resource server (`JwtDecoderConfig`, `KeycloakJwtConverter`, `@EnableMethodSecurity`): `401` without a valid token, `403` for a denied role.
 * **`MaintenanceRecordController`** (`/api/maintenance`)
    * Templates under `/templates/**`.
    * Record creation under `/record` and record operations under `/records/**`.
@@ -49,7 +49,7 @@ External integration clients:
 
 * `AircraftRestClientService` -> `aircraft-service` (methods are `@Retryable`, 3 attempts)
 * `PeerForwarder` -> other instances of the given service id (template lookup on a local miss; called with `aircraft-service`)
-* Both are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `JwtTokenInterceptor` for `X-Gateway-Secret` + `Authorization` propagation).
+* Both are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`).
 
 ---
 
@@ -63,8 +63,8 @@ PlantUML source file:
 
 ## 3. Data Flow and Dependencies
 
-1. Inbound requests arrive through the API Gateway for `/api/maintenance/**`; the gateway validates the JWT and adds `X-Gateway-Secret`.
-2. `gatewaySecretFilter` checks the secret header before any controller runs (`403` when missing).
+1. Inbound requests arrive through the API Gateway for `/api/maintenance/**`; the gateway validates the JWT and forwards it, and the service validates it again (`401`) and checks the role (`403`).
+2. The resource server filter validates the Bearer token before any controller runs (`401` when missing or invalid).
 3. Template creation goes to `AddMaintenanceTemplateUseCase`, which saves in PostgreSQL and publishes to `maintenancetemplate.exchange`.
 4. Record creation checks the aircraft through `AircraftRestClientService`, then `AddMaintenanceRecordUseCase` loads the template from PostgreSQL, saves the record and publishes to `maintenance.exchange`.
 5. Status changes, completion and attribute changes use `MaintenanceRecordProgressService` over PostgreSQL and publish `maintenance.event.updated`.

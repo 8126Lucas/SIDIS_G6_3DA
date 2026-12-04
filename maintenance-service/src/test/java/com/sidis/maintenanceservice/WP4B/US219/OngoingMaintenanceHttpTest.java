@@ -12,10 +12,10 @@ class OngoingMaintenanceHttpTest extends GatewayHttpTest {
         var created = createRecord();
         long id = created.path("id").asLong();
 
-        authenticate("technician","technician123");
+        authenticate("engineer");
         expect(200, request("PATCH", "/api/maintenance/records/" + id + "/status", Map.of("status", "ONGOING")));
 
-        authenticate("technician","technician123");
+        authenticate("engineer");
         var rows = get("/api/maintenance/ongoing");
         assertTrue(rows.isArray());
         assertTrue(java.util.stream.StreamSupport.stream(rows.spliterator(), false)

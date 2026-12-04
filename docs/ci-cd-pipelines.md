@@ -20,7 +20,7 @@ The workflow has three jobs on `ubuntu-latest` with JDK 21 (Temurin, Maven cache
 | :--- | :--- |
 | `compile` — Compilação Preliminar | `./mvnw clean package -DskipTests`. If any module does not compile, the workflow stops here (fail-fast) and the slower jobs never start. |
 | `java-tests` — Build e Testes Java E2E | Needs `compile`. Runs the system on the runner and then `./mvnw verify` (see 1.3). Prints the last 100 lines of every service log if a step fails. |
-| `postman-tests` — Testes de Integração Postman | Needs `compile`, runs in parallel with `java-tests`. Same service containers and databases; builds the jars and starts them with `java -Xmx256m -Dspring.profiles.active=test -jar ...` (discovery with `test,node1`), waits 120 s, installs Newman and runs `newman run "./docs/postman/SIDIS HTTP Tests.postman_collection.json" --insecure`. The global collection (`AISafe-Global-System`) is not run in CI. |
+| `postman-tests` — Testes de Integração Postman | Needs `compile`, runs in parallel with `java-tests`. Same service containers and databases; builds the jars and starts them with `java -Xmx256m -Dspring.profiles.active=test -jar ...` (discovery with `test,node1`), waits 120 s, installs Newman and runs `newman run "./docs/postman/SIDIS HTTP Tests.postman_collection.json" --insecure` with the seed user passwords passed as `--env-var` (`adminPassword`, `plannerPassword`, `engineerPassword`, `auditorPassword`). The global collection (`AISafe-Global-System`) is not run in CI. |
 
 Both test jobs start the same service containers:
 
@@ -29,6 +29,9 @@ Both test jobs start the same service containers:
 | `postgres:15-alpine` (user `sidis`, health check) | `5432` | All five business services; the job creates the five databases with `psql` |
 | `rabbitmq:3.12-management-alpine` | `5672` (and `15672` in `java-tests`) | All five business services |
 | `redis:7-alpine` × 5 (`redis-aircraft`, `-maintenance`, `-airport`, `-flight`, `-route`, with health checks) | `6379`, `6382`, `6385`, `6388`, `6391` | One standalone Redis per service |
+| `quay.io/keycloak/keycloak:26.0.7` (step `Iniciar Keycloak`, `docker run … start-dev --import-realm`, `keycloak/` mounted as the import folder) | `8180` | Gateway and services (JWKS, Client Credentials), E2E tests and Newman (password grant). Started with `docker run` because service containers cannot take a command. |
+
+Both test jobs set job-level `env` with throwaway values for the five `<SERVICE>_SERVICE_CLIENT_SECRET` and the four `AISAFE_<USER>_PASSWORD`; Keycloak, the services, the E2E tests and Newman read them from there. They only protect the temporary Keycloak of the job.
 
 ### 1.3. The `test` profile
 
@@ -37,11 +40,10 @@ Every module started in CI uses the Spring profile `test` (`application-test.pro
 | Module | What the `test` profile sets |
 | :--- | :--- |
 | `discovery-service` | Has no `test` file; it runs with `node1` (`spring-boot:run -Dspring-boot.run.profiles=node1` in `java-tests`, `test,node1` in `postman-tests`). |
-| `APIgateway` | Eureka on `http://localhost:8761/eureka/` and the six routes again. |
-| `auth-service` | SQLite file `auth.db` in the working directory (instead of `/data/auth.db`) and Eureka on `localhost`. |
+| `APIgateway` | Eureka on `http://localhost:8761/eureka/` and the five routes again. |
 | Business services | PostgreSQL `localhost:5432/<service>_db`, Eureka on `localhost`, one RabbitMQ on `localhost:5672`, and a standalone Redis on the service's port (above). |
 
-The profile also changes behaviour: `aircraft-service` and `maintenance-service` accept requests without `X-Gateway-Secret` when `test` is active (see `global-network-and-ports.md`, section 7.4).
+Security is the same as in Docker: every module validates tokens from the job's Keycloak (`KEYCLOAK_ISSUER_URI` defaults to `http://localhost:8180/realms/aisafe`); the `test` profile does not relax any check.
 
 In `java-tests` each module is started with `SPRING_PROFILES_ACTIVE=test ./mvnw spring-boot:run` from its folder, so the job compiles each module again instead of running the jars from `compile`.
 
@@ -49,26 +51,26 @@ In `java-tests` each module is started with `SPRING_PROFILES_ACTIVE=test ./mvnw 
 
 Two kinds of tests run in `./mvnw verify`:
 
-* **End-to-end HTTP tests** (`support/GatewayHttpTest` in each module): they log in through `https://localhost:7979/api/auth/login` and call the real gateway, which needs Eureka and the target services to be up. The default login is `backoffice`, except in `APIgateway`, whose tests now log in as `atcc` by default.
-* **Controller tests** with `MockMvc` (added in iteration 2; `spring-security-test` is now a test dependency of `airport-service`, `flight-service` and `route-service` too): they run without the rest of the system and enable method security in their own test configuration, so they check the `@PreAuthorize` roles even in services that do not enforce them at runtime.
+* **End-to-end HTTP tests** (`support/GatewayHttpTest` in each module): they get a token from Keycloak (`support/KeycloakLogin`, password grant with client `aisafe-web`) and call the real gateway, which needs Keycloak, Eureka and the target services to be up. The default user is `admin`, except in `APIgateway` (`planner`).
+* **Controller tests** with `MockMvc`: they run without the rest of the system and check the `@PreAuthorize` roles with `@WithMockUser`.
+* **Security tests** (`SecurityTest/*JwtSecurityTest`, one per business service, plus `ServiceTokenTest` and `PrincipalPropagationTest` in `flight-service`): they sign RS256 tokens with a key created by the test (`TestJwts`) and run them through the production validator, so they check `401` (no token, expired, wrong issuer, wrong audience, unknown key), `403` (wrong role, `AUDITOR` writing, `SERVICE` on a user-only endpoint) and `200` without Keycloak; `ServiceTokenTest` fakes the Keycloak token endpoint with a local `HttpServer`.
 
 `discovery-service` has a self-contained test (it starts its own server on a random port).
 
 Consequences:
 
 * Running `./mvnw verify` locally fails unless the whole system is running first (start it with `docker compose up` or each service by hand).
-* The base URL and login can be changed with `SIDIS_BASE_URL`, `SIDIS_BACKOFFICE_USERNAME` and `SIDIS_BACKOFFICE_PASSWORD`.
+* The E2E tests need `AISAFE_<USER>_PASSWORD`; `SIDIS_BASE_URL`, `KEYCLOAK_TOKEN_URL` and `KEYCLOAK_CLIENT_ID` override the defaults.
 * Locally the services need the `test` profile (or the Docker variables) and the same containers as CI.
 * The 120-second wait is fixed: if a service takes longer to register, the first tests can fail with `503` from the gateway.
 * The service logs are not uploaded as artifacts; `java-tests` prints their last 100 lines on failure, `postman-tests` does not.
 
 ### 1.5. Local run and remaining points
 
-The system was started locally the same way as `postman-tests` (same containers, jars with `-Dspring.profiles.active=test`): every module registered in Eureka and `SIDIS HTTP Tests` passed (65 requests, 42 assertions, 0 failures). The gateway needs up to 30 seconds after the services register before it routes to them (`503` until its Eureka cache refreshes); the fixed 120-second wait covers this.
+The system was started locally the same way as `postman-tests` (same containers plus Keycloak, jars with `-Dspring.profiles.active=test`) on 2026-12-04: every module registered in Eureka and, on a fresh database, `SIDIS HTTP Tests` passed (76 requests, 57 assertions, 0 failures). The gateway needs up to 30 seconds after the services register before it routes to them (`503` until its Eureka cache refreshes); the fixed 120-second wait covers this.
 
 Remaining points:
 
-* **Test-only bypass in the code.** The gateway secret check is skipped in `aircraft-service` and `maintenance-service` whenever the `test` profile is active, so CI does not check that filter in those two services.
 * **Branch trigger.** The `push` trigger includes a personal branch (`1241008`).
 
 ---
@@ -84,7 +86,7 @@ Remaining points:
 | Job | What it does |
 | :--- | :--- |
 | `build-services` | Checks out the code, builds every module with the Maven wrapper (`chmod +x mvnw && ./mvnw clean package -DskipTests`), lowercases the repository owner name, and uploads all `**/target/*.jar` files as the `maven-artifacts` artifact (kept 1 day). |
-| `push-images` | Matrix over the 8 modules (`fail-fast: false`): downloads the jars, logs in to `ghcr.io` with `GITHUB_TOKEN`, builds `<module>/Dockerfile`, and pushes `ghcr.io/<owner>/<module>:latest`. |
+| `push-images` | Matrix over the 7 modules (`fail-fast: false`): downloads the jars, logs in to `ghcr.io` with `GITHUB_TOKEN`, builds `<module>/Dockerfile`, and pushes `ghcr.io/<owner>/<module>:latest`. |
 
 The workflow declares `permissions: contents: read, packages: write`, which `GITHUB_TOKEN` needs to push to `ghcr.io`.
 
@@ -94,7 +96,7 @@ Every `Dockerfile` uses `eclipse-temurin:21-jre-alpine`, copies `target/*.jar` a
 
 Images appear under **Packages** on the repository owner's GitHub page:
 
-* `ghcr.io/<owner>/aircraft-service:latest`, `airport-service`, `auth-service`, `discovery-service`, `flight-service`, `maintenance-service`, `route-service`.
+* `ghcr.io/<owner>/aircraft-service:latest`, `airport-service`, `discovery-service`, `flight-service`, `maintenance-service`, `route-service`. `auth-service` is no longer built (replaced by Keycloak, which uses the official `quay.io/keycloak/keycloak` image).
 
 `docker-compose.yml` uses the same names (with `REPO_OWNER`) and a `build:` section, so `docker compose up` can pull the published images or build them locally.
 
@@ -113,7 +115,7 @@ Images appear under **Packages** on the repository owner's GitHub page:
 export REPO_OWNER=<github-owner-in-lowercase>
 docker compose pull --ignore-pull-failures   # images that exist in GHCR
 ./mvnw clean package -DskipTests             # only needed for images that must be built locally
-docker compose --profile pc<n> up -d         # on each PC, with IP_PC1..5 and EUREKA_URL_1/2 set
+docker compose --profile pc<n> up -d         # on each PC, with .env filled from .env.example
 ```
 
 Images that were not pulled are built from the local `Dockerfile`s, which copy `target/*.jar`, so the Maven build must run first. This is currently the case for the gateway (see section 2.4).

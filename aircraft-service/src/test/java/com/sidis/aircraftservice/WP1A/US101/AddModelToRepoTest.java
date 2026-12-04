@@ -10,7 +10,7 @@ class AddModelToRepoTest extends GatewayHttpTest {
     @Test void shouldPersistModelThroughHttp() throws Exception {
         String model = createModel();
         String registration = createAircraft(model);
-        login("atcc", "atcc123");
+        authenticate("planner");
         assertEquals(model, get("/api/hangar/aircraft/" + registration).path("modelName").asText());
     }
 }

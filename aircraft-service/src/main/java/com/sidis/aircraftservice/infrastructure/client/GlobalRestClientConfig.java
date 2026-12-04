@@ -1,6 +1,7 @@
 package com.sidis.aircraftservice.infrastructure.client;
 
-import com.sidis.aircraftservice.infrastructure.JwtTokenInterceptor;
+import com.sidis.aircraftservice.infrastructure.security.ServiceTokenInterceptor;
+import com.sidis.aircraftservice.infrastructure.security.ServiceTokenProvider;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,12 +12,12 @@ import org.springframework.web.client.RestClient;
 public class GlobalRestClientConfig {
     @Bean
     @LoadBalanced
-    public RestClient.Builder globalLoadBalancedBuilder() {
+    public RestClient.Builder globalLoadBalancedBuilder(ServiceTokenProvider serviceTokens) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(2000);
         return RestClient.builder()
                 .requestFactory(factory)
-                .requestInterceptor(new JwtTokenInterceptor());
+                .requestInterceptor(new ServiceTokenInterceptor(serviceTokens));
     }
 }

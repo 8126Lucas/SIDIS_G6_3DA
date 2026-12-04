@@ -65,7 +65,7 @@ public class ModelCatalogController {
      * Adds a new aircraft model to the catalog.
      */
     @PostMapping("/model")
-    @PreAuthorize("hasRole('BACKOFFICE')")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public void addModel(@Valid @RequestBody AddModelRequest request) {
         if (request.specs() == null) {
@@ -83,7 +83,7 @@ public class ModelCatalogController {
      * Patches an existing model
      */
     @PatchMapping("/model/{modelName}")
-    @PreAuthorize("hasRole('BACKOFFICE')")
+    @PreAuthorize("hasRole('ADMIN')")
     public void changeModel(@PathVariable String modelName, @Valid @RequestBody PatchModelRequest request) {
         if (!modelName.equals(request.modelName())) {
             throw new DomainException("Non matching info");

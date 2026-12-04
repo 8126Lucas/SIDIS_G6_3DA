@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Use case: a ATCC operator adds a new aircraft instance to the company aircraft.
+ * Use case: a FLIGHT_PLANNER adds a new aircraft instance to the company aircraft.
  *
  * <p>Given an  manufacturer, model name, seating capacity, fuel capacity, maximum range, and cruising speed,
  * this use case saves a new {@link AircraftModel} to the catalog.</p>

@@ -14,16 +14,17 @@ Current implemented responsibilities:
 * List all flights and the flights of one aircraft (US213).
 * Produce a route utilization report with the number of flights per route (US229).
 * Increment the route usage counter in `route-service` each time a flight is scheduled.
-* Reject requests that do not come through the API Gateway (`X-Gateway-Secret` filter).
+* Validate the Keycloak JWT of every request (OAuth2 resource server) and authorise each endpoint by realm role.
 * Return standardized API errors via `GlobalExceptionHandler`.
 
 Important implementation notes:
 
 * **CQRS (iteration 2).** Commands write to PostgreSQL (`flight_db`); after the transaction commits, a `FlightEventPublisher` sends a `FlightChangedEvent` (the whole read model, with its JPA `@Version`) to `flight.exchange`, and `FlightRedisProjector` stores it in Redis unless Redis already has the same or a newer version. Reads go through `FlightQueryService` and Redis. On every start, `Bootstrap` republishes every row, so Redis is rebuilt from PostgreSQL. Details: [`../../docs/data-architecture-cqrs.md`](../../docs/data-architecture-cqrs.md).
-* **Roles are declared but not enforced.** The endpoints have `@PreAuthorize` roles (section 2.1), but the service has no `JwtAuthenticationFilter` and no `@EnableMethodSecurity`, and its chain is `permitAll()`, so any request that passes the gateway reaches every endpoint. `security.jwt.secret` is set in `application.properties` but not read.
+* **Security (WP4, #58).** `FlightSecurityConfig` makes the service an OAuth2 resource server: `JwtDecoderConfig` checks signature (Keycloak JWKS), issuer, expiry and that `aud` contains `flight-service`; `KeycloakJwtConverter` maps the realm roles; `@PreAuthorize` is enforced (`@EnableMethodSecurity`) and a denied role answers `403` (section 2.1).
 * Downstream `4xx` answers from `route-service` (lookup and usage `PATCH`) are now turned into `DomainException` → `409`.
 * There is optimistic locking on `Flight` via `@Version`; conflicts map to `409`.
-* Every request (except Actuator, H2 console and Swagger paths) must carry `X-Gateway-Secret: sidis-g6-secret`, otherwise `403` (see `domain-and-resilience.md`, section 6).
+* Every request (except `/actuator/health`, `/actuator/info`, `/actuator/prometheus` and the OpenAPI paths) needs a valid token, otherwise `401`, also when port `8111` is called directly (see `domain-and-resilience.md`, section 6).
+* Outgoing calls carry the service's own Keycloak token (Client Credentials, client `flight-service`) and published RabbitMQ messages carry the user in `x-principal` (Saga hook).
 * Flights are only created as `SCHEDULED`; there are no endpoints to start, complete or cancel a flight.
 * The utilization report counts flights per route; it does not sum flight hours.
 * Outgoing calls have 2-second timeouts. Several client methods are marked `@Retryable`, but `@EnableRetry` is missing, so they are not retried.
@@ -41,22 +42,24 @@ Important implementation notes:
 | Read database | Redis cluster `${SPRING_REDIS_CLUSTER_NODES}` (profile `docker`) | Default `localhost:6388,localhost:6389,localhost:6390`; in the lab `redis-flight-1..3`; hash `Flight`. Without the `docker` profile: standalone Redis on `localhost:6379` (`6388` with the `test` profile) |
 | Message broker | RabbitMQ `${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674` | Overridden by `SPRING_RABBITMQ_ADDRESSES` in `docker-compose.yml`; exchange `flight.exchange` |
 | Profiles | `docker` (set in `docker-compose.yml`), `test` (CI) | `application-docker.properties`: Redis cluster. `application-test.properties`: PostgreSQL, Eureka, RabbitMQ and Redis on `localhost` |
-| Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; exempt from the gateway secret filter |
+| Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; public (no token) |
 | Schema Strategy | `update` | `spring.jpa.hibernate.ddl-auto` |
 | Service Registry | `${EUREKA_URL_1},${EUREKA_URL_2}` | Both discovery nodes (`prefer-ip-address=true`); registers with `${IP_PC<n>}` as its address |
-| Gateway Secret | `sidis-g6-secret` | Hardcoded in `FlightSecurityConfig` and `JwtTokenInterceptor` |
+| Token issuer / JWKS | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI`, `aisafe.security.jwk-set-uri` | Default `http://localhost:8180/realms/aisafe`; Docker `http://${IP_PC1}:8180/realms/aisafe` |
+| Audience | `aisafe.security.audience=flight-service` | Tokens without it in `aud` get `401` |
+| Client Credentials | `aisafe.security.client-id=flight-service`, `client-secret` ← `FLIGHT_SERVICE_CLIENT_SECRET` | Token endpoint `aisafe.security.token-uri` (default `<issuer>/protocol/openid-connect/token`) |
 | Outgoing Call Timeouts | `2000` ms connect / `2000` ms read | `GlobalRestClientConfig` |
 
-### 2.1. Roles per Endpoint (declared, not enforced)
+### 2.1. Roles per Endpoint (enforced)
 
-| Endpoint | `@PreAuthorize` role | User story (comment in code) |
+| Endpoint | `@PreAuthorize` roles | User story (comment in code) |
 | :--- | :--- | :--- |
-| `POST /api/flights/scheduled` | `ATCC` | US212 |
-| `GET /api/flights/aircraft/{registrationNumber}` | `ATCC` | US213 |
-| `GET /api/flights/reports/route-utilization` | `BACKOFFICE` | US229 |
-| `GET /api/flights` | none | — |
+| `POST /api/flights/scheduled` | `FLIGHT_PLANNER`, `ADMIN` | US212 |
+| `GET /api/flights/aircraft/{registrationNumber}` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`, `SERVICE` | US213 |
+| `GET /api/flights/reports/route-utilization` | `ADMIN`, `AUDITOR` | US229 |
+| `GET /api/flights` | any valid token | — |
 
-`aircraft-service` calls `GET /api/flights` and `GET /api/flights/aircraft/{reg}` with the caller's token; if these roles were enforced, its `BACKOFFICE` analytics would be refused on the second call.
+`aircraft-service` calls `GET /api/flights` and `GET /api/flights/aircraft/{reg}` with its service token (role `SERVICE`). Full matrix: [`../../docs/security-access-matrix.md`](../../docs/security-access-matrix.md).
 
 External client base URLs configured in code (resolved through Eureka via the shared `@LoadBalanced` `RestClient.Builder`):
 
@@ -64,11 +67,11 @@ External client base URLs configured in code (resolved through Eureka via the sh
 * `route-service`: `http://route-service`
 * `airport-service`: `http://airport-service`
 
-All outgoing calls go through `JwtTokenInterceptor`, which adds `X-Gateway-Secret` and forwards the caller's `Authorization: Bearer` header.
+All outgoing calls go through `ServiceTokenInterceptor`, which adds the `flight-service` service token from `ServiceTokenProvider` (Client Credentials, cached until it expires; see [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md)). `PeerForwarder` keeps the user's token.
 
 API Gateway routing (clients call HAProxy at `https://192.168.137.1`, which forwards to one of the two gateways):
 
-* `/api/flights/**` is routed to `lb://flight-service` with the `JwtAuthentication` filter, which validates the JWT issued by `auth-service` and adds `X-User-Name` and `X-Gateway-Secret`.
+* `/api/flights/**` is routed to `lb://flight-service` after the gateway validates the Keycloak JWT; the `Authorization` header is forwarded unchanged.
 
 ---
 
@@ -94,13 +97,13 @@ Run locally:
 ./mvnw spring-boot:run
 ```
 
-Call the API through the gateway (requires a token from `POST /api/auth/login` in `auth-service`):
+Call the API through the gateway (requires a token from Keycloak, realm `aisafe`, client `aisafe-web`):
 
 ```bash
 curl -k -H "Authorization: Bearer <token>" https://192.168.137.1/api/flights
 ```
 
-Calling `http://localhost:8111/api/...` directly without `X-Gateway-Secret` returns `403` (`"Unauthorized Access! Please use the API Gateway!"`).
+Calling `http://localhost:8111/api/...` directly without a valid token returns `401`; with a valid token it behaves as through the gateway.
 
 
 There is no Swagger UI: `springdoc-openapi` is not a dependency of this service. `application.properties` now sets `springdoc.api-docs.path=/api/docs` and `springdoc.swagger-ui.path=/api/swagger-ui`, but without the dependency these properties have no effect.

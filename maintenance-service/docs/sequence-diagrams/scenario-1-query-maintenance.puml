@@ -11,7 +11,7 @@ autonumber
 
 actor "Client / Postman" as client
 participant "API Gateway\n<<Gateway>>" as gateway
-participant "gatewaySecretFilter\n<<OncePerRequestFilter>>" as secret_filter
+participant "Resource server filter\n<<BearerTokenAuthenticationFilter>>" as secret_filter
 participant "MaintenanceRecordController\n<<REST Controller>>" as controller
 participant "MaintenanceTemplateSearchService\n<<Application Service>>" as template_search
 participant "MaintenanceRecordProgressService\n<<UseCase>>" as progress_svc
@@ -38,9 +38,9 @@ end box
 client -> gateway : GET /api/maintenance/templates/{id}
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> secret_filter : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> secret_filter : Forward request\n(same Authorization: Bearer)
 activate secret_filter
-secret_filter -> controller : secret OK
+secret_filter -> controller : token + role OK
 activate controller
 
 controller -> template_search : findByTemplateId(id)
@@ -69,7 +69,7 @@ deactivate gateway
 client -> gateway : GET /api/maintenance/records/{id}
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> progress_svc : findById(id)
@@ -100,7 +100,7 @@ deactivate gateway
 client -> gateway : GET /api/maintenance/records?aircraft=&attribute=&initialDate=&finalDate=
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 opt aircraft parameter present
@@ -122,7 +122,7 @@ deactivate controller
 gateway --> client : 200 OK Response
 deactivate gateway
 
-== Flow D: Rejected Requests (Gateway JWT / Secret Filter) ==
+== Flow D: Rejected Requests (Gateway / resource server) ==
 
 client -> gateway : GET /api/maintenance/templates\n(no or invalid Authorization header)
 activate gateway
@@ -130,12 +130,12 @@ gateway -> gateway : JWT missing / invalid
 gateway --[#red]> client : 401 Unauthorized (empty body)
 deactivate gateway
 
-client -> secret_filter : GET http://localhost:8121/api/maintenance/templates\n(direct call, no X-Gateway-Secret)
+client -> secret_filter : GET http://localhost:8121/api/maintenance/templates\n(direct call, no Bearer token)
 activate secret_filter
 secret_filter -> secret_filter : path is not /actuator, /h2-console, /swagger-ui, /api-docs
 secret_filter --[#red]> client : 403 Forbidden\n"Unauthorized Access! Please use the API Gateway!"
 deactivate secret_filter
 
-note over gateway, controller : In Flows B and C the forwarded request also passes gatewaySecretFilter\n(omitted for brevity).
+note over gateway, controller : In Flows B and C the forwarded request is also validated by the\nresource server filter (token + role; omitted for brevity).
 
 @enduml

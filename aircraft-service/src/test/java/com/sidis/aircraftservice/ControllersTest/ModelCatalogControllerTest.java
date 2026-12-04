@@ -144,7 +144,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn201WhenModelIsCreated() throws Exception {
         mockMvc.perform(post("/api/catalog/model")
                         .with(csrf())
@@ -156,7 +156,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenModelNameIsBlank() throws Exception {
         String request = """
                 {
@@ -182,7 +182,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenManufacturerIsBlank() throws Exception {
         String request = """
                 {
@@ -208,7 +208,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenSpecsAreNull() throws Exception {
         String request = """
                 {
@@ -229,7 +229,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenJsonIsMalformed() throws Exception {
         String request = """
                 {
@@ -247,7 +247,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenRequestBodyIsMissing() throws Exception {
         mockMvc.perform(post("/api/catalog/model")
                         .with(csrf())
@@ -258,7 +258,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenUserIsNotBackoffice() throws Exception {
         mockMvc.perform(post("/api/catalog/model")
                         .with(csrf())
@@ -290,7 +290,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn200WhenModelIsUpdated() throws Exception {
         mockMvc.perform(patch("/api/catalog/model/A320")
                         .with(csrf())
@@ -309,7 +309,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn409WhenPathAndBodyModelNamesDoNotMatch() throws Exception {
         String request = """
                 {
@@ -328,7 +328,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn409WhenPatchContainsNoChanges() throws Exception {
         String request = """
                 {
@@ -347,7 +347,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenPatchModelNameIsBlank() throws Exception {
         String request = """
                 {
@@ -366,7 +366,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenPatchJsonIsMalformed() throws Exception {
         String request = """
                 {
@@ -382,7 +382,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenPatchBodyIsMissing() throws Exception {
         mockMvc.perform(patch("/api/catalog/model/A320")
                         .with(csrf())
@@ -392,7 +392,7 @@ class ModelCatalogControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenUnauthorizedUserTriesToUpdate() throws Exception {
         mockMvc.perform(patch("/api/catalog/model/A320")
                         .with(csrf())
