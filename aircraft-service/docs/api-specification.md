@@ -10,13 +10,13 @@ This document reflects the current implementation in `HangarController`, `ModelC
 
 **Read side (iteration 2).** Every `GET` endpoint reads from Redis (`AircraftRedis`, `AircraftModelRedis`); `POST` and `PATCH` write to PostgreSQL and the change reaches Redis through RabbitMQ a moment later. See [`../../docs/data-architecture-cqrs.md`](../../docs/data-architecture-cqrs.md).
 * **Base URL (service, local):** `http://localhost:8081`
-* **API Prefixes:** `/api/hangar`, `/api/catalog`
+* **API Prefixes:** `/api/hangar`, `/api/catalog`, `/api/v3/aircraft`
 * **Content-Type:** `application/json`
 
 ### 1.1. Required Headers
 
-| Header | Where it is checked | Effect when missing / invalid |
-| :--- | :--- | :--- |
+| Header                                                   | Where it is checked                                                                                                                | Effect when missing / invalid                               |
+|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------|
 | `Authorization: Bearer <JWT>` (Keycloak, realm `aisafe`) | API Gateway (signature, issuer, expiry) and again in this service (`JwtDecoderConfig`: also `aud` must contain `aircraft-service`) | `401 Unauthorized` (empty body, `WWW-Authenticate: Bearer`) |
 
 * The gateway forwards the `Authorization` header unchanged; no other header is needed.
@@ -29,27 +29,28 @@ This document reflects the current implementation in `HangarController`, `ModelC
 
 All endpoints additionally return `401` when the JWT is missing or invalid and `403` when the role is not allowed.
 
-| Method | Endpoint Path | Description | User Story | Status Codes |
-| :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/catalog/model` | Add an aircraft model to the catalog | US101, US202 | `201`, `400`, `409`, `500` |
-| `PATCH` | `/api/catalog/model/{modelName}` | Update an aircraft model | US201 | `200`, `404`, `409`, `500` |
-| `GET` | `/api/catalog/rankings?mode=` | Top 5 models by assignments or flight hours | US204 | `200`, `500` |
-| `GET` | `/api/catalog/{modelName}` | Get one aircraft model | — | `200`, `404` |
-| `POST` | `/api/hangar/aircraft` | Register a new aircraft in the hangar | US102 | `201`, `400`, `404`, `500` |
-| `GET` | `/api/hangar/aircraft/{registrationNumber}` | Get one aircraft | US103 | `200`, `404` |
-| `GET` | `/api/hangar/aircraft` | List aircraft with optional filters and paging | US104 | `200`, `400` |
-| `PATCH` | `/api/hangar/aircraft/{registrationNumber}` | Change aircraft availability | US105 | `200`, `400`, `404`, `409` |
-| `GET` | `/api/hangar/aircraft/{registrationNumber}/compatible-routes` | Routes compatible with the aircraft | US203 | `200`, `404`, `500` |
-| `GET` | `/api/hangar/aircraft/{registrationNumber}/status` | Current availability of one aircraft | US205 | `200`, `404` |
-| `GET` | `/api/hangar/analytics/aircraft-availability` | Registrations grouped by availability | US205 | `200` |
-| `GET` | `/api/hangar/analytics/status-summary` | Count of aircraft per availability | US205 | `200` |
-| `GET` | `/api/hangar/analytics/operational-hours` | Aircraft ordered by operational hours | US206 | `200` |
-| `GET` | `/api/hangar/analytics/fuel-efficiency/aircraft` | Fuel consumption (L/km) per aircraft | US227 | `200` |
-| `GET` | `/api/hangar/analytics/fuel-efficiency/routes` | Estimated fuel per route | US227 | `200`, `500` |
-| `GET` | `/api/hangar/analytics/fuel-efficiency` | Legacy combined fuel efficiency map | — | `200`, `500` |
-| `GET` | `/api/hangar/aircraft-features` | Aircraft having all requested features | — | `200`, `400` |
-| `GET` | `/api/hangar/view/utilization` | Thymeleaf utilization page (placeholder) | — | `200`, `500` |
-| `GET` | `/api/welcome` | Landing message (not routed by the gateway) | — | `200` |
+| Method  | Endpoint Path                                                 | Description                                                | User Story   | Status Codes               |
+|:--------|:--------------------------------------------------------------|:-----------------------------------------------------------|:-------------|:---------------------------|
+| `POST`  | `/api/catalog/model`                                          | Add an aircraft model to the catalog                       | US101, US202 | `201`, `400`, `409`, `500` |
+| `PATCH` | `/api/catalog/model/{modelName}`                              | Update an aircraft model                                   | US201        | `200`, `404`, `409`, `500` |
+| `GET`   | `/api/catalog/rankings?mode=`                                 | Top 5 models by assignments or flight hours                | US204        | `200`, `500`               |
+| `GET`   | `/api/catalog/{modelName}`                                    | Get one aircraft model                                     | —            | `200`, `404`               |
+| `POST`  | `/api/hangar/aircraft`                                        | Register a new aircraft in the hangar                      | US102        | `201`, `400`, `404`, `500` |
+| `GET`   | `/api/hangar/aircraft/{registrationNumber}`                   | Get one aircraft                                           | US103        | `200`, `404`               |
+| `GET`   | `/api/hangar/aircraft`                                        | List aircraft with optional filters and paging             | US104        | `200`, `400`               |
+| `PATCH` | `/api/hangar/aircraft/{registrationNumber}`                   | Change aircraft availability                               | US105        | `200`, `400`, `404`, `409` |
+| `GET`   | `/api/hangar/aircraft/{registrationNumber}/compatible-routes` | Routes compatible with the aircraft                        | US203        | `200`, `404`, `500`        |
+| `GET`   | `/api/hangar/aircraft/{registrationNumber}/status`            | Current availability of one aircraft                       | US205        | `200`, `404`               |
+| `GET`   | `/api/hangar/analytics/aircraft-availability`                 | Registrations grouped by availability                      | US205        | `200`                      |
+| `GET`   | `/api/hangar/analytics/status-summary`                        | Count of aircraft per availability                         | US205        | `200`                      |
+| `GET`   | `/api/hangar/analytics/operational-hours`                     | Aircraft ordered by operational hours                      | US206        | `200`                      |
+| `GET`   | `/api/hangar/analytics/fuel-efficiency/aircraft`              | Fuel consumption (L/km) per aircraft                       | US227        | `200`                      |
+| `GET`   | `/api/hangar/analytics/fuel-efficiency/routes`                | Estimated fuel per route                                   | US227        | `200`, `500`               |
+| `GET`   | `/api/hangar/analytics/fuel-efficiency`                       | Legacy combined fuel efficiency map                        | —            | `200`, `500`               |
+| `GET`   | `/api/hangar/aircraft-features`                               | Aircraft having all requested features                     | —            | `200`, `400`               |
+| `GET`   | `/api/hangar/view/utilization`                                | Thymeleaf utilization page (placeholder)                   | —            | `200`, `500`               |
+| `GET`   | `/api/welcome`                                                | Landing message (not routed by the gateway)                | —            | `200`                      |
+| `GET`   | `/api/v3/aircraft/{id}/state?at={instant}`                    | Reconstruct temporal aircraft state at an ISO-8601 instant | WP1 (SIDIS)  | `200`, `400`, `403`, `404` |
 
 ---
 
@@ -459,6 +460,55 @@ Note:
 * `GET /api/hangar/analytics/fuel-efficiency`: legacy map mixing per-aircraft L/km and `"Flight {id}:"` entries; `page`/`size` are accepted but not used. For every flight from `GET /api/flights` it divides by `flight.range()`, which `flight-service` never returns (`null`), so the endpoint ends in `500` as soon as there is at least one flight.
 * `GET /api/hangar/aircraft-features`: GET with a JSON body `{"features": ["Wi-Fi"]}`; an empty or missing list throws `IllegalArgumentException` (`"Feature list cannot be empty!"`) → `400`.
 * `GET /api/hangar/view/utilization`: `CalculationsService` calls `GET /api/flights/aircraft/{registration}` on `flight-service` for every aircraft and builds 12 months of utilization (`flightHours / hoursInMonth × 100`, rounded to 2 decimals). The `utilization.html` template is a placeholder ("in progress") that does not render `utilizationData`. `departure` is now mapped from `scheduledDeparture`, but `flight-service` does not return `flightHours`, so every flight is skipped and every rate is `0.0`. Any downstream failure ends in `500`.
+
+---
+
+### 3.14. Temporal State Query (API v3)
+
+* **Endpoint:** `GET /api/v3/aircraft/{id}/state`
+* **Description:** Reconstructs the exact historical state of an aircraft at a given point in time ("time travel") directly from the Event Store, bypassing the Redis read model (which only holds the latest projected state).
+* **Roles allowed (`@PreAuthorize`):** `ADMIN`, `ATCC`, `BACKOFFICE`, `MAINTENANCE_SUPERVISOR`, `MAINTENANCE_TECHNICIAN`, `FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `AUDITOR`
+* **Path parameters:**
+  * `id`: aircraft registration number (e.g., `D-ABXA`).
+* **Query parameters:**
+  * `at` (required): ISO-8601 instant in UTC (e.g., `2026-12-04T17:45:00Z`).
+
+#### Response Example (`200 OK`)
+
+```json
+{
+  "registrationNumber": "D-ABXA",
+  "version": 12,
+  "model": {
+    "modelName": "737-800",
+    "manufacturer": "Boeing",
+    "modelImage": ["b737-800-front.jpg"],
+    "aircraftModelSpecs": {
+      "fuelCapacityLiters": 70500.0,
+      "maximumRangeKm": 5436.0,
+      "cruisingSpeedKph": 842.0,
+      "standardSeatingCapacity": 189
+    }
+  },
+  "status": "AVAILABLE",
+  "manufacturingDate": "2016-02-18",
+  "totalOperationalHours": 18500.0,
+  "totalFlightHours": 14200.0,
+  "meanRange": 0.0,
+  "features": ["Wi-Fi"],
+  "seatingPack": null,
+  "components": [],
+  "certifications": []
+}
+```
+
+#### Notes:
+* **Snapshot + Replay reconstruction:** EventStoreImpl.loadAt(...) queries aircraft_snapshots for the latest snapshot created at or before at (snapshots are recorded automatically every $N = 11$ events, following $5 + (6 \bmod 7)$) and replays only the subsequent events from aircraft_events up to at. If no snapshot exists prior to at, the stream is replayed from version 1. AircraftEventUpcaster is applied in memory to every replayed event.
+* **Errors:** 
+  * Missing or malformed at parameter → `400 Bad Request` (`ErrorDetails`).
+  * Missing or invalid Keycloak JWT → `401 Unauthorized`.
+  * Role not allowed → `403 Forbidden` (`ErrorDetails`, `"Access Denied"`).
+  * Unknown aircraft or at earlier than the `AircraftRegistered` event timestamp → `404 Not Found` (`ResourceNotFoundException`).
 
 ---
 

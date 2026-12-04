@@ -10,7 +10,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @RestController
 @RequestMapping("/api/v3/aircraft")
@@ -25,13 +27,14 @@ public class HangarTemporalController {
     @GetMapping("/{id}/state")
     @Operation(summary = "Get Aircraft state at a specific point in time",
             description = "Reconstructs the aircraft state using snapshots and event replay up to the specified ISO-8601 timestamp.")
-    @PreAuthorize("hasAnyRole('ATCC', 'BACKOFFICE', 'MAINTENANCE_SUPERVISOR', 'MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'BACKOFFICE', 'MAINTENANCE_SUPERVISOR', 'MAINTENANCE_TECHNICIAN','FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR')")
     public ResponseEntity<Aircraft> getAircraftStateAt(
             @PathVariable String id,
             @Parameter(description = "ISO-8601 timestamp (e.g. 2026-12-02T14:30:00)", required = true)
-            @RequestParam("at") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime at) {
+            @RequestParam("at") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant at) {
         try {
-            Aircraft aircraftState = eventStore.loadAt(id, at);
+            LocalDateTime createdAt = LocalDateTime.ofInstant(at, ZoneId.systemDefault());
+            Aircraft aircraftState = eventStore.loadAt(id, createdAt);
             return ResponseEntity.ok(aircraftState);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();

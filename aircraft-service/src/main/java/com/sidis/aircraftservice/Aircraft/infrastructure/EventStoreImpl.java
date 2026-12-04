@@ -6,8 +6,8 @@ import com.sidis.aircraftservice.Aircraft.domain.Aircraft;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftEvent;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftSnapshot;
 import com.sidis.aircraftservice.exceptions.DomainException;
+import com.sidis.aircraftservice.infrastructure.messaging.PrincipalPropagation;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -29,10 +29,7 @@ public class EventStoreImpl {
     }
 
     public void append(String aggregateId, int expectedVersion, String eventType, String payloadJson) {
-        String currentUser = "system";
-        if (SecurityContextHolder.getContext().getAuthentication() != null) {
-            currentUser = SecurityContextHolder.getContext().getAuthentication().getName();
-        }
+        String currentUser = PrincipalPropagation.currentPrincipal().orElse("system");
 
         AircraftEvent aircraftEvent = new AircraftEvent();
         aircraftEvent.setAggregateId(aggregateId);
