@@ -30,7 +30,7 @@ end box
 
 client -> gateway : GET /api/routes/export/geojson\n(or /export/kml)
 activate gateway
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> export_uc : exportAsGeoJson() / exportAsKml()
@@ -66,7 +66,7 @@ deactivate gateway
 
 client -> gateway : GET /api/routes/total-distance
 activate gateway
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> route_uc : calculateTotalRouteDistance()

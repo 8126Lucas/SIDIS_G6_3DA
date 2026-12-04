@@ -60,6 +60,7 @@ public class RabbitMQConfig {
     public AmqpTemplate amqpTemplate(ConnectionFactory connectionFactory) {
         RabbitTemplate rabbitTemplate = new RabbitTemplate(connectionFactory);
         rabbitTemplate.setMessageConverter(jsonMessageConverter());
+        rabbitTemplate.addBeforePublishPostProcessors(PrincipalPropagation.addPrincipalHeader());
         return rabbitTemplate;
     }
 }

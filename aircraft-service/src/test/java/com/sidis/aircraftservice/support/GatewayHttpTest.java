@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Real gateway tests: start the services before running these tests.
- * Override SIDIS_BASE_URL and SIDIS_BACKOFFICE_USERNAME/PASSWORD as needed.
+ * Tokens come from Keycloak (see KeycloakLogin); override SIDIS_BASE_URL as needed.
  * Fixtures use unique names and remain in the test environment (no delete API).
  */
 public abstract class GatewayHttpTest {
@@ -50,32 +50,12 @@ public abstract class GatewayHttpTest {
             builder.sslContext(tls);
         }
         client = builder.build();
-        String jwtSecret = "ProjetoSIDISG63DA20261241008120110712308501231121";
-        token = io.jsonwebtoken.Jwts.builder()
-                .subject("test-god")
-                .claim("roles", java.util.List.of("ROLE_MAINTENANCE_TECHNICIAN", "ROLE_MAINTENANCE_SUPERVISOR", "ROLE_ADMIN", "ROLE_BACKOFFICE", "ROLE_ATCC"))
-                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(jwtSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
-                .compact();
+        token = KeycloakLogin.accessToken(client, "admin");
     }
 
-    protected HttpResponse<String> login(String username, String password) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/login"))
-                .timeout(Duration.ofSeconds(30))
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .header("X-Gateway-Secret", "sidis-g6-secret")
-                .POST(HttpRequest.BodyPublishers.ofString(
-                        JSON.writeValueAsString(Map.of(
-                                "username", username,
-                                "password", password)))).build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    protected void authenticate(String username, String password) throws Exception {
-        HttpResponse<String> response = login(username, password);
-        assertEquals(200, response.statusCode(), response.body());
-        token = JSON.readTree(response.body()).path("token").asText();
-        assertFalse(token.isBlank(), "Login must return a token");
+    /** Authenticate as a Keycloak seed user (admin, planner, engineer, auditor). */
+    protected void authenticate(String username) throws Exception {
+        token = KeycloakLogin.accessToken(client, username);
     }
 
     @AfterEach
@@ -90,8 +70,7 @@ public abstract class GatewayHttpTest {
     protected HttpResponse<String> request(String method, String path, Object body, String acceptContentType) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(Duration.ofSeconds(30))
-                .header("Accept", acceptContentType)
-                .header("X-Gateway-Secret", "sidis-g6-secret");
+                .header("Accept", acceptContentType);
         if (token != null) {
             builder.header("Authorization", "Bearer " + token);
         }
@@ -140,14 +119,14 @@ public abstract class GatewayHttpTest {
     }
 
     protected String createModel() throws Exception {
-        authenticate("backoffice", "backoffice123");
+        authenticate("admin");
         String name = unique();
         expect(201, request("POST", "/api/catalog/model", modelBody(name)));
         return name;
     }
 
     protected String createModelWithoutImage() throws Exception {
-        authenticate("backoffice", "backoffice123");
+        authenticate("admin");
         String name = unique();
         expect(201, request("POST", "/api/catalog/model", modelBodyWithoutImage(name)));
         return name;
@@ -160,7 +139,7 @@ public abstract class GatewayHttpTest {
     }
 
     protected String createAircraft(String model) throws Exception {
-        authenticate("atcc", "atcc123");
+        authenticate("planner");
         String registration = unique();
         expect(201, request("POST", "/api/hangar/aircraft", aircraftBody(registration, model)));
         return registration;
@@ -180,7 +159,7 @@ public abstract class GatewayHttpTest {
     }
 
     protected void assertRouteFuelEfficiency() throws Exception {
-        authenticate("backoffice", "backoffice123");
+        authenticate("admin");
         var rows = get("/api/hangar/analytics/fuel-efficiency/routes");
         assertTrue(rows.isArray(), rows.toString());
         assertFalse(rows.isEmpty(), "Requires the seeded flights and routes; an empty report does not test a calculation");

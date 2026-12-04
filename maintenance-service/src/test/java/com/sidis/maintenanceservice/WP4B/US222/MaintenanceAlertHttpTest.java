@@ -12,7 +12,7 @@ class MaintenanceAlertHttpTest extends GatewayHttpTest {
     @Test void shouldReturnAlertsWithDefaultThresholds() throws Exception {
         String registration = createAircraft();
         Thread.sleep(1000);
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         var rows = get("/api/maintenance/alerts");
         assertTrue(rows.isArray());
         assertTrue(java.util.stream.StreamSupport.stream(rows.spliterator(), false)
@@ -21,7 +21,7 @@ class MaintenanceAlertHttpTest extends GatewayHttpTest {
     @Test void shouldAcceptCustomThresholds() throws Exception {
         String registration = createAircraft();
         Thread.sleep(1000);
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         var rows = get("/api/maintenance/alerts?calendarDaysThreshold=90&flightHoursThreshold=300");
         assertTrue(rows.isArray());
         assertTrue(java.util.stream.StreamSupport.stream(rows.spliterator(), false)

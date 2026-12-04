@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Real gateway tests: start the services before running these tests.
- * Override SIDIS_BASE_URL and SIDIS_BACKOFFICE_USERNAME/PASSWORD as needed.
+ * Tokens come from Keycloak (see KeycloakLogin); override SIDIS_BASE_URL as needed.
  * Fixtures use unique names and remain in the test environment (no delete API).
  */
 public abstract class GatewayHttpTest {
@@ -56,23 +56,9 @@ public abstract class GatewayHttpTest {
         token = null;
     }
 
-    protected HttpResponse<String> login(String username, String password) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/login"))
-                .timeout(Duration.ofSeconds(30))
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(
-                        JSON.writeValueAsString(Map.of(
-                                "username", username,
-                                "password", password)))).build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    protected void authenticate(String username, String password) throws Exception {
-        HttpResponse<String> response = login(username, password);
-        assertEquals(200, response.statusCode(), response.body());
-        token = JSON.readTree(response.body()).path("token").asText();
-        assertFalse(token.isBlank(), "Login must return a token");
+    /** Authenticate as a Keycloak seed user (admin, planner, engineer, auditor). */
+    protected void authenticate(String username) throws Exception {
+        token = KeycloakLogin.accessToken(client, username);
     }
 
     @AfterEach
@@ -82,7 +68,7 @@ public abstract class GatewayHttpTest {
 
     protected HttpResponse<String> request(String method, String path, Object body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .timeout(Duration.ofSeconds(30)).header("Accept", "application/json").header("X-Gateway-Secret", "sidis-g6-secret");
+                .timeout(Duration.ofSeconds(30)).header("Accept", "application/json");
         if (token != null) builder.header("Authorization", "Bearer " + token);
         if (body != null) builder.header("Content-Type", "application/json");
         builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
@@ -109,7 +95,7 @@ public abstract class GatewayHttpTest {
     }
 
     protected String createModel() throws Exception {
-        authenticate("backoffice", "backoffice123");
+        authenticate("admin");
         String name = unique();
         expect(201, request("POST", "/api/catalog/model", modelBody(name)));
         return name;
@@ -122,7 +108,7 @@ public abstract class GatewayHttpTest {
     }
 
     protected String createAircraft(String model) throws Exception {
-        authenticate("atcc", "atcc123");
+        authenticate("planner");
         String registration = unique();
         expect(201, request("POST", "/api/hangar/aircraft", aircraftBody(registration, model)));
         return registration;
@@ -132,7 +118,7 @@ public abstract class GatewayHttpTest {
 
     protected JsonNode createTemplate() throws Exception {
         String name = unique();
-        authenticate("technician","technician123");
+        authenticate("engineer");
         JsonNode template = expect(201, request("POST", "/api/maintenance/templates", Map.of(
                 "name", name, "expectedDuration", 2.0,
                 "templateChecklist", Map.of("Inspect engine", false),
@@ -160,7 +146,7 @@ public abstract class GatewayHttpTest {
         JsonNode idNode = template.has("templateId") ? template.get("templateId") : template.get("id");
         long templateId = idNode.asLong();
         
-        authenticate("technician","technician123");
+        authenticate("engineer");
         expect(201, request("POST", "/api/maintenance/record", Map.of(
                 "registrationNumber", registration, "templateId", templateId,
                 "durationHours", 2.0, "description", "HTTP test inspection",
@@ -213,7 +199,7 @@ public abstract class GatewayHttpTest {
     }
 
     protected void assertBootstrapCostsByAircraft() throws Exception {
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         JsonNode rows = get("/api/maintenance/reports/costs?groupBy=aircraft");
         for (var entry : Map.of("CS-TUA", 6700.0, "D-ABXA", 5600.0, "F-HXKA", 0.0).entrySet()) {
             JsonNode row = findRow(rows, "group", entry.getKey());
@@ -225,13 +211,13 @@ public abstract class GatewayHttpTest {
     protected void assertBootstrapCostsByModel() throws Exception {
         // Resolve models through HTTP; mismatched bootstrap registrations must fail visibly.
         Map<String, Double> expected = new java.util.HashMap<>();
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         for (var entry : Map.of("CS-TUA", 6700.0, "D-ABXA", 5600.0, "F-HXKA", 0.0).entrySet()) {
             String model = get("/api/hangar/aircraft/" + entry.getKey()).path("modelName").asText();
             assertFalse(model.isBlank(), "Aircraft must have a model: " + entry.getKey());
             expected.merge(model, entry.getValue(), Double::sum);
         }
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         JsonNode rows = get("/api/maintenance/reports/costs?groupBy=model");
         for (var entry : expected.entrySet()) {
             JsonNode row = findRow(rows, "group", entry.getKey());

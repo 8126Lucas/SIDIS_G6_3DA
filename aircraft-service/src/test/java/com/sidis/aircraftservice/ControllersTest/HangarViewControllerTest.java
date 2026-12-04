@@ -35,7 +35,7 @@ class HangarViewControllerTest {
     private static final String URL = "/api/hangar/view/utilization";
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn200AndUtilizationView() throws Exception {
         when(calculationsService.getUtilizationInfo())
                 .thenReturn(List.of());
@@ -47,7 +47,7 @@ class HangarViewControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn200WithEmptyUtilizationData() throws Exception {
         when(calculationsService.getUtilizationInfo()).thenReturn(List.of());
         mockMvc.perform(get(URL))
@@ -70,7 +70,7 @@ class HangarViewControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldHandleServiceFailure() throws Exception {
         when(calculationsService.getUtilizationInfo()).thenThrow(new RuntimeException("Calculation failed"));
         var result = mockMvc.perform(get(URL)).andReturn();

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Real gateway tests: start the services before running these tests.
- * Override SIDIS_BASE_URL and SIDIS_BACKOFFICE_USERNAME/PASSWORD as needed.
+ * Tokens come from Keycloak (see KeycloakLogin); override SIDIS_BASE_URL as needed.
  * Fixtures use unique names and remain in the test environment (no delete API).
  */
 public abstract class GatewayHttpTest {
@@ -48,12 +48,7 @@ public abstract class GatewayHttpTest {
             builder.sslContext(tls);
         }
         client = builder.build();
-        HttpResponse<String> response = request("POST", "/api/auth/login", Map.of(
-                "username", System.getenv().getOrDefault("SIDIS_BACKOFFICE_USERNAME", "atcc"),
-                "password", System.getenv().getOrDefault("SIDIS_BACKOFFICE_PASSWORD", "atcc123")));
-        assertEquals(200, response.statusCode(), "Gateway login failed (check test credentials).");
-        token = JSON.readTree(response.body()).path("token").asText();
-        assertFalse(token.isBlank(), "Login must return a token");
+        token = KeycloakLogin.accessToken(client, "planner");
     }
 
     @AfterEach

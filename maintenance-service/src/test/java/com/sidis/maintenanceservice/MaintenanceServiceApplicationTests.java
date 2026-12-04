@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MaintenanceServiceApplicationTests extends GatewayHttpTest {
     @Test
     void shouldRespondThroughHttp() throws Exception {
-        authenticate("technician", "technician123");
+        authenticate("engineer");
         assertTrue(get("/api/maintenance/templates").isContainerNode());
     }
 }

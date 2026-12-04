@@ -13,7 +13,7 @@ class ExportRouteNetworkHttpTest extends OperationalHttpTest {
 
     @Test void shouldExportGeoJsonWithCoordinatesAndCreatedRoute() throws Exception {
         var route = createRoute();
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         var response = request("GET", "/api/routes/export/geojson", null);
         var document = expect(200, response);
         assertTrue(response.headers().firstValue("Content-Type").orElse("").contains("application/geo+json"));
@@ -32,7 +32,7 @@ class ExportRouteNetworkHttpTest extends OperationalHttpTest {
 
     @Test void shouldExportWellFormedKmlWithCreatedRoute() throws Exception {
         var route = createRoute();
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         var response = request("GET", "/api/routes/export/kml", null);
         assertEquals(200, response.statusCode(), response.body());
         assertTrue(response.headers().firstValue("Content-Type").orElse("")

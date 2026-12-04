@@ -14,13 +14,17 @@ interface "HTTPS :7979" as IF_GW
 
 component "API Gateway" as Gateway
 component "Discovery Service\n(Eureka :8761 / :8762)" as Eureka
+component "Keycloak\n(realm aisafe :8180)" as Keycloak
+interface "OIDC token\nendpoint" as IF_KC
 
 Client -( IF_GW
 IF_GW - Gateway
 Gateway .right.> Eureka : resolve lb://
+Client -( IF_KC
+IF_KC - Keycloak
+Gateway ..> Keycloak : JWKS
 
 ' --- PROVIDED INTERFACES (lollipops) ---
-interface "/api/auth" as IF_Auth
 interface "/api/hangar\n/api/catalog" as IF_Aircraft
 interface "/api/airports" as IF_Airport
 interface "/api/flights" as IF_Flight
@@ -29,10 +33,6 @@ interface "/api/routes" as IF_Route
 
 ' --- COMPONENTS WITH CLONES ---
 package "Business Components" {
-    component "Auth Service" as Auth {
-        component "Instance1 :8101" as AU1 <<instance>>
-        component "Instance2 :8102" as AU2 <<instance>>
-    }
     component "Aircraft Service" as Aircraft {
         component "Instance1 :8081" as AC1 <<instance>>
         component "Instance2 :8082" as AC2 <<instance>>
@@ -56,21 +56,19 @@ package "Business Components" {
 }
 
 ' --- GATEWAY -> COMPONENTS (socket -> lollipop) ---
-Gateway -down-( IF_Auth
 Gateway -down-( IF_Aircraft
 Gateway -down-( IF_Airport
 Gateway -down-( IF_Flight
 Gateway -down-( IF_Maint
 Gateway -down-( IF_Route
 
-IF_Auth -down- Auth
 IF_Aircraft -down- Aircraft
 IF_Airport -down- Airport
 IF_Flight -down- Flight
 IF_Maint -down- Maint
 IF_Route -down- Route
 
-' --- INTER-COMPONENT DEPENDENCIES (HTTP/REST via Eureka) ---
+' --- INTER-COMPONENT DEPENDENCIES (HTTP/REST via Eureka, service token) ---
 Flight ..> Aircraft : GET
 Flight ..> Airport : GET
 Flight ..> Route : GET / PATCH
@@ -86,11 +84,12 @@ MT1 <.right.> MT2 : forward GET*
 
 legend bottom left
   Lollipop = REST interface provided | socket = interface required by the gateway
-  Dashed arrow = HTTP/REST call between components (resolved through Eureka)
+  Dashed arrow = HTTP/REST call between components (resolved through Eureka),
+  carrying the caller's Keycloak service token (Client Credentials, role SERVICE)
   forward GET = instance asks its clone when the resource is not in its own store
   (clones share PostgreSQL and Redis since iteration 2, so the clone rarely has more)
   * maintenance forwards with service id "aircraft-service" (bug): the lookup reaches Aircraft, not the clone
-  Airport, Flight, Route and Auth have no forwarding wired: data held only by the other clone returns 404
+  Airport, Flight and Route have no forwarding wired: data held only by the other clone returns 404
 endlegend
 
 @enduml

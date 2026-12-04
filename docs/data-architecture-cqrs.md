@@ -16,7 +16,7 @@ The data was therefore split by purpose:
 | :--- | :--- | :--- |
 | **PostgreSQL** (one server on PC5) | Write model (Command side), source of truth | A network database that every instance of a service shares, so all instances see the same data. |
 | **Redis** (cluster of 3 nodes per service) | Read model (Query side) | Fast reads spread over several PCs, without loading the write database with queries. |
-| **SQLite** (`auth-service` only) | Users and roles | The data is static (seeded users), so a per-instance file is enough. |
+| **Keycloak** (iteration 3, replaced the SQLite of `auth-service`) | Users, roles and clients | Seeded from `keycloak/realm-aisafe.json` on every start (dev mode, embedded store). See [ADR-005](architecture/decisions/ADR-005-keycloak-replaces-auth-service.md). |
 
 ---
 
@@ -29,7 +29,6 @@ The data was therefore split by purpose:
 | `airport-service` | PostgreSQL `airport_db` | Redis hash `Airport` | `6385`, `6386`, `6387` |
 | `flight-service` | PostgreSQL `flight_db` | Redis hash `Flight` | `6388`, `6389`, `6390` |
 | `route-service` | PostgreSQL `route_db` | Redis hash `Route` | `6391`, `6392`, `6393` |
-| `auth-service` | SQLite `/data/auth.db`, one file per instance (`./data/auth-service-N`) | — | — |
 
 PostgreSQL: image `postgres:15-alpine`, container `postgresql-1`, port `5432`, user `sidis`, data in `./data/postgres`. `postgres-init.sql` creates the five databases and Hibernate creates the tables (`ddl-auto=update`).
 

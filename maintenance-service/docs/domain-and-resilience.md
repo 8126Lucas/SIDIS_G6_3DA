@@ -68,7 +68,7 @@ Classes annotated with `@UseCase` are `@Service`, `@Validated` and `@Transaction
 
 ## 4. External Integrations
 
-Synchronous `RestClient` integration with `aircraft-service` (Eureka load-balanced, shared `RestClient.Builder` from `GlobalRestClientConfig` with `JwtTokenInterceptor`):
+Synchronous `RestClient` integration with `aircraft-service` (Eureka load-balanced, shared `RestClient.Builder` from `GlobalRestClientConfig` with `ServiceTokenInterceptor`):
 
 | Client Method | Downstream Call | Used By |
 | :--- | :--- | :--- |
@@ -76,7 +76,7 @@ Synchronous `RestClient` integration with `aircraft-service` (Eureka load-balanc
 | `findAircraftModelNameByRegistrationNumber(...)` | same as above, returns `modelName` or `""` | Costs by model, turnaround average |
 | `findAll()` | `GET /api/hangar/aircraft?size=1000` (JSON array) | Alerts |
 
-`JwtTokenInterceptor` adds `X-Gateway-Secret: sidis-g6-secret` to every outgoing call and copies the incoming `Authorization: Bearer` header, so calls pass `aircraft-service`'s gateway secret filter.
+`ServiceTokenInterceptor` adds `Authorization: Bearer <service token>` to every outgoing call; the token comes from `ServiceTokenProvider` (Client Credentials on this service's confidential client, cached until it expires, role `SERVICE`). A request that already has an `Authorization` header (`PeerForwarder`) keeps it. See [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md).
 
 `AircraftClientDTO` maps `registrationNumber` (as `aircraftRegistration` through `@JsonProperty`), `modelName` and `totalFlightHours`, which matches `aircraft-service`'s response.
 
@@ -117,7 +117,7 @@ Outgoing calls:
 Peer forwarding (`PeerForwarder`):
 
 * Used only by `GET /templates/{id}` when the template is not found locally.
-* Asks Eureka for the instances of the given service id, skips the one with the same port as the current instance, and calls the same path on each (with `X-Gateway-Secret` and the caller's `Authorization`); any error is ignored. If none answers, it throws `ResourceNotFoundException` (`404`).
+* Asks Eureka for the instances of the given service id, skips the one with the same port as the current instance, and calls the same path on each (relaying the caller's `Authorization` header, so the peer applies the user's own role); any error is ignored. If none answers, it throws `ResourceNotFoundException` (`404`).
 * The controller passes `aircraft-service` as the service id, so it asks `aircraft-service` for `/api/maintenance/templates/{id}`, which that service does not have.
 * The `RestClient` comes from the `@LoadBalanced` builder, which treats the peer's host name or IP as a service id, so the forwarded call fails even with the right service id.
 
@@ -129,25 +129,19 @@ Current gaps:
 
 ## 7. Security
 
-`MaintenanceSecurityConfig` defines a stateless `SecurityFilterChain`:
+`MaintenanceSecurityConfig` makes the service an OAuth2 resource server (WP4, #58; decisions in [`ADR-005`](../../docs/architecture/decisions/ADR-005-keycloak-replaces-auth-service.md) and [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md)):
 
-* CSRF, form login and HTTP Basic are disabled; sessions are `STATELESS`.
-* `/actuator/**`, `/h2-console/**`, `/swagger-ui/**` and `/v3/api-docs/**` are `permitAll()`; every other request must be authenticated.
-* `JwtAuthenticationFilter` (iteration 2) verifies the `Authorization: Bearer` token with `security.jwt.secret` and turns the `roles` claim (a list or a single string) into `ROLE_<role>` authorities, without adding the prefix twice.
-* The controller declares `@PreAuthorize` roles (see `README.md`, section 2.1), but the class has `@EnableWebSecurity` and not `@EnableMethodSecurity`, so they are not evaluated: any valid token reaches every endpoint.
-* `gatewaySecretFilter` (`OncePerRequestFilter`, registered before `UsernamePasswordAuthenticationFilter`) requires `X-Gateway-Secret: sidis-g6-secret`. Otherwise it writes `403` with the plain-text body `Unauthorized Access! Please use the API Gateway!`. When the Spring profile `test` is active the header is not checked (used by CI).
-* Paths containing `/actuator`, `/h2-console`, `/swagger-ui` or `/api-docs` skip the check. The OpenAPI document is served at `/api/docs`, which does not match, so Swagger UI cannot load the spec.
+* CSRF, form login and HTTP Basic are disabled; sessions are `STATELESS`; `@EnableMethodSecurity` is on.
+* Public: `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, the OpenAPI paths (`/api/docs/**`, `/api/swagger-ui/**`, `/swagger-ui/**`, `/v3/api-docs/**`) and `/error`. Every other request needs a valid JWT, also on direct calls to the service port.
+* `JwtDecoderConfig` validates the token locally: RS256 signature with the realm JWKS (`aisafe.security.jwk-set-uri`, fetched on first use and cached), `exp`/`nbf`, `iss` = `aisafe.security.issuer-uri` and `aud` containing `maintenance-service`. Any failure → `401` (empty body, `WWW-Authenticate: Bearer`).
+* `KeycloakJwtConverter` maps `realm_access.roles` to `ROLE_<role>` and uses `preferred_username` as the principal name.
+* The `@PreAuthorize` rules (roles per endpoint: `README.md`, section 2.1) are enforced; a denied rule → `403` (`ErrorDetails`, `Access Denied`, mapped by `GlobalExceptionHandler`).
+* Calls to other services use `ServiceTokenInterceptor`: the service token of the confidential client `maintenance-service` (Client Credentials via `ServiceTokenProvider`, cached until it expires, role `SERVICE`). `PeerForwarder` relays the caller's own token to the other instance.
 
 Responsibilities split with the API Gateway:
 
-* The gateway's `JwtAuthentication` filter validates the JWT signature (same secret as `auth-service`), returns `401` when it is missing or invalid, and adds `X-User-Name` and `X-Gateway-Secret` to the forwarded request.
-* `maintenance-service` checks the secret header and validates the JWT again; it does not use `X-User-Name`.
-* Calls to `aircraft-service` forward the caller's token, so they inherit the caller's role. `GET /api/hangar/aircraft/{reg}` accepts technicians and supervisors; `GET /api/hangar/aircraft` (alerts) only accepts `ATCC`.
-
-Known weaknesses:
-
-* The gateway secret is a hardcoded constant in `MaintenanceSecurityConfig`, `JwtTokenInterceptor` and the gateway filter, not a configuration property.
-* Any client that knows the secret can call the service directly without a JWT.
+* The gateway validates signature, issuer and expiry (`401`) and forwards the `Authorization` header unchanged; it adds no headers.
+* `maintenance-service` validates the token again, including the audience, and checks the role.
 
 ## 8. Bootstrap
 

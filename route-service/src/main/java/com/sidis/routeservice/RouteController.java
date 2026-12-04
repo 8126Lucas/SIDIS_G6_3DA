@@ -36,7 +36,7 @@ public class RouteController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ATCC')")//US110
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN')")//US110
     public RouteResponse createRoute(@RequestBody CreateRouteRequest request) {
         if (request.requirements() == null) {
             throw new DomainException("Route requirements are required");
@@ -52,7 +52,7 @@ public class RouteController {
     }
 
     @PatchMapping("/{routeId}")
-    @PreAuthorize("hasAnyRole('ATCC', 'BACKOFFICE')")//US112
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'SERVICE')")//US112
     public RouteResponse updateRoute(@PathVariable Long routeId,@RequestBody UpdateRouteRequest request) {
         if (request == null
                 || (request.destinationIataCode() == null
@@ -72,14 +72,14 @@ public class RouteController {
     }
 
     @GetMapping("/{routeId}/history")
-    @PreAuthorize("hasRole('ATCC')")//US111
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR')")//US111
     public RouteHistoryResponse getRouteHistory(@PathVariable Long routeId) {
         return RouteHistoryResponse.from(routeQueryService.getRouteHistory(routeId));
     }
 
 
     @GetMapping("/from/{airportIataCode}")
-    @PreAuthorize("hasRole('ATCC')")//US113
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR', 'SERVICE')")//US113
     public List<RouteResponse> getRoutesFromAirport(@PathVariable String airportIataCode) {
         return routeQueryService.getRoutesFromAirport(airportIataCode)
                 .stream()
@@ -88,13 +88,13 @@ public class RouteController {
     }
 
     @GetMapping("/{routeId:\\d+}")
-    @PreAuthorize("hasRole('ATCC')")//US113
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR', 'SERVICE')")//US113
     public RouteResponse getRouteDetails(@PathVariable Long routeId) {
         return RouteResponse.from(routeQueryService.getRouteDetails(routeId));
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('ATCC')")//US114
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR', 'SERVICE')")//US114
     public List<RouteResponse> searchRoutes(@RequestParam(required = false) String origin,@RequestParam(required = false) String destination) {
         return routeQueryService.searchRoutes(origin, destination)
                 .stream()
@@ -103,7 +103,7 @@ public class RouteController {
     }
 
     @GetMapping("/active")
-    @PreAuthorize("hasRole('ATCC')")//US214
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR')")//US214
     public List<RouteResponse> listActiveRoutes(@RequestParam(defaultValue = "popularity") String sortBy) {
         return routeQueryService.listActiveRoutes(sortBy)
                 .stream()
@@ -112,7 +112,7 @@ public class RouteController {
     }
 
     @GetMapping("/total-distance")
-    @PreAuthorize("hasRole('ATCC')")//US215
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR')")//US215
     public TotalDistanceResponse calculateTotalDistance() {
         return new TotalDistanceResponse(routeQueryService.calculateTotalRouteDistance());
     }
@@ -120,7 +120,7 @@ public class RouteController {
 
     // US228 — exportar rede de rotas em GeoJSON
     @GetMapping("/export/geojson")
-    @PreAuthorize("hasRole('BACKOFFICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR')")
     public ResponseEntity<String> exportGeoJson() {
         return ResponseEntity.ok()
                 .contentType(MediaType.valueOf("application/geo+json"))
@@ -129,7 +129,7 @@ public class RouteController {
 
     // US228 — exportar rede de rotas em KML
     @GetMapping("/export/kml")
-    @PreAuthorize("hasRole('BACKOFFICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR')")
     public ResponseEntity<String> exportKml() {
         return ResponseEntity.ok()
                 .contentType(MediaType.valueOf("application/vnd.google-earth.kml+xml"))
@@ -137,7 +137,7 @@ public class RouteController {
     }
 
     @GetMapping("/alternatives")
-    @PreAuthorize("hasRole('ATCC')")//US216
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR')")//US216
     public List<RouteResponse> searchAlternativeRoutes(@RequestParam String origin,@RequestParam String destination) {
         return routeQueryService.searchAlternativeRoutes(origin, destination)
                 .stream()

@@ -55,7 +55,7 @@ Rules in `validateFlightSchedule(...)` (all `DomainException` → `409`):
 
 ## 4. External Integrations
 
-Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 2-second timeouts and `JwtTokenInterceptor`):
+Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 2-second timeouts and `ServiceTokenInterceptor`):
 
 | Client | Downstream Call | Used By | Error Handling |
 | :--- | :--- | :--- | :--- |
@@ -69,7 +69,7 @@ Declared but not called by any endpoint: `AircraftRestClientService.findAll()` (
 
 The unused route client methods also turn any `4xx` into `DomainException(<status text>)`; `5xx` and timeouts are not caught (`500`).
 
-`JwtTokenInterceptor` adds `X-Gateway-Secret: sidis-g6-secret` to every outgoing call and copies the incoming `Authorization: Bearer` header, so calls pass the other services' gateway secret filters. `GlobalRestClientConfig` also sets `X-Gateway-Secret` as a default header on the builder (property `gateway.secret`, default `sidis-g6-secret`), so the header is sent twice with the same value.
+`ServiceTokenInterceptor` adds `Authorization: Bearer <service token>` to every outgoing call. The token comes from `ServiceTokenProvider` (Client Credentials on the confidential client `flight-service`, cached until it expires) and has role `SERVICE` and audiences `airport-service`, `route-service` and `aircraft-service`. A request that already has an `Authorization` header (only `PeerForwarder`, which relays the user's token to another flight instance) keeps it. See [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md).
 
 Contract notes:
 
@@ -77,7 +77,7 @@ Contract notes:
 * `AircraftModelDTO` reads `modelName`, `manufacturer` and `specs` from `GET /api/catalog/{modelName}`.
 * The route `PATCH` resends the current destination, flight time and status together with the new history, so `route-service` validates the destination airport again.
 
-Inbound consumers of this service (over `http://flight-service` with their own `JwtTokenInterceptor`):
+Inbound consumers of this service (over `http://flight-service` with their own service token, role `SERVICE`):
 
 * `aircraft-service` → `GET /api/flights` (rankings, fuel per route) and `GET /api/flights/aircraft/{registration}` (utilization view). It expects `range` and `flightHours`, which this service does not return.
 
@@ -112,11 +112,11 @@ Current gaps:
 
 Security:
 
-* `FlightSecurityConfig` defines a stateless `SecurityFilterChain`: CSRF, form login and HTTP Basic disabled, all requests `permitAll()`. The controller declares `@PreAuthorize` roles (see `README.md`, section 2.1), but there is no `@EnableMethodSecurity` and no filter that turns the JWT into an authentication, so the roles are not checked.
-* `gatewaySecretFilter` (registered before `UsernamePasswordAuthenticationFilter`) requires `X-Gateway-Secret: sidis-g6-secret`; otherwise it writes `403` with the plain-text body `Unauthorized Access! Please use the API Gateway!`.
-* Paths containing `/h2-console`, `/swagger-ui` or `/api-docs` skip the check.
-* JWT validation happens only in the API Gateway; the service does not read `X-User-Name`.
-* The gateway secret is a hardcoded constant, so any client that knows it can call the service directly without a JWT.
+* `FlightSecurityConfig` defines a stateless `SecurityFilterChain` (CSRF, form login and HTTP Basic disabled) as an OAuth2 resource server, with `@EnableMethodSecurity`. Public: `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, OpenAPI paths and `/error`; everything else needs a valid JWT.
+* `JwtDecoderConfig` validates the token locally: RS256 signature with the realm JWKS (`aisafe.security.jwk-set-uri`, fetched once and cached), `exp`/`nbf`, `iss` = `aisafe.security.issuer-uri` and `aud` containing `flight-service`. Any failure → `401`.
+* `KeycloakJwtConverter` maps `realm_access.roles` to `ROLE_<role>` and uses `preferred_username` as the principal name.
+* `@PreAuthorize` roles (see `README.md`, section 2.1) are checked; a denied rule raises `AccessDeniedException`, mapped to `403` by `GlobalExceptionHandler`.
+* `PrincipalPropagation` adds the authenticated user to every message published with the auto-configured `RabbitTemplate` (header `x-principal`), for the Saga consumers (#51) and the event store.
 
 ## 7. Bootstrap
 

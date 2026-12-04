@@ -10,7 +10,7 @@ class FuelEfficiencyHttpTest extends GatewayHttpTest {
 
     @Test void shouldReturnFuelEfficiencyPerAircraft() throws Exception {
         String registration = createAircraft();
-        authenticate("backoffice", "backoffice123");
+        authenticate("admin");
 
         var rows = get("/api/hangar/analytics/fuel-efficiency/aircraft");
         assertTrue(rows.isArray());

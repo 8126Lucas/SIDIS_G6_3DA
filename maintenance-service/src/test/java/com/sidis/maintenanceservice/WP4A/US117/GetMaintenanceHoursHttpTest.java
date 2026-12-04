@@ -15,7 +15,7 @@ public class GetMaintenanceHoursHttpTest extends GatewayHttpTest {
         JsonNode created = createRecord();
         String aircraft = created.path("aircraftRegistration").asText();
 
-        authenticate("technician","technician123");
+        authenticate("planner");
         JsonNode response = get("/api/maintenance/reports/hours");
         assertTrue(response.isArray());
         JsonNode row = findRow(response, "aircraftRegistration", aircraft);
@@ -27,7 +27,7 @@ public class GetMaintenanceHoursHttpTest extends GatewayHttpTest {
     void shouldNotReturnAircraftWithoutMaintenanceRecords() throws Exception {
         String aircraft = createAircraft();
 
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         JsonNode response = get("/api/maintenance/reports/hours");
         assertTrue(response.isArray());
         boolean aircraftExists = StreamSupport.stream(response.spliterator(), false).anyMatch(row -> row.path("aircraftRegistration").asText().equals(aircraft));

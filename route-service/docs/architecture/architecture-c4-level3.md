@@ -9,7 +9,7 @@ This document describes the current internal component architecture at C4 Level 
 The `route-service` currently exposes one controller and the following main application services:
 
 * **`RouteSecurityConfig`**
-   * Stateless `SecurityFilterChain` with `gatewaySecretFilter`, which rejects requests without `X-Gateway-Secret` (`403`).
+   * Stateless `SecurityFilterChain` as an OAuth2 resource server (`JwtDecoderConfig`, `KeycloakJwtConverter`, `@EnableMethodSecurity`): `401` without a valid token, `403` for a denied role.
 * **`RouteController`** (`/api/routes`)
    * Creation and update (`POST /`, `PATCH /{routeId}`).
    * Queries (`GET /{routeId}`, `GET /{routeId}/history`, `GET /`, `GET /from/{airportIataCode}`, `GET /active`, `GET /alternatives`).
@@ -25,7 +25,7 @@ The `route-service` currently exposes one controller and the following main appl
 * **`RouteEventPublisher`** / **`RouteRedisProjector`** / **`RabbitMQConfig`**
    * After the transaction commits, the publisher sends the event to `route.exchange` (`route.event.updated`); the projector (`route.sync.queue`, concurrency 1) stores it in Redis unless Redis already holds the same or a newer version.
 * **`AirportRestClientService`** / **`AircraftRestClientService`** / **`FlightRestClientService`**
-   * `RestClient` adapters for `airport-service` (used), `aircraft-service` (not injected), and `flight-service` (no methods), built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `JwtTokenInterceptor`). Their `@Retryable` annotations are inactive (no `@EnableRetry`).
+   * `RestClient` adapters for `airport-service` (used), `aircraft-service` (not injected), and `flight-service` (no methods), built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`). Their `@Retryable` annotations are inactive (no `@EnableRetry`).
 * **`PeerForwarder`**
    * Forwards a GET to other instances of a service; not used by any controller.
 * **`RouteRepository`**
@@ -55,7 +55,7 @@ PlantUML source file:
 
 ## 3. Data Flow and Dependencies
 
-1. Inbound requests arrive through the API Gateway for `/api/routes/**`; the gateway validates the JWT and adds `X-Gateway-Secret`, which `gatewaySecretFilter` checks (`403` when missing).
+1. Inbound requests arrive through the API Gateway for `/api/routes/**`; the gateway validates the JWT and forwards it, and the service validates it again (`401`) and checks the role (`403`).
 2. Creation and update go from `RouteController` to `RouteService`, which validates the airports through `AirportRestClientService` and persists through `RouteRepository`.
 3. Creation and update save the route in PostgreSQL; after commit, `RouteEventPublisher` sends the change to RabbitMQ and `RouteRedisProjector` writes it to Redis.
 4. Read and analytics flows use `RouteQueryService` over `RouteReadRepository` (Redis).

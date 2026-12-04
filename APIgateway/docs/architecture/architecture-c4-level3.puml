@@ -10,30 +10,29 @@ title Component Diagram (C4 - Level 3) - API Gateway (As Implemented)
 actor "Client / Postman" as client
 component "HAProxy\n<<Load Balancer, TCP mode>>\nPC1 :443" as haproxy
 component "Discovery Service\n<<Eureka Server>>\n8761 / 8762" as eureka
-component "auth-service" as auth_service
-component "Protected Services\n(aircraft, airport, maintenance,\nroute, flight)" as protected_services
+component "Keycloak\n<<OAuth2 / OIDC>>\nPC1 :8180, realm aisafe" as keycloak
+component "Business Services\n(aircraft, airport, maintenance,\nroute, flight)\n<<OAuth2 Resource Servers>>" as services
 
 package "API Gateway [Container x2: :7979 PC1, :7980 PC4]" {
     component "Netty HTTPS Server\n<<sidis-keystore.p12>>\n:7979 / :7980" as https_server
+    component "GatewaySecurityConfig\n<<SecurityWebFilterChain +\nReactiveJwtDecoder>>" as security
     component "Route Definitions\n<<application.properties>>" as routes
-    component "JwtAuthenticationGatewayFilterFactory\n<<GatewayFilterFactory>>" as jwt_filter
     component "Spring Cloud LoadBalancer\n<<ReactorLoadBalancer>>" as load_balancer
     component "Eureka Client\n<<@EnableDiscoveryClient>>" as eureka_client
 }
 
-client --> haproxy : "HTTPS :443"
+client --> keycloak : "Get token\n(aisafe-web)"
+client --> haproxy : "HTTPS :443\nBearer JWT"
 haproxy --> https_server : "TLS connection passed through\n(round robin between the 2 instances)"
-https_server --> routes : "Match path predicate"
-
-routes --> load_balancer : "/api/auth/**\n(no filter)"
-routes --> jwt_filter : "/api/hangar, /api/catalog,\n/api/airports, /api/maintenance,\n/api/routes, /api/flights"
-jwt_filter --> load_balancer : "Valid token:\n+ X-User-Name\n+ X-Gateway-Secret"
-jwt_filter --> client : "401 (empty body)"
+https_server --> security : "Every request"
+security --> keycloak : "JWKS (cached)"
+security --> client : "401 (empty body)"
+security --> routes : "Valid token\n(signature, iss, exp)"
+routes --> load_balancer : "/api/hangar, /api/catalog,\n/api/airports, /api/maintenance,\n/api/routes, /api/flights"
 
 load_balancer --> eureka_client : "Get instances\nof lb://<service>"
 eureka_client <--> eureka : "Register + fetch registry\n[HTTP]"
 
-load_balancer --> auth_service : "Forward [HTTP]"
-load_balancer --> protected_services : "Forward [HTTP]"
+load_balancer --> services : "Forward [HTTP]\nsame Authorization header"
 
 @enduml

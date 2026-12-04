@@ -10,68 +10,61 @@ title Sequence Diagram - Scenario 1: Routed Request through the API Gateway (As 
 autonumber
 
 actor "Client / Postman" as client
+participant "Keycloak\n<<realm aisafe>>\nPC1 :8180" as keycloak
+participant "GatewaySecurityConfig\n<<SecurityWebFilterChain>>" as security
 participant "Route Predicates\n<<application.properties>>" as routes
-participant "JwtAuthenticationGatewayFilterFactory\n<<GatewayFilter>>" as jwt_filter
 participant "Spring Cloud LoadBalancer" as load_balancer
 participant "Discovery Service\n<<Eureka>>" as eureka
-participant "Target Service\n(auth-service / aircraft-service)" as service
+participant "Target Service\n(aircraft-service)" as service
 
 box "API Gateway [Container]" #LightYellow
+    participant security
     participant routes
-    participant jwt_filter
     participant load_balancer
 end box
 
-== Public route ==
+== Get a token ==
 
-client -> routes : POST https://192.168.137.1/api/auth/login\n(HAProxy :443 -> gateway :7979 or :7980)
-activate routes
-routes -> load_balancer : route auth-service (no filter)
-activate load_balancer
-load_balancer -> eureka : instances of auth-service\n(cached registry)
-eureka --> load_balancer : instance list
-load_balancer -> service : POST http://<instance>/api/auth/login
-activate service
-service --> load_balancer : 200 OK { "token": "..." }
-deactivate service
-load_balancer --> client : 200 OK
-deactivate load_balancer
-deactivate routes
+client -> keycloak : POST /realms/aisafe/protocol/openid-connect/token\ngrant_type=password, client_id=aisafe-web
+activate keycloak
+keycloak --> client : 200 OK { "access_token": "<RS256 JWT>", "expires_in": 300 }
+deactivate keycloak
 
 == Protected route ==
 
-client -> routes : GET /api/hangar/analytics/status-summary\nAuthorization: Bearer <token>
-activate routes
-routes -> jwt_filter : route aircraft-service (JwtAuthentication)
-activate jwt_filter
+client -> security : GET https://192.168.137.1/api/hangar/analytics/status-summary\nAuthorization: Bearer <token>\n(HAProxy :443 -> gateway :7979 or :7980)
+activate security
 
 alt Authorization missing or not "Bearer "
-    jwt_filter --[#red]> client : 401 Unauthorized (empty body)
+    security --[#red]> client : 401 Unauthorized (WWW-Authenticate: Bearer)
 else Bearer token present
-    jwt_filter -> jwt_filter : Jwts.parser().setSigningKey(secret)\n.parseClaimsJws(token)
-    alt invalid signature / expired / malformed
-        jwt_filter --[#red]> client : 401 Unauthorized (empty body)
+    security -> keycloak : GET /protocol/openid-connect/certs\n(only when the JWKS is not cached)
+    security -> security : verify RS256 signature, iss, exp/nbf
+    alt invalid signature / wrong issuer / expired / malformed
+        security --[#red]> client : 401 Unauthorized (WWW-Authenticate: Bearer error="invalid_token")
     else valid
-        jwt_filter -> jwt_filter : add X-User-Name = sub\nadd X-Gateway-Secret = sidis-g6-secret
-        jwt_filter -> load_balancer : lb://aircraft-service
+        security -> routes : match path prefix
+        activate routes
+        routes -> load_balancer : lb://aircraft-service
         activate load_balancer
         load_balancer -> eureka : instances of aircraft-service\n(cached registry)
         eureka --> load_balancer : instance list
         alt no instance registered
             load_balancer --[#red]> client : 503 Service Unavailable
         else instance available (round robin)
-            load_balancer -> service : GET http://<instance>/api/hangar/analytics/status-summary
+            load_balancer -> service : GET http://<instance>/api/hangar/analytics/status-summary\nAuthorization: Bearer <token> (unchanged)
             activate service
-            service --> load_balancer : 200 OK (JSON)
+            service -> service : validate token again\n(signature, iss, aud = aircraft-service, exp)\n@PreAuthorize role check
+            service --> load_balancer : 200 OK (JSON) / 401 / 403
             deactivate service
-            load_balancer --> client : 200 OK
+            load_balancer --> client : same status and body
         end
         deactivate load_balancer
+        deactivate routes
     end
 end
-deactivate jwt_filter
-deactivate routes
+deactivate security
 
-note over jwt_filter : The gateway does not read the roles claim;\nroles are checked only inside aircraft-service.
+note over security : The gateway does not check the audience or the roles;\nevery business service does (see security-access-matrix.md).
 
 @enduml

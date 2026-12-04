@@ -15,7 +15,7 @@ class UpdateMaintenanceRecordToCompletedHttpTest extends GatewayHttpTest {
         long recordId = created.path("id").asLong();
         var body = completeRecordBody();
 
-        authenticate("technician","technician123");
+        authenticate("engineer");
         var response = request("PATCH", "/api/maintenance/records/" + recordId + "/complete", body);
         assertEquals(200, response.statusCode(), response.body());
         var patchResponse = JSON.readTree(response.body());
@@ -24,7 +24,7 @@ class UpdateMaintenanceRecordToCompletedHttpTest extends GatewayHttpTest {
 
         Thread.sleep(1500);
 
-        authenticate("technician","technician123");
+        authenticate("engineer");
         var updated = get("/api/maintenance/records/" + recordId);
         assertEquals(recordId, updated.path("id").asLong());
         assertEquals("COMPLETED", updated.path("status").asText());

@@ -14,7 +14,7 @@ Scenario 1 contains local read operations exposed by `AirportController`:
 * **Flow B:** `GET /api/airports?city=&country=&name=`
 * **Flow C:** `GET /api/airports/grouped?by=country|city|region`
 
-In every flow the API Gateway first validates the JWT and forwards the request with `X-Gateway-Secret` and `X-User-Name`; `gatewaySecretFilter` lets it through before the controller runs (a direct call without the secret gets `403`).
+In every flow the API Gateway first validates the JWT and forwards it unchanged; the service validates it again (signature, issuer, audience) and checks the role before the controller runs (a direct call without a valid token gets `401`).
 
 ### Sequence Diagram Source
 
@@ -99,7 +99,7 @@ Scenario 3 describes flows that depend on `route-service`:
 #### Flow A — Airport Routes
 
 1. `AirportQueryService` checks that the airport exists in Redis (`409` if missing).
-2. `RouteRestClientService` calls `GET /api/routes` on `route-service` (`JwtTokenInterceptor` adds `X-Gateway-Secret` and copies `Authorization`).
+2. `RouteRestClientService` calls `GET /api/routes` on `route-service` (`ServiceTokenInterceptor` adds the service token).
 3. Each `RouteClientDTO` is mapped to `RouteResponse`, and only routes whose origin or destination is the airport are kept.
 4. Controller returns `200 OK` (departing and arriving routes).
 
@@ -129,4 +129,4 @@ Note:
 | `IllegalStateException` | `409 Conflict` |
 | `Exception` | `500 Internal Server Error` |
 
-Optimistic locking exists (`@Version` on `Airport`) and conflicts map to `409`. Downstream `RestClient` failures are not handled separately (`500`). The `403` from `gatewaySecretFilter` and the `401` from the gateway are not `ErrorDetails` payloads.
+Optimistic locking exists (`@Version` on `Airport`) and conflicts map to `409`. Downstream `RestClient` failures are not handled separately (`500`). The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).

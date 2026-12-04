@@ -22,7 +22,7 @@ public class HangarViewController {
      * Gets a graph with utilization per Aircraft
      */
     @GetMapping("/utilization")
-    @PreAuthorize("hasRole('BACKOFFICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR')")
     public String utilizationPage(Model model) {
         List<HangarController.UtilizationInfo> data =
                 calculationsService.getUtilizationInfo();

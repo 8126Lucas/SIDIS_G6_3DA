@@ -24,7 +24,6 @@
     </properties>
 
     <modules>
-        <module>auth-service</module>
         <module>aircraft-service</module>
         <module>airport-service</module>
         <module>route-service</module>

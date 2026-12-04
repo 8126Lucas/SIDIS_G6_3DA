@@ -30,7 +30,7 @@ class AlternativeRoutesHttpTest extends OperationalHttpTest {
 
     @Test void shouldReturnEmptyWhenThereAreNoAlternatives() throws Exception {
         String origin = createAirport(), destination = createAirport();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertTrue(get("/api/routes/alternatives?origin=" + origin + "&destination=" + destination).isEmpty());
     }
 

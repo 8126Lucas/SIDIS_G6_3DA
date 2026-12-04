@@ -56,7 +56,7 @@ class SearchMaintenanceRecordsHttpTest extends GatewayHttpTest {
         JsonNode created = createRecord();
         long recordId = created.path("id").asLong();
 
-        authenticate("technician","technician123");
+        authenticate("engineer");
         expect(200, request("PATCH", "/api/maintenance/records/" + recordId, Map.of("attribute", "AVIONICS")));
         JsonNode response = get("/api/maintenance/records?attribute=AVIONICS");
 
