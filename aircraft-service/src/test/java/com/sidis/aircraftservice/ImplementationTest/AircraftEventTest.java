@@ -1,10 +1,10 @@
 package com.sidis.aircraftservice.ImplementationTest;
 
-import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftEventJpaRepository;
 import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import com.sidis.aircraftservice.exceptions.DomainException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
@@ -17,7 +17,7 @@ import jakarta.persistence.EntityManager;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(EventStoreImpl.class)
+@Import({EventStoreImpl.class, JacksonAutoConfiguration.class})
 public class AircraftEventTest {
     @Autowired
     private EntityManager entityManager;
@@ -25,7 +25,7 @@ public class AircraftEventTest {
     private EventStoreImpl eventStore;
 
     @Test
-    public void shouldFailByVersionConflit() {
+    public void shouldFailByVersionConflict() {
         String aggregateId = "PT-ABC";
         int version = 1;
         String eventType = "AircraftRegistered";

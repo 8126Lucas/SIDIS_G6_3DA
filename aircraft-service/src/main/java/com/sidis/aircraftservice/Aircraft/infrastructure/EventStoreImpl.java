@@ -6,6 +6,7 @@ import com.sidis.aircraftservice.Aircraft.domain.Aircraft;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftEvent;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftSnapshot;
 import com.sidis.aircraftservice.exceptions.DomainException;
+import com.sidis.aircraftservice.exceptions.ResourceNotFoundException;
 import com.sidis.aircraftservice.infrastructure.messaging.PrincipalPropagation;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -75,7 +76,7 @@ public class EventStoreImpl {
         } else {
             List<AircraftEvent> stream = eventRepository.findByAggregateIdOrderByVersionAsc(aggregateId);
             if (stream.isEmpty()) {
-                throw new IllegalArgumentException("Aircraft stream is empty for " + aggregateId);
+                throw new ResourceNotFoundException("Aircraft stream is empty for " + aggregateId);
             }
             return Aircraft.rehydrate(stream);
         }
@@ -91,7 +92,7 @@ public class EventStoreImpl {
         } else {
             List<AircraftEvent> stream = eventRepository.findByAggregateIdAndCreatedAtLessThanEqualOrderByVersionAsc(aggregateId, at);
             if (stream.isEmpty()) {
-                throw new IllegalArgumentException("No aircraft history found for " + aggregateId + " at " + at);
+                throw new ResourceNotFoundException("No aircraft history found for " + aggregateId + " at " + at);
             }
             return Aircraft.rehydrate(stream);
         }
