@@ -16,7 +16,7 @@ component "Aircraft Service\n<<Microservice>>" as aircraft_service
 component "Flight Service\n<<Microservice>>" as flight_service
 
 package "Route Service [Container]" {
-    component "RouteSecurityConfig\n<<SecurityFilterChain + gatewaySecretFilter>>" as security_filter
+    component "RouteSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
     component "RouteController\n<<Spring REST Controller>>" as route_controller
 
     package "Command side" {
@@ -37,15 +37,15 @@ package "Route Service [Container]" {
     }
 
     component "AirportRestClientService\n<<RestClient Adapter>>" as airport_client
-    component "JwtTokenInterceptor\n<<ClientHttpRequestInterceptor>>" as jwt_interceptor
+    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider" as jwt_interceptor
     component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
 }
 
-api_gateway --> security_filter : "Routes /api/routes/~**\n(JWT validated, X-Gateway-Secret added)"
+api_gateway --> security_filter : "Routes /api/routes/~**\n(user JWT, forwarded unchanged)"
 aircraft_service --> security_filter : "GET /api/routes, /{routeId}"
 airport_service --> security_filter : "GET /api/routes"
 flight_service --> security_filter : "GET /{routeId}, PATCH /{routeId}"
-security_filter --> route_controller : "secret OK"
+security_filter --> route_controller : "token + role OK"
 
 ' --- commands ---
 route_controller --> route_uc : "create, update"
@@ -70,7 +70,7 @@ bootstrapper --> route_repo : "seeds if empty"
 bootstrapper --> publisher : "republishes every\nroute on start"
 
 airport_client --> jwt_interceptor : "outgoing request"
-jwt_interceptor --> airport_service : "HTTP RestClient\n(X-Gateway-Secret, Authorization)"
+jwt_interceptor --> airport_service : "HTTP RestClient\n(Bearer service token)"
 
 note bottom of route_uc
   AircraftRestClientService and

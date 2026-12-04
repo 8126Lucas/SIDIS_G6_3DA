@@ -25,7 +25,7 @@ class RouteDetailsHttpTest extends OperationalHttpTest {
     }
 
     @Test void shouldRejectUnknownRoute() throws Exception {
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejected(request("GET", "/api/routes/" + Long.MAX_VALUE, null), "Unknown route");
     }
 

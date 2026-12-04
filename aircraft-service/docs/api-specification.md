@@ -17,18 +17,17 @@ This document reflects the current implementation in `HangarController`, `ModelC
 
 | Header | Where it is checked | Effect when missing / invalid |
 | :--- | :--- | :--- |
-| `Authorization: Bearer <JWT>` | API Gateway (`JwtAuthentication` filter) | `401 Unauthorized` (empty body) from the gateway |
-| `X-Gateway-Secret: sidis-g6-secret` | `AircraftSecurityConfig.gatewaySecretFilter` | `403 Forbidden`, body `Unauthorized Access! Please use the API Gateway!` |
+| `Authorization: Bearer <JWT>` (Keycloak, realm `aisafe`) | API Gateway (signature, issuer, expiry) and again in this service (`JwtDecoderConfig`: also `aud` must contain `aircraft-service`) | `401 Unauthorized` (empty body, `WWW-Authenticate: Bearer`) |
 
-* The gateway adds `X-Gateway-Secret` and `X-User-Name` after validating the JWT, so clients only send `Authorization`.
-* The service itself does not validate the JWT and does not read `X-User-Name`; all requests that pass the secret filter are `permitAll()`.
-* Paths containing `/actuator`, `/h2-console`, `/swagger-ui` or `/api-docs` skip the secret filter.
+* The gateway forwards the `Authorization` header unchanged; no other header is needed.
+* The `@PreAuthorize` roles (see `README.md`, section 2.1) are enforced; a valid token without an allowed role gets `403 Forbidden` (`ErrorDetails`, message `Access Denied`).
+* `/actuator/health`, `/actuator/info`, `/actuator/prometheus` and the OpenAPI paths need no token.
 
 ---
 
 ## 2. Implemented Endpoints Summary
 
-All endpoints additionally return `403` when `X-Gateway-Secret` is missing (and `401` at the gateway when the JWT is missing or invalid).
+All endpoints additionally return `401` when the JWT is missing or invalid and `403` when the role is not allowed.
 
 | Method | Endpoint Path | Description | User Story | Status Codes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -243,7 +242,7 @@ Notes:
 
 When the aircraft is not in the local database, the controller asks the other registered instances of `aircraft-service` through `PeerForwarder` before answering `404` (`"Resource not found in any instance"`); see `domain-and-resilience.md`, section 6.
 
-This endpoint is also consumed by `flight-service` (flight scheduling), `route-service` and `maintenance-service` (record creation and filtering). All of them send `X-Gateway-Secret` through their `JwtTokenInterceptor`.
+This endpoint is also consumed by `flight-service` (flight scheduling), `route-service` and `maintenance-service` (record creation and filtering). All of them call it with their own Keycloak service token (role `SERVICE`, accepted on this endpoint).
 
 ---
 
@@ -494,4 +493,4 @@ Error payload model: `ErrorDetails`
 Notes:
 
 * There is no dedicated handler for `RestClient` errors from downstream services; after the retries (up to 3 attempts) they map to `500`.
-* The `403` from the gateway secret filter is written directly by the filter as plain text, not as `ErrorDetails`.
+* `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` for a denied role is an `ErrorDetails` payload (`Access Denied`).

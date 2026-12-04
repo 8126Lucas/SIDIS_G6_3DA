@@ -61,7 +61,7 @@ public class MaintenanceRecordController {
 
     // WP3 — criar template
     @PostMapping("/templates")
-    @PreAuthorize("hasRole('MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public MaintenanceTemplateResponse addTemplate(@Valid @RequestBody AddTemplateRequest request) {
         MaintenanceTemplate template = addMaintenanceTemplateUseCase.execute(
@@ -76,7 +76,7 @@ public class MaintenanceRecordController {
 
     // US117 — obter template por id
     @GetMapping("/templates/{id}")
-    @PreAuthorize("hasRole('MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN', 'AUDITOR')")
     public MaintenanceTemplateResponse getTemplate(@PathVariable Long id, HttpServletRequest request) {
         return maintenanceTemplateSearchService.findByTemplateId(id)
                 .map(MaintenanceTemplateResponse::from)
@@ -99,7 +99,7 @@ public class MaintenanceRecordController {
 
     // WP3 — criar registo curto
     @PostMapping("/record")
-    @PreAuthorize("hasRole('MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public MaintenanceRecordResponse addRecord(@Valid @RequestBody AddRecordShortRequest request) {
         AircraftClientDTO aircraftDto = aircraftClient
@@ -118,7 +118,7 @@ public class MaintenanceRecordController {
 
     // US119 — obter registo por id
     @GetMapping("/records/{id}")
-    @PreAuthorize("hasRole('MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN', 'AUDITOR')")
     public MaintenanceRecordResponse getRecord(@PathVariable Long id) {
         MaintenanceRecord record = maintenanceRecordProgressService
                 .findById(id)
@@ -128,7 +128,7 @@ public class MaintenanceRecordController {
 
     // US119 — avançar estado do registo
     @PatchMapping("/records/{id}/status")
-    @PreAuthorize("hasRole('MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN')")
     public MaintenanceRecordResponse advanceStatus(@PathVariable Long id,
                                                    @Valid @RequestBody UpdateRecordStatusRequest request) {
         MaintenanceRecord record = maintenanceRecordProgressService.advanceStatus(
@@ -140,7 +140,7 @@ public class MaintenanceRecordController {
 
     // US221 — tempo médio de manutenção por tipo de aeronave
     @GetMapping("/turnaround-average")
-    @PreAuthorize("hasRole('MAINTENANCE_SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN', 'AUDITOR')")
     public List<TurnaroundAverageResponse> turnaroundAverage() {
         return maintenanceReportService.averageTurnaroundTimePerAircraftType()
                 .stream()
@@ -150,7 +150,7 @@ public class MaintenanceRecordController {
 
     // US219 - atividades de manutencao em curso na frota
     @GetMapping("/ongoing")
-    @PreAuthorize("hasRole('MAINTENANCE_SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN', 'AUDITOR')")
     public List<MaintenanceRecordResponse> ongoingMaintenanceActivities() {
         return maintenanceReportService.ongoingMaintenanceActivities()
                 .stream()
@@ -160,7 +160,7 @@ public class MaintenanceRecordController {
 
     // US220 - custos de manutencao por aeronave ou modelo
     @GetMapping("/reports/costs")
-    @PreAuthorize("hasRole('ATCC')")
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR')")
     public List<MaintenanceCostReportResponse> maintenanceCosts(
             @RequestParam(defaultValue = "aircraft") String groupBy) {
         return maintenanceReportService.maintenanceCosts(groupBy)
@@ -171,7 +171,7 @@ public class MaintenanceRecordController {
 
     // US222 — alertas de manutenção por horas de voo ou dias de calendário
     @GetMapping("/alerts")
-    @PreAuthorize("hasAnyRole('ATCC', 'MAINTENANCE_SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'ADMIN', 'AUDITOR')")
     public List<MaintenanceAlertResponse> maintenanceAlerts(
             @RequestParam(defaultValue = "180") int calendarDaysThreshold,
             @RequestParam(defaultValue = "500") double flightHoursThreshold) {
@@ -189,7 +189,7 @@ public class MaintenanceRecordController {
     }
 
     @PatchMapping("/records/{id}")
-    @PreAuthorize("hasRole('MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN')")
     public void updateRecord(@PathVariable Long id,@RequestBody ChangeAttributeRequest request) {
         MaintenanceRecord record = maintenanceRecordProgressService
                 .findById(id)
@@ -202,7 +202,7 @@ public class MaintenanceRecordController {
     }
 
     @PatchMapping("/records/{id}/complete")
-    @PreAuthorize("hasRole('MAINTENANCE_TECHNICIAN')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN')")
     public MaintenanceRecordResponse completeMaintenance(@PathVariable Long id, @RequestBody CompleteRecordRequest request) {
         MaintenanceRecord record = maintenanceRecordProgressService.completeRecord(
                 id, request.notes(), request.tasksDone(), request.endDate()
@@ -212,7 +212,7 @@ public class MaintenanceRecordController {
 
     //US117
     @GetMapping("/reports/hours")
-    @PreAuthorize("hasRole('ATCC')")
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR')")
     public List<MaintenanceHoursReport> maintenanceHours() {
         return maintenanceReportService.totalMaintenanceHoursByAircraft();
     }
@@ -246,7 +246,7 @@ public class MaintenanceRecordController {
 
     // US226 — inventário de peças usadas em manutenção
     @GetMapping("/parts/inventory")
-    @PreAuthorize("hasRole('MAINTENANCE_SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN', 'AUDITOR')")
     public List<PartUsageSummaryResponse> partsInventory() {
         return partsInventoryService.getPartsUsageSummary()
                 .stream()
@@ -257,7 +257,7 @@ public class MaintenanceRecordController {
 
     // US226 — alertas de stock baixo de peças
     @GetMapping("/parts/low-stock")
-    @PreAuthorize("hasRole('MAINTENANCE_SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('MAINTENANCE_ENGINEER', 'ADMIN', 'AUDITOR')")
     public List<LowStockAlertResponse> lowStockAlerts(
             @RequestParam(defaultValue = "10") int threshold) {
         return partsInventoryService.getLowStockAlerts(threshold)

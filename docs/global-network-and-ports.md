@@ -1,14 +1,14 @@
 # AISafe Flight Management System — Network Topology, Port Mappings & Security Architecture
 
-This document describes the network topology, port allocation, distribution over the five PCs, service discovery, routing and security of the **AISafe Flight Management System**, as implemented in iteration 2.
+This document describes the network topology, port allocation, distribution over the five PCs, service discovery, routing and security of the **AISafe Flight Management System**, as implemented in iteration 3 (WP4 #58: Keycloak).
 
 ---
 
 ## 1. Network Architecture Overview
 
-Clients call the system only through **HAProxy** on PC1 (`https://192.168.137.1`, port `443`). HAProxy forwards each TLS connection, without decrypting it, to one of the two **API Gateway** instances (`7979` on PC1, `7980` on PC4). The gateway validates the JWT and routes the request by path prefix to a business service, resolved through the **Eureka Discovery Service** (two peer nodes). Every service runs two instances on different PCs; they register in Eureka with their PC's IP, so any gateway or service can reach any instance.
+Clients call the system only through **HAProxy** on PC1 (`https://192.168.137.1`, port `443`). HAProxy forwards each TLS connection, without decrypting it, to one of the two **API Gateway** instances (`7979` on PC1, `7980` on PC4). The gateway validates the JWT issued by **Keycloak** and routes the request by path prefix to a business service, resolved through the **Eureka Discovery Service** (two peer nodes). Every service runs two instances on different PCs; they register in Eureka with their PC's IP, so any gateway or service can reach any instance.
 
-Business services call each other over HTTP, also through Eureka, and each one rejects requests that do not carry the gateway secret header. The five business services with data of their own use PostgreSQL, RabbitMQ and a Redis cluster (see [`data-architecture-cqrs.md`](data-architecture-cqrs.md)).
+Business services call each other over HTTP, also through Eureka, with a service token obtained from Keycloak (Client Credentials). Every service validates the JWT of every request itself (OAuth2 resource server), so a direct call to a service port without a valid token gets `401`. The five business services with data of their own use PostgreSQL, RabbitMQ and a Redis cluster (see [`data-architecture-cqrs.md`](data-architecture-cqrs.md)).
 
 ---
 
@@ -35,9 +35,9 @@ The stats page in `haproxy.cfg` has no `stats auth` line, so it does not ask for
 
 | PC | Application containers | Infrastructure containers |
 | :--- | :--- | :--- |
-| **PC1** (`192.168.137.1`) | `discovery-node1`, `api-gateway-1` | `haproxy`, `prometheus`, `redis-aircraft-1`, `redis-maintenance-1` |
-| **PC2** | `auth-service-1`, `aircraft-service-1`, `maintenance-service-1` | `redis-aircraft-2`, `redis-maintenance-2` |
-| **PC3** | `discovery-node2`, `auth-service-2`, `airport-service-1`, `maintenance-service-2` | `rabbitmq-3`, `redis-aircraft-3`, `redis-maintenance-3` |
+| **PC1** (`192.168.137.1`) | `discovery-node1`, `api-gateway-1` | `keycloak`, `haproxy`, `prometheus`, `redis-aircraft-1`, `redis-maintenance-1` |
+| **PC2** | `aircraft-service-1`, `maintenance-service-1` | `redis-aircraft-2`, `redis-maintenance-2` |
+| **PC3** | `discovery-node2`, `airport-service-1`, `maintenance-service-2` | `rabbitmq-3`, `redis-aircraft-3`, `redis-maintenance-3` |
 | **PC4** | `api-gateway-2`, `airport-service-2`, `flight-service-1`, `route-service-1` | `redis-airport-1`, `redis-flight-1`, `redis-route-1` |
 | **PC5** | `aircraft-service-2`, `flight-service-2`, `route-service-2` | `postgresql-1`, `rabbitmq-1`, `rabbitmq-2`, `redis-airport-2/3`, `redis-flight-2/3`, `redis-route-2/3` |
 
@@ -45,14 +45,19 @@ The table in the root `README.md` ("PC Workload Distribution") follows these pro
 
 ### 3.1. Variables each PC must define
 
-`.env` only sets `REPO_OWNER`. Each PC also needs:
+`.env` (copy of `.env.example`, never committed) holds every variable below:
 
 | Variable | Meaning |
 | :--- | :--- |
 | `IP_PC1` … `IP_PC5` | LAN IP of each PC. Used as `EUREKA_INSTANCE_IP_ADDRESS`, in the instance ids, and in the PostgreSQL, RabbitMQ and Redis addresses. |
 | `EUREKA_URL_1`, `EUREKA_URL_2` | URLs of the two Eureka nodes (`http://<IP_PC1>:8761/eureka/`, `http://<IP_PC3>:8762/eureka/`). |
+| `KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak admin console account (PC1 only). |
+| `<SERVICE>_SERVICE_CLIENT_SECRET` (×5) | Secret of each service's confidential client. Keycloak (PC1) and the service's PC must have the same value. |
+| `AISAFE_ADMIN/PLANNER/ENGINEER/AUDITOR_PASSWORD` | Passwords of the seed users of realm `aisafe` (PC1; also used by Newman and the E2E tests). |
 
-Every business and auth container also sets `SPRING_PROFILES_ACTIVE=docker`. In the five business services that profile holds the Redis cluster nodes (`application-docker.properties`; `auth-service` has no such file, so the profile changes nothing there); without it the services use a single Redis on `localhost:6379` (see `data-architecture-cqrs.md`, section 5).
+Every business service and gateway container also gets `KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe` from `docker-compose.yml`.
+
+Every business container also sets `SPRING_PROFILES_ACTIVE=docker`. That profile holds the Redis cluster nodes (`application-docker.properties`); without it the services use a single Redis on `localhost:6379` (see `data-architecture-cqrs.md`, section 5).
 
 ---
 
@@ -67,12 +72,11 @@ Every business and auth container also sets `SPRING_PROFILES_ACTIVE=docker`. In 
 | API Gateway | `APIgateway` | `7979` (PC1) | `7980` (PC4) | `7979 - 7980` | HTTPS |
 | Aircraft Service | `aircraft-service` | `8081` (PC2) | `8082` (PC5) | `8081 - 8090` | HTTP |
 | Airport Service | `airport-service` | `8091` (PC3) | `8092` (PC4) | `8091 - 8100` | HTTP |
-| Auth Service | `auth-service` | `8101` (PC2) | `8102` (PC3) | `8101 - 8110` | HTTP |
 | Flight Service | `flight-service` | `8111` (PC4) | `8112` (PC5) | `8111 - 8120` | HTTP |
 | Maintenance Service | `maintenance-service` | `8121` (PC2) | `8122` (PC3) | `8121 - 8130` | HTTP |
 | Route Service | `route-service` | `8131` (PC4) | `8132` (PC5) | `8131 - 8140` | HTTP |
 
-The services' ports are published on their PC, so they can also be reached directly (they then answer `403` without the gateway secret).
+The services' ports are published on their PC, so they can also be reached directly; they then need a valid Keycloak token like any call through the gateway (`401` without one). The range `8101 - 8110` (old `auth-service`) is free.
 
 ### 4.2. Infrastructure
 
@@ -86,6 +90,7 @@ The services' ports are published on their PC, so they can also be reached direc
 | Redis airport | `6385`, `6386`, `6387` | PC4, PC5, PC5 |
 | Redis flight | `6388`, `6389`, `6390` | PC4, PC5, PC5 |
 | Redis route | `6391`, `6392`, `6393` | PC4, PC5, PC5 |
+| Keycloak (OIDC, admin console) | `8180` | PC1 |
 | HAProxy stats | `8404` | PC1 |
 | Prometheus | `9090` | PC1 |
 
@@ -95,7 +100,6 @@ The services' ports are published on their PC, so they can also be reached direc
 
 | Path Prefix | Target | JWT Required |
 | :--- | :--- | :--- |
-| `/api/auth/**` | `lb://auth-service` | No |
 | `/api/hangar/**`, `/api/catalog/**` | `lb://aircraft-service` | Yes |
 | `/api/airports/**` | `lb://airport-service` | Yes |
 | `/api/flights/**` | `lb://flight-service` | Yes |
@@ -120,53 +124,39 @@ Details and known replication limits: [`discovery-service/docs/registry-topology
 
 ## 7. Security Model
 
-### 7.1. Authentication Flow (JWT)
+Decisions: [ADR-005 (Keycloak replaces auth-service)](architecture/decisions/ADR-005-keycloak-replaces-auth-service.md) and [ADR-006 (user token vs service token)](architecture/decisions/ADR-006-user-token-vs-service-token.md). Role × endpoint: [`security-access-matrix.md`](security-access-matrix.md).
 
-1. The client sends `POST /api/auth/login` with username and password to HAProxy, which hands the connection to a gateway; the gateway routes it to `auth-service` without a JWT check.
-2. `auth-service` checks the BCrypt password and returns a JWT signed with `HS384` (`sub` = collaborator UUID, `roles`, 1-hour expiration).
-3. The client sends `Authorization: Bearer <token>` on every other request.
-4. The gateway verifies signature and expiration with the shared `security.jwt.secret` (`401` otherwise) and forwards the request with `X-User-Name` and `X-Gateway-Secret: sidis-g6-secret`.
-5. Each business service's `gatewaySecretFilter` rejects requests without that secret (`403`).
+### 7.1. Authentication Flow (OAuth2 / OIDC)
 
-Both gateways and both `auth-service` instances share the same secret, so a token issued by one instance is accepted by every gateway.
+1. The client asks **Keycloak** (PC1, `http://<IP_PC1>:8180/realms/aisafe/protocol/openid-connect/token`) for a token with the public client `aisafe-web` (password grant for Postman/Newman/E2E; authorization code + PKCE is also enabled).
+2. Keycloak returns an RS256 access token valid for **5 minutes** with `iss=http://<IP_PC1>:8180/realms/aisafe` (fixed by `KC_HOSTNAME`), `aud` = the five business services, `preferred_username` and `realm_access.roles`.
+3. The client sends `Authorization: Bearer <token>` to HAProxy, which hands the connection to a gateway.
+4. The gateway (OAuth2 resource server, `GatewaySecurityConfig`) checks signature (realm JWKS), issuer and expiry and answers `401` otherwise; it forwards the request with the same `Authorization` header.
+5. The business service validates the token again (`JwtDecoderConfig`): signature, `exp`/`nbf`, issuer and that `aud` contains its own client id (`401` otherwise). `KeycloakJwtConverter` maps the realm roles to `ROLE_*` and `@PreAuthorize` checks the role of the endpoint (`403` otherwise).
+
+There is no shared secret: the gateway and services only fetch Keycloak's public keys (cached), so a direct call to a service port without a valid token gets `401`. The old `X-Gateway-Secret` header and the `/api/auth/login` route no longer exist.
 
 ### 7.2. Roles
 
-`auth-service` seeds one collaborator per role and puts the roles in the token:
+| Role | Seed user | Replaces |
+| :--- | :--- | :--- |
+| `ADMIN` | `admin` | `BACKOFFICE` (every endpoint) |
+| `FLIGHT_PLANNER` | `planner` | `ATCC` |
+| `MAINTENANCE_ENGINEER` | `engineer` | `MAINTENANCE_TECHNICIAN`, `MAINTENANCE_SUPERVISOR` |
+| `AUDITOR` | `auditor` | new: read-only, every `GET` |
+| `SERVICE` | `service-account-<client>` | used only by Client Credentials tokens |
 
-| Username / password | Role |
-| :--- | :--- |
-| `admin` / `admin123` | `ADMIN` |
-| `atcc` / `atcc123` | `ATCC` |
-| `backoffice` / `backoffice123` | `BACKOFFICE` |
-| `technician` / `technician123` | `MAINTENANCE_TECHNICIAN` |
-| `supervisor` / `supervisor123` | `MAINTENANCE_SUPERVISOR` |
+Passwords come from `AISAFE_<USER>_PASSWORD` (`.env`). All five business services enforce the roles (`@EnableMethodSecurity` + the converter above); a denied rule answers `403` in every service.
 
-The gateway still only validates the token. Every business controller now declares its roles with `@PreAuthorize`, but a role is only checked where the service also has a `JwtAuthenticationFilter` (reads the `roles` claim, accepts a list or a single string, and maps it to `ROLE_<role>`) **and** `@EnableMethodSecurity`:
+### 7.3. Calls between services
 
-| Service | Role checks |
-| :--- | :--- |
-| `aircraft-service` | **Enforced** (`@EnableMethodSecurity`). For example `POST /api/hangar/aircraft`, `GET /api/hangar/aircraft` and the availability analytics need `ATCC`; model changes, availability changes, fuel and operational-hours analytics need `BACKOFFICE`; `GET /api/hangar/aircraft/{reg}` accepts `ATCC`, `BACKOFFICE`, `MAINTENANCE_SUPERVISOR` and `MAINTENANCE_TECHNICIAN`. A wrong role gets `403 Access Denied`. |
-| `maintenance-service` | **Declared but not enforced.** The controller has `@PreAuthorize` on every endpoint (templates, records and status changes: `MAINTENANCE_TECHNICIAN`; ongoing, turnaround and parts: `MAINTENANCE_SUPERVISOR`; costs and hours: `ATCC`; alerts: `ATCC` or `MAINTENANCE_SUPERVISOR`), and it has a `JwtAuthenticationFilter`, but `MaintenanceSecurityConfig` has no `@EnableMethodSecurity`, so any authenticated collaborator passes. |
-| `airport-service`, `flight-service`, `route-service` | **Declared but not enforced.** `@PreAuthorize` was added to every endpoint (with the US number in a comment), but these services have neither a `JwtAuthenticationFilter` nor `@EnableMethodSecurity`, and their chain is `permitAll()`. The roles are listed in each service's `README.md`. |
+Each business service has a confidential client in the realm (same name as the service) and gets a **service token** with Client Credentials (`ServiceTokenProvider`, cached until it expires). `ServiceTokenInterceptor` adds it to every call made with the load-balanced `RestClient`, unless the request already carries an `Authorization` header: `PeerForwarder` relays the **user's** token to another instance of the same service. Service tokens have only the `SERVICE` role and only the audiences of the services that client calls; the endpoints those calls use accept `SERVICE` (list in ADR-006).
 
-The controller tests (`MockMvc`) enable method security in their own test configuration, so they pass even where the running service does not check roles.
-
-Details: [`auth-service/docs/security-and-authorization.md`](../auth-service/docs/security-and-authorization.md).
-
-### 7.3. Roles in calls between services
-
-A service that calls another one forwards the caller's `Authorization` header (`JwtTokenInterceptor`), so the second service checks the **original user's** role. `maintenance-service` calls `aircraft-service` in two ways:
-
-* `GET /api/hangar/aircraft/{reg}` (record creation, model names in the turnaround and cost reports) now also accepts `MAINTENANCE_TECHNICIAN` and `MAINTENANCE_SUPERVISOR`, so a technician can create a record.
-* `GET /api/hangar/aircraft?size=1000` (maintenance alerts) still needs `ATCC`. With any other token (the supervisor included) `aircraft-service` answers `403`; `AircraftRestClientService.findAll` catches it and returns an empty list, so the alert list is empty instead of an error (checked by running the system).
-* `ADMIN` is not accepted by any `@PreAuthorize` in `aircraft-service`, so an `ADMIN` creating a maintenance record gets `500` (from the forwarded `403`).
+Asynchronous messages carry no token. `flight-service` and `aircraft-service` add the authenticated user to every published RabbitMQ message in the `x-principal` header (`PrincipalPropagation`), for the Saga consumers and the event store.
 
 ### 7.4. Test profile
 
-`aircraft-service` and `maintenance-service` skip the gateway secret check when the Spring profile `test` is active (their `gatewaySecretFilter` reads the active profiles; CI starts every service with this profile). Started with `test`, they accept direct calls without `X-Gateway-Secret`. `airport-service`, `flight-service` and `route-service` still require the header in every profile.
-
-In `aircraft-service`, `/error` is also open (`permitAll`), so an exception inside a protected request returns its real status instead of `403`.
+The `test` profile no longer relaxes security: CI starts a Keycloak container with the same realm and the services validate its tokens (`KEYCLOAK_ISSUER_URI` defaults to `http://localhost:8180/realms/aisafe`).
 
 ---
 
@@ -174,7 +164,7 @@ In `aircraft-service`, `/error` is also open (`permitAll`), so an exception insi
 
 ### 8.1. Synchronous (HTTP)
 
-All calls go through a shared `@LoadBalanced` `RestClient` (2-second connect and read timeouts). `JwtTokenInterceptor` adds `X-Gateway-Secret` and copies the caller's `Authorization` header. In `flight-service` the builder also sets `X-Gateway-Secret` as a default header (property `gateway.secret`, default `sidis-g6-secret`), so the header is sent twice with the same value.
+All calls go through a shared `@LoadBalanced` `RestClient` (2-second connect and read timeouts). `ServiceTokenInterceptor` adds the calling service's Keycloak service token (section 7.3).
 
 | Caller | Callee | Calls | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -197,4 +187,4 @@ Each of the five services with a database uses RabbitMQ inside itself, to projec
 
 ## 9. Monitoring
 
-`prometheus` (PC1, `9090`, `prometheus.yml`) discovers its targets in Eureka (`http://discovery-node1:8761/eureka`) and scrapes `/actuator/prometheus` every 15 seconds, using HTTPS for the gateways. All eight modules include `micrometer-registry-prometheus` and expose `/actuator/prometheus`, `/actuator/health` and `/actuator/info`; the gateway secret filter of the five business services lets `/actuator` through. `auth-service` does not exempt it: its security chain requires authentication on every path except login, so Prometheus gets `403` from it.
+`prometheus` (PC1, `9090`, `prometheus.yml`) discovers its targets in Eureka (`http://discovery-node1:8761/eureka`) and scrapes `/actuator/prometheus` every 15 seconds, using HTTPS for the gateways. All eight modules include `micrometer-registry-prometheus` and expose `/actuator/prometheus`, `/actuator/health` and `/actuator/info`; these three paths are public in the gateway and in the five business services (no token needed).

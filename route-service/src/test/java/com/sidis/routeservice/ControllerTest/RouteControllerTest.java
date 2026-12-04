@@ -64,7 +64,7 @@ class RouteControllerTest {
 
     // POST /api/routes
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldCreateRouteSuccessfully() throws Exception {
         when(routeService.createRoute(anyString(), anyString(), anyString(), anyDouble(), any(), any(RouteRequirements.class))).thenReturn(route);
         mockMvc.perform(post("/api/routes")
@@ -81,7 +81,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn409WhenRequirementsAreNull() throws Exception {
         String json = """
                 {
@@ -102,7 +102,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn409WhenCreateRouteThrowsDomainException() throws Exception {
         when(routeService.createRoute(
                 anyString(),
@@ -120,7 +120,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn500WhenCreateRouteThrowsUnexpectedException() throws Exception {
         when(routeService.createRoute(
                 anyString(),
@@ -140,7 +140,7 @@ class RouteControllerTest {
 
     // PATCH /api/routes/{routeId}
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldUpdateRouteSuccessfully() throws Exception {
         when(routeService.updateRoute(
                 eq(1L),
@@ -166,7 +166,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenUpdateJsonIsInvalid() throws Exception {
         mockMvc.perform(patch("/api/routes/1")
                         .with(csrf())
@@ -177,7 +177,7 @@ class RouteControllerTest {
 
     // GET /api/routes/{routeId}/history
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetRouteHistorySuccessfully() throws Exception {
         RouteReadModel.HistoryData history = mock(RouteReadModel.HistoryData.class);
         when(history.routeUsage()).thenReturn(10);
@@ -189,7 +189,7 @@ class RouteControllerTest {
 
     // GET /api/routes/from/{airportIataCode}
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetRoutesFromAirportSuccessfully() throws Exception {
         when(routeQueryService.getRoutesFromAirport("OPO")).thenReturn(List.of());
         mockMvc.perform(get("/api/routes/from/OPO"))
@@ -198,7 +198,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn409WhenAirportIataCodeIsInvalid() throws Exception {
         when(routeQueryService.getRoutesFromAirport("porto"))
                 .thenThrow(new DomainException(
@@ -209,7 +209,7 @@ class RouteControllerTest {
 
     // GET /api/routes/{routeId}
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetRouteDetailsSuccessfully() throws Exception {
         RouteReadModel model = readModel();
         when(routeQueryService.getRouteDetails(1L))
@@ -222,7 +222,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn409WhenRouteDoesNotExist() throws Exception {
         when(routeQueryService.getRouteDetails(999L))
                 .thenThrow(new DomainException("Route does not exist"));
@@ -232,7 +232,7 @@ class RouteControllerTest {
 
     // GET /api/routes
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldSearchAllRoutesSuccessfully() throws Exception {
         when(routeQueryService.searchRoutes(null, null)).thenReturn(List.of());
         mockMvc.perform(get("/api/routes"))
@@ -241,7 +241,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldSearchRoutesByOriginAndDestination() throws Exception {
         when(routeQueryService.searchRoutes("OPO", "LIS")).thenReturn(List.of());
         mockMvc.perform(get("/api/routes")
@@ -252,7 +252,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn409WhenSearchUsesInvalidIataCode() throws Exception {
         when(routeQueryService.searchRoutes("porto", null))
                 .thenThrow(new DomainException(
@@ -264,7 +264,7 @@ class RouteControllerTest {
 
     // GET /api/routes/active
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetActiveRoutesSuccessfully() throws Exception {
         when(routeQueryService.listActiveRoutes("popularity"))
                 .thenReturn(List.of());
@@ -274,7 +274,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetActiveRoutesSortedByDistance() throws Exception {
         when(routeQueryService.listActiveRoutes("distance"))
                 .thenReturn(List.of());
@@ -285,7 +285,7 @@ class RouteControllerTest {
 
     // GET /api/routes/total-distance
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldCalculateTotalDistanceSuccessfully() throws Exception {
         when(routeQueryService.calculateTotalRouteDistance())
                 .thenReturn(1000.0);
@@ -297,7 +297,7 @@ class RouteControllerTest {
 
     // GET /api/routes/export/geojson
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldExportGeoJsonSuccessfully() throws Exception {
         String geoJson = """
                 {
@@ -315,7 +315,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn500WhenGeoJsonExportFails() throws Exception {
         when(routeExportService.exportAsGeoJson())
                 .thenThrow(new RuntimeException("Export failed"));
@@ -325,7 +325,7 @@ class RouteControllerTest {
 
     // GET /api/routes/export/kml
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldExportKmlSuccessfully() throws Exception {
         String kml = """
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -345,7 +345,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn500WhenKmlExportFails() throws Exception {
         when(routeExportService.exportAsKml())
                 .thenThrow(new RuntimeException("Export failed"));
@@ -355,7 +355,7 @@ class RouteControllerTest {
 
     // GET /api/routes/alternatives
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetAlternativeRoutesSuccessfully() throws Exception {
         when(routeQueryService.searchAlternativeRoutes("OPO", "LIS"))
                 .thenReturn(List.of());
@@ -367,7 +367,7 @@ class RouteControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn500WhenAlternativeRouteParametersAreMissing() throws Exception {
         mockMvc.perform(get("/api/routes/alternatives")
                         .param("origin", "OPO"))

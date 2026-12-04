@@ -18,7 +18,7 @@ class GetTopFiveModelsHttpTest extends OperationalHttpTest {
         assertTrue(aircrafts.size() >= 2);
         assertEquals(8, aircrafts.size());
 
-        authenticate("backoffice", "backoffice123");
+        authenticate("admin");
         var firstAircraft=get("/api/hangar/aircraft/"+aircrafts.getFirst());
         var lastAircraft=get("/api/hangar/aircraft/"+aircrafts.getLast());
 

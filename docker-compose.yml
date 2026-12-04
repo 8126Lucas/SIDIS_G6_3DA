@@ -47,6 +47,7 @@ services:
     ports:
       - "7979:7979"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7979
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -65,6 +66,7 @@ services:
     ports:
       - "7980:7980"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7980
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -75,6 +77,37 @@ services:
       resources:
         limits:
           memory: 300M
+
+  # ------------------------------------------------------
+  # KEYCLOAK (OAuth2 / OIDC, realm aisafe) - substitui o auth-service
+  # ------------------------------------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: keycloak
+    profiles: ["pc1"]
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    ports:
+      - "8180:8180"
+    environment:
+      # issuer fixo (iss dos tokens) para todos os PCs: http://${IP_PC1}:8180/realms/aisafe
+      - KC_HOSTNAME=http://${IP_PC1}:8180
+      - KC_HEALTH_ENABLED=true
+      - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN_USER}
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD}
+      # placeholders do realm-aisafe.json (o realm no repositório não tem secrets)
+      - AIRCRAFT_SERVICE_CLIENT_SECRET=${AIRCRAFT_SERVICE_CLIENT_SECRET}
+      - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
+      - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
+      - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
+      - ROUTE_SERVICE_CLIENT_SECRET=${ROUTE_SERVICE_CLIENT_SECRET}
+      - AISAFE_ADMIN_PASSWORD=${AISAFE_ADMIN_PASSWORD}
+      - AISAFE_PLANNER_PASSWORD=${AISAFE_PLANNER_PASSWORD}
+      - AISAFE_ENGINEER_PASSWORD=${AISAFE_ENGINEER_PASSWORD}
+      - AISAFE_AUDITOR_PASSWORD=${AISAFE_AUDITOR_PASSWORD}
+    volumes:
+      - ./keycloak/realm-aisafe.json:/opt/keycloak/data/import/realm-aisafe.json:ro
+    deploy:
+      resources: { limits: { memory: 768M } }
 
   # ------------------------------------------------------
   # REDIS DATABASE
@@ -316,48 +349,8 @@ services:
       resources: { limits: { memory: 50M } }
 
   # ------------------------------------------------------
-  # AUTH, AIRCRAFT, AIRPORT, FLIGHT, MAINTENANCE e ROUTE
+  # AIRCRAFT, AIRPORT, FLIGHT, MAINTENANCE e ROUTE
   # ------------------------------------------------------
-  auth-service-1:
-    build: ./auth-service
-    image: ghcr.io/${REPO_OWNER}/auth-service:latest
-    container_name: auth-service-1
-    volumes:
-      - ./data/auth-service-1:/data
-    profiles: ["pc2"]
-    ports:
-      - "8101:8101"
-    environment:
-      - SERVER_PORT=8101
-      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
-      - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
-      - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC2}
-      - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC2}:auth-service:8101
-      - SPRING_PROFILES_ACTIVE=docker
-    deploy:
-      resources:
-        limits:
-          memory: 300M
-  auth-service-2:
-    build: ./auth-service
-    image: ghcr.io/${REPO_OWNER}/auth-service:latest
-    container_name: auth-service-2
-    volumes:
-      - ./data/auth-service-2:/data
-    profiles: ["pc3"]
-    ports:
-      - "8102:8102"
-    environment:
-      - SERVER_PORT=8102
-      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
-      - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
-      - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC3}
-      - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC3}:auth-service:8102
-      - SPRING_PROFILES_ACTIVE=docker
-    deploy:
-      resources:
-        limits:
-          memory: 300M
 
   aircraft-service-1:
     build: ./aircraft-service
@@ -369,6 +362,8 @@ services:
     ports:
       - "8081:8081"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - AIRCRAFT_SERVICE_CLIENT_SECRET=${AIRCRAFT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8081
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -392,6 +387,8 @@ services:
     ports:
       - "8082:8082"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - AIRCRAFT_SERVICE_CLIENT_SECRET=${AIRCRAFT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8082
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -416,6 +413,8 @@ services:
     ports:
       - "8091:8091"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8091
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -439,6 +438,8 @@ services:
     ports:
       - "8092:8092"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8092
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -463,6 +464,8 @@ services:
     ports:
       - "8111:8111"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8111
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -486,6 +489,8 @@ services:
     ports:
       - "8112:8112"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8112
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -510,6 +515,8 @@ services:
     ports:
       - "8121:8121"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8121
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -533,6 +540,8 @@ services:
     ports:
       - "8122:8122"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8122
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -557,6 +566,8 @@ services:
     ports:
       - "8131:8131"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - ROUTE_SERVICE_CLIENT_SECRET=${ROUTE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8131
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
@@ -580,6 +591,8 @@ services:
     ports:
       - "8132:8132"
     environment:
+      - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
+      - ROUTE_SERVICE_CLIENT_SECRET=${ROUTE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8132
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true

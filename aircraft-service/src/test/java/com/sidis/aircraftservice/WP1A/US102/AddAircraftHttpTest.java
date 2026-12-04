@@ -12,7 +12,7 @@ class AddAircraftHttpTest extends GatewayHttpTest {
         String model = createModel();
         String registration = createAircraft(model);
 
-        authenticate("atcc", "atcc123");
+        authenticate("planner");
         var aircraft = get("/api/hangar/aircraft/" + registration);
 
         assertCreatedAircraft(aircraft, registration, model);
@@ -22,7 +22,7 @@ class AddAircraftHttpTest extends GatewayHttpTest {
         assertEquals(1000.0, aircraft.path("totalOperationalHours").asDouble());
     }
     @Test void shouldReturn404WhenModelNotFound() throws Exception {
-        authenticate("atcc", "atcc123");
+        authenticate("planner");
         expect(409, request("POST", "/api/hangar/aircraft", aircraftBody(unique(), unique())));
     }
 

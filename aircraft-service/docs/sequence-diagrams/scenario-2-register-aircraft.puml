@@ -40,7 +40,7 @@ end box
 
 client -> gateway : POST /api/hangar/aircraft\n(registrationNumber, modelName, manufacturingDate, hours, availability)
 activate gateway
-gateway -> controller : Forward request\n(JWT validated, + X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(JWT validated, same Authorization: Bearer)
 activate controller
 
 controller -> controller : AircraftAvailability.valueOf(availability)\n(invalid value -> 400)

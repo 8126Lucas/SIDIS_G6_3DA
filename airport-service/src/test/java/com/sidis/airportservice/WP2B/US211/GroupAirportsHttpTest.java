@@ -16,7 +16,7 @@ class GroupAirportsHttpTest extends OperationalHttpTest {
         String code = createAirport();
         Thread.sleep(2000);
         String key = get("/api/airports/" + code).path("location").path(criterion).asText();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         Thread.sleep(2000);
         var groups = get("/api/airports/grouped?by=" + criterion);
         assertTrue(groups.isObject());

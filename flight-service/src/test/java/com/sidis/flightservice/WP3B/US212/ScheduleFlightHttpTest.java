@@ -32,7 +32,7 @@ class ScheduleFlightHttpTest extends OperationalHttpTest {
         LocalDateTime departure = departure();
         var body = flightBody(id, registration, departure);
         body.put("scheduledArrival", departure.minusHours(1).toString());
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejectedFor(request("POST", "/api/flights/scheduled", body), "arrival");
         assertTrue(get("/api/flights/aircraft/" + registration).isEmpty());
     }
@@ -50,14 +50,14 @@ class ScheduleFlightHttpTest extends OperationalHttpTest {
     void shouldRejectUnavailableAircraft(String status) throws Exception {
         long id = createRoute().path("routeId").asLong();
         String registration = createAircraft();
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         expect(200, request("PATCH", "/api/hangar/aircraft/" + registration,
                 Map.of(
                         "registrationNumber", registration,
                         "availability", status
                 )));
 
-        authenticateAs("atcc");
+        authenticateAs("planner");
 
         assertRejectedFor(request("POST", "/api/flights/scheduled",
                 flightBody(id, registration, departure())), "not available");
@@ -76,10 +76,10 @@ class ScheduleFlightHttpTest extends OperationalHttpTest {
     void shouldRejectNonOperationalAirport(String endpoint) throws Exception {
         var route = createRoute();
         String registration = createAircraft();
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         expect(200, request("PATCH", "/api/airports/" + route.path(endpoint).asText() + "/status",
                 Map.of("status", "CLOSED")));
-        authenticateAs("atcc");
+        authenticateAs("planner");
         assertRejectedFor(request("POST", "/api/flights/scheduled",
                 flightBody(route.path("routeId").asLong(), registration, departure())), "not operational");
     }
@@ -87,7 +87,7 @@ class ScheduleFlightHttpTest extends OperationalHttpTest {
     @Test void shouldRejectAircraftWithInsufficientRange() throws Exception {
         var body = routeBody(createAirport(), createAirport());
         body.put("requirements", Map.of("requiredRange", 7000.0, "requiredCapacity", 100));
-        authenticateAs("atcc");
+        authenticateAs("planner");
         long id = expect(201, request("POST", "/api/routes", body)).path("routeId").asLong();
         String registration = createAircraft(); // Maximum range: 6150 km.
         assertRejectedFor(request("POST", "/api/flights/scheduled",
@@ -98,7 +98,7 @@ class ScheduleFlightHttpTest extends OperationalHttpTest {
         // The assignment's operational constraints require range AND capacity compatibility.
         var body = routeBody(createAirport(), createAirport());
         body.put("requirements", Map.of("requiredRange", 1000.0, "requiredCapacity", 500));
-        authenticateAs("atcc");
+        authenticateAs("planner");
         long id = expect(201, request("POST", "/api/routes", body)).path("routeId").asLong();
         String registration = createAircraft(); // Standard capacity: 180.
         assertRejectedFor(request("POST", "/api/flights/scheduled",

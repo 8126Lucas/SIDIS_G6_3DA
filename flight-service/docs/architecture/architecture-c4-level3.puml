@@ -16,7 +16,7 @@ component "Route Service\n<<Microservice>>" as route_service
 component "Airport Service\n<<Microservice>>" as airport_service
 
 package "Flight Operations Service [Container]" {
-    component "FlightSecurityConfig\n<<SecurityFilterChain + gatewaySecretFilter>>" as security_filter
+    component "FlightSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
     component "FlightController\n<<Spring REST Controller>>" as flight_controller
 
     package "Command side" {
@@ -39,13 +39,13 @@ package "Flight Operations Service [Container]" {
     component "AircraftRestClientService\n<<RestClient Adapter>>" as aircraft_client
     component "RouteRestClientService\n<<RestClient Adapter>>" as route_client
     component "AirportRestClientService\n<<RestClient Adapter>>" as airport_client
-    component "JwtTokenInterceptor\n<<ClientHttpRequestInterceptor>>" as jwt_interceptor
+    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider" as jwt_interceptor
     component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
 }
 
-api_gateway --> security_filter : "Routes /api/flights/~**\n(JWT validated, X-Gateway-Secret added)"
-aircraft_service --> security_filter : "GET /api/flights,\n/aircraft/{registration}"
-security_filter --> flight_controller : "secret OK"
+api_gateway --> security_filter : "Routes /api/flights/~**\n(user JWT, forwarded unchanged)"
+aircraft_service --> security_filter : "GET /api/flights,\n/aircraft/{registration}\n(service token)"
+security_filter --> flight_controller : "token + role OK"
 
 ' --- commands ---
 flight_controller --> aircraft_search_svc : "aircraft + model lookup"

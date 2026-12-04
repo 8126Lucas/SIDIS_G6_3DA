@@ -17,7 +17,7 @@ participant "RouteSearchService\n<<Application Service>>" as route_search
 participant "FuelEfficiencyService\n<<UseCase>>" as fuel_uc
 participant "RouteRestClientService\n<<RestClient Adapter>>" as route_client
 participant "FlightRestClientService\n<<RestClient Adapter>>" as flight_client
-participant "JwtTokenInterceptor\n<<ClientHttpRequestInterceptor>>" as interceptor
+participant "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>" as interceptor
 participant "AircraftRepository\n<<JPA Repository>>" as repo
 participant "Route Service\n<<External Microservice>>" as route_api
 participant "Flight Service\n<<External Microservice>>" as flight_api
@@ -38,7 +38,7 @@ end box
 client -> gateway : GET /api/hangar/aircraft/{registrationNumber}/compatible-routes
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> search_svc : spotAircraftInHangar(registrationNumber)
@@ -52,7 +52,7 @@ controller -> route_client : getAllRoutes()
 activate route_client
 route_client -> interceptor : GET /api/routes
 activate interceptor
-interceptor -> interceptor : add X-Gateway-Secret\n+ copy Authorization
+interceptor -> interceptor : add Authorization: Bearer\n<service token> (ServiceTokenProvider)
 interceptor -> route_api : GET /api/routes
 activate route_api
 route_api --> interceptor : RouteClientDTO[]
@@ -78,7 +78,7 @@ deactivate gateway
 client -> gateway : GET /api/hangar/analytics/fuel-efficiency/routes
 activate gateway
 gateway -> gateway : validate JWT (JwtAuthentication)
-gateway -> controller : Forward request\n(+ X-Gateway-Secret, X-User-Name)
+gateway -> controller : Forward request\n(same Authorization: Bearer)
 activate controller
 
 controller -> fuel_uc : getFuelEfficiencyPerRoute()
@@ -88,7 +88,7 @@ fuel_uc -> flight_client : getAllFlights()
 activate flight_client
 flight_client -> interceptor : GET /api/flights
 activate interceptor
-interceptor -> flight_api : GET /api/flights\n(+ X-Gateway-Secret, Authorization)
+interceptor -> flight_api : GET /api/flights\n(Bearer service token)
 activate flight_api
 flight_api --> interceptor : FlightClientDTO[]
 deactivate flight_api

@@ -14,7 +14,7 @@ class UpdateRouteHttpTest extends OperationalHttpTest {
     @Test void shouldUpdateDestinationAndFlightTime() throws Exception {
         var route = createRoute();
         String destination = createAirport();
-        authenticateAs("atcc");
+        authenticateAs("planner");
         long id = route.path("routeId").asLong();
         expect(200, request("PATCH", "/api/routes/" + id,
                 Map.of("destinationIataCode", destination, "estimatedFlightTimeHours", 3.5)));
@@ -25,7 +25,7 @@ class UpdateRouteHttpTest extends OperationalHttpTest {
 
     @Test void shouldDeactivateRouteAsBackoffice() throws Exception {
         long id = createRoute().path("routeId").asLong();
-        authenticateAs("backoffice");
+        authenticateAs("admin");
         expect(200, request("PATCH", "/api/routes/" + id, Map.of("status", "INACTIVE")));
         assertEquals("INACTIVE", get("/api/routes/" + id).path("status").asText());
         assertTrue(java.util.stream.StreamSupport.stream(get("/api/routes/active").spliterator(), false)

@@ -1,5 +1,7 @@
 # Auth Service (`auth-service`) — Technical Documentation
 
+> **Replaced by Keycloak (iteration 3, issue #58).** `auth-service` is no longer part of the Maven build, `docker-compose.yml`, the API Gateway routes, CI or CD. Users, roles and tokens now come from Keycloak (realm `aisafe`, `keycloak/realm-aisafe.json`). See [`ADR-005`](../../docs/architecture/decisions/ADR-005-keycloak-replaces-auth-service.md) and [`docs/security-access-matrix.md`](../../docs/security-access-matrix.md). The rest of this folder describes the old service as it was implemented, for reference.
+
 This folder documents the behavior that is currently implemented in code for the `auth-service` microservice.
 
 ---

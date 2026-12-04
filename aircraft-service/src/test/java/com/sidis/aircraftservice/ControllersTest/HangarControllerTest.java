@@ -87,7 +87,7 @@ class HangarControllerTest {
 
     // POST /api/hangar/aircraft
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldAddAircraftSuccessfully() throws Exception {
         String availability = AircraftAvailability.values()[0].name();
         String json = """
@@ -117,8 +117,8 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
-    void shouldReturn403WhenBackofficeTriesToAddAircraft() throws Exception {
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
+    void shouldReturn403WhenMaintenanceEngineerTriesToAddAircraft() throws Exception {
         String availability = AircraftAvailability.values()[0].name();
         String json = """
                 {
@@ -140,7 +140,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/aircraft/{registrationNumber}
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetAircraftSuccessfully() throws Exception {
         when(aircraftSearchService.spotAircraftInHangar("CS-TAA"))
                 .thenReturn(Optional.of(aircraft));
@@ -152,7 +152,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldGetAircraftWhenUserIsBackoffice() throws Exception {
         when(aircraftSearchService.spotAircraftInHangar("CS-TAA"))
                 .thenReturn(Optional.of(aircraft));
@@ -191,7 +191,7 @@ class HangarControllerTest {
 
     // PATCH /api/hangar/aircraft/{registrationNumber}
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldChangeAircraftAvailabilitySuccessfully() throws Exception {
         String availability = AircraftAvailability.values()[0].name();
         String json = """
@@ -210,7 +210,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenAtccTriesToChangeAircraft() throws Exception {
         String availability = AircraftAvailability.values()[0].name();
         String json = """
@@ -229,7 +229,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn409WhenRegistrationNumbersDoNotMatch() throws Exception {
         String availability = AircraftAvailability.values()[0].name();
         String json = """
@@ -249,7 +249,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/aircraft (filtering)
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetAircraftsWithFiltering() throws Exception {
         when(aircraftSearchService.findAircraftsMatchingFilter(
                 isNull(), isNull(), isNull(), any()))
@@ -264,15 +264,15 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
-    void shouldReturn403WhenBackofficeTriesToFilterAircrafts() throws Exception {
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
+    void shouldReturn403WhenMaintenanceEngineerTriesToFilterAircrafts() throws Exception {
         mockMvc.perform(get("/api/hangar/aircraft"))
                 .andExpect(status().isForbidden());
     }
 
     // GET /api/hangar/aircraft/{registrationNumber}/compatible-routes
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetCompatibleRoutesSuccessfully() throws Exception {
         List<RouteClientDTO> routes = List.of();
         when(aircraftSearchService.spotAircraftInHangar("CS-TAA"))
@@ -288,14 +288,14 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
-    void shouldReturn403WhenBackofficeTriesToGetCompatibleRoutes() throws Exception {
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
+    void shouldReturn403WhenMaintenanceEngineerTriesToGetCompatibleRoutes() throws Exception {
         mockMvc.perform(get("/api/hangar/aircraft/CS-TAA/compatible-routes"))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn404WhenAircraftForCompatibleRoutesDoesNotExist() throws Exception {
         when(aircraftSearchService.spotAircraftInHangar("UNKNOWN"))
                 .thenReturn(Optional.empty());
@@ -306,7 +306,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/analytics/aircraft-availability
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetAircraftsGroupedByAvailability() throws Exception {
         when(aircraftSearchService.findAll())
                 .thenReturn(List.of(aircraft));
@@ -322,15 +322,15 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
-    void shouldReturn403WhenBackofficeTriesToGetAircraftAvailability() throws Exception {
+    @WithMockUser(roles = "MAINTENANCE_ENGINEER")
+    void shouldReturn403WhenMaintenanceEngineerTriesToGetAircraftAvailability() throws Exception {
         mockMvc.perform(get("/api/hangar/analytics/aircraft-availability"))
                 .andExpect(status().isForbidden());
     }
 
     // GET /api/hangar/analytics/status-summary
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldGetAircraftAvailabilitySummary() throws Exception {
         when(aircraftSearchService.countByAvailability(any(AircraftAvailability.class)))
                 .thenReturn(5L);
@@ -343,7 +343,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/analytics/fuel-efficiency
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldGetFuelEfficiency() throws Exception {
         when(aircraftSearchService.findAll()).thenReturn(List.of());
         when(flightClient.getAllFlights()).thenReturn(List.of());
@@ -353,7 +353,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenAtccTriesToGetFuelEfficiency() throws Exception {
         mockMvc.perform(get("/api/hangar/analytics/fuel-efficiency"))
                 .andExpect(status().isForbidden());
@@ -361,7 +361,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/analytics/operational-hours
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldGetOperationalHours() throws Exception {
         when(aircraftSearchService.findPages(any()))
                 .thenReturn(new org.springframework.data.domain.PageImpl<>(
@@ -374,7 +374,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenAtccTriesToGetOperationalHours() throws Exception {
         mockMvc.perform(get("/api/hangar/analytics/operational-hours"))
                 .andExpect(status().isForbidden());
@@ -382,7 +382,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/analytics/fuel-efficiency/aircraft
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldGetFuelEfficiencyPerAircraft() throws Exception {
         when(fuelEfficiencyService.getFuelEfficiencyPerAircraft())
                 .thenReturn(List.of());
@@ -393,7 +393,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenAtccTriesToGetFuelEfficiencyPerAircraft() throws Exception {
         mockMvc.perform(get("/api/hangar/analytics/fuel-efficiency/aircraft"))
                 .andExpect(status().isForbidden());
@@ -401,7 +401,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/analytics/fuel-efficiency/routes
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldGetFuelEfficiencyPerRoute() throws Exception {
         when(fuelEfficiencyService.getFuelEfficiencyPerRoute())
                 .thenReturn(List.of());
@@ -412,7 +412,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenAtccTriesToGetFuelEfficiencyPerRoute() throws Exception {
         mockMvc.perform(get("/api/hangar/analytics/fuel-efficiency/routes"))
                 .andExpect(status().isForbidden());
@@ -420,7 +420,7 @@ class HangarControllerTest {
 
     // GET /api/hangar/aircraft-features
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldGetAircraftsWithFeatures() throws Exception {
         when(aircraftSearchService.findAircraftWithFeature(List.of("GPS")))
                 .thenReturn(List.of(aircraft));
@@ -437,7 +437,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "ATCC")
+    @WithMockUser(roles = "FLIGHT_PLANNER")
     void shouldReturn403WhenAtccTriesToSearchAircraftByFeatures() throws Exception {
         String json = """
                 {
@@ -451,7 +451,7 @@ class HangarControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "BACKOFFICE")
+    @WithMockUser(roles = "ADMIN")
     void shouldReturn400WhenFeatureListIsEmpty() throws Exception {
         String json = """
                 {

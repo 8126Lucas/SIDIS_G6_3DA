@@ -17,7 +17,7 @@ Current implemented responsibilities:
 * Rank the top 5 aircraft models by flight assignments or flight hours (US204).
 * Provide fleet analytics: availability, status summary, operational hours (US205, US206).
 * Provide fuel efficiency metrics per aircraft and per route (US227).
-* Reject requests that do not come through the API Gateway (`X-Gateway-Secret` filter).
+* Validate the Keycloak JWT of every request (OAuth2 resource server) and authorise each endpoint by realm role.
 * Return standardized API errors via `GlobalExceptionHandler`.
 
 Important implementation notes:
@@ -26,10 +26,9 @@ Important implementation notes:
 * `Bootstrap` seeds `aircraft_models_catalog` and initial `aircraft_events` streams when empty, and then on **every** start rehydrates all aircraft streams and republishes sync events to RabbitMQ so Redis is rebuilt from the event store. The read models have `@Indexed` fields (`modelName`, `status`, ...), so lookups such as `GET /api/catalog/{modelName}` work.
 * **Known gaps (checked by running commit `5240749`):**
   * `GET /api/hangar/analytics/fuel-efficiency` answers `500` once flights exist (`NullPointerException` on a `Double` from `FlightClientDTO`, because `flight-service` does not return `range`/`flightHours`).
-  * Only `ATCC` can list the fleet (`GET /api/hangar/aircraft`), and `maintenance-service` uses that list for its alerts, so alerts are empty for every other role. `ADMIN` is refused (`403`) on every endpoint that has a role.
-* **Roles (RBAC).** `JwtAuthenticationFilter` reads the `roles` claim of the token (a list or a single string; a `ROLE_` prefix is not added twice) and `@PreAuthorize` checks it on each endpoint (`@EnableMethodSecurity` is on). See section 2.1. A token that cannot be parsed is logged to `System.err` with its stack trace and the request continues unauthenticated.
+* **Security (WP4, #58).** `AircraftSecurityConfig` makes the service an OAuth2 resource server: `JwtDecoderConfig` checks signature (Keycloak JWKS), issuer, expiry and that `aud` contains `aircraft-service`; `KeycloakJwtConverter` maps the realm roles and `@PreAuthorize` checks them (section 2.1). An invalid token gets `401`, a denied role `403`. Calls to other services carry this service's own Keycloak token, and published RabbitMQ messages carry the user in `x-principal` (for the event store).
 * Optimistic concurrency on `Aircraft` is enforced via `UNIQUE (aggregate_id, version)` in `aircraft_events` (conflicts map to `409`).
-* Every request (except Actuator and Swagger UI paths) must carry `X-Gateway-Secret: sidis-g6-secret`, otherwise `403`. With the Spring profile `test` active the check is skipped. `/error` is open, so errors keep their real status.
+* Every request (except `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, the OpenAPI paths and `/error`) needs a valid Keycloak token, otherwise `401`, also on direct calls to the service port. `/error` is open, so errors keep their real status.
 * The utilization view (`/api/hangar/view/utilization`) now has a placeholder `utilization.html` template that does not render the computed data.
 * Some calls to other services target endpoints or fields that are not exposed by those services (see `domain-and-resilience.md`, section 4).
 * Outgoing calls have 2-second timeouts and up to 3 attempts (`@Retryable`, enabled with `@EnableRetry`).
@@ -47,38 +46,50 @@ Important implementation notes:
 | Read database | Redis cluster `${SPRING_REDIS_CLUSTER_NODES}` (profile `docker`) | Default `localhost:6379,6380,6381`; hashes `Aircraft` and `AircraftModel`. Without the `docker` profile: standalone Redis on `localhost:6379` |
 | Profiles | `docker` (set in `docker-compose.yml`), `test` (CI) | `application-docker.properties`: Redis cluster. `application-test.properties`: PostgreSQL, Eureka, RabbitMQ and Redis on `localhost` |
 | Message broker | RabbitMQ `${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674` | Exchanges `aircraft.exchange`, `aircraftmodel.exchange` |
-| Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; exempt from the gateway secret filter |
+| Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; public (no token) |
 | OpenAPI Docs | `/api/docs` | springdoc API docs path |
 | Swagger UI | `/api/swagger-ui` | springdoc Swagger UI path |
 | Service Registry | `${EUREKA_URL_1},${EUREKA_URL_2}` | Both discovery nodes; registers with `${IP_PC<n>}` as its address |
 | Outgoing Call Timeouts | `2000` ms connect / `2000` ms read | `GlobalRestClientConfig` |
-| Gateway Secret | `sidis-g6-secret` | Hardcoded in `AircraftSecurityConfig` and `JwtTokenInterceptor` |
+| Token issuer / JWKS | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI`, `aisafe.security.jwk-set-uri` | Default `http://localhost:8180/realms/aisafe`; Docker `http://${IP_PC1}:8180/realms/aisafe` |
+| Audience | `aisafe.security.audience=aircraft-service` | Tokens without it in `aud` get `401` |
+| Client Credentials | `aisafe.security.client-id=aircraft-service`, `client-secret` ← `AIRCRAFT_SERVICE_CLIENT_SECRET` | Token endpoint `aisafe.security.token-uri` (default `<issuer>/protocol/openid-connect/token`) |
 
-### 2.1. Roles per Endpoint
+### 2.1. Roles per Endpoint (enforced)
 
-| Endpoint | Role |
+| Endpoint | `@PreAuthorize` roles |
 | :--- | :--- |
-| `POST /api/catalog/model`, `PATCH /api/catalog/model/{modelName}` | `BACKOFFICE` |
-| `GET /api/catalog/{modelName}`, `GET /api/catalog/rankings` | any authenticated user |
-| `POST /api/hangar/aircraft`, `GET /api/hangar/aircraft`, `GET /api/hangar/aircraft/{reg}/compatible-routes` | `ATCC` |
-| `GET /api/hangar/aircraft/{reg}` | `ATCC`, `BACKOFFICE`, `MAINTENANCE_SUPERVISOR` or `MAINTENANCE_TECHNICIAN` |
-| `GET /api/hangar/aircraft/{reg}/status` | any authenticated user |
-| `PATCH /api/hangar/aircraft/{reg}` | `BACKOFFICE` |
-| `GET /api/hangar/analytics/aircraft-availability`, `/analytics/status-summary` | `ATCC` |
-| `GET /api/hangar/analytics/fuel-efficiency`, `/fuel-efficiency/aircraft`, `/fuel-efficiency/routes`, `/operational-hours`, `GET /api/hangar/aircraft-features`, `GET /api/hangar/view/utilization` | `BACKOFFICE` |
+| `GET /api/catalog/{modelName}` | any valid token |
+| `POST /api/catalog/model` | `ADMIN` |
+| `PATCH /api/catalog/model/{modelName}` | `ADMIN` |
+| `GET /api/catalog/rankings` | any valid token |
+| `POST /api/hangar/aircraft` | `FLIGHT_PLANNER`, `ADMIN` |
+| `GET /api/hangar/aircraft/{registrationNumber}` | `FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR`, `SERVICE` |
+| `GET /api/hangar/aircraft/{registrationNumber}/status` | any valid token |
+| `PATCH /api/hangar/aircraft/{registrationNumber}` | `ADMIN` |
+| `GET /api/hangar/aircraft` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`, `SERVICE` |
+| `GET /api/hangar/aircraft/{registrationNumber}/compatible-routes` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR` |
+| `GET /api/hangar/analytics/aircraft-availability` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR` |
+| `GET /api/hangar/analytics/status-summary` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`, `SERVICE` |
+| `GET /api/hangar/analytics/fuel-efficiency` | `ADMIN`, `AUDITOR` |
+| `GET /api/hangar/analytics/operational-hours` | `ADMIN`, `AUDITOR` |
+| `GET /api/hangar/analytics/fuel-efficiency/aircraft` | `ADMIN`, `AUDITOR` |
+| `GET /api/hangar/analytics/fuel-efficiency/routes` | `ADMIN`, `AUDITOR` |
+| `GET /api/hangar/aircraft-features` | `ADMIN`, `AUDITOR` |
+| `GET /api/hangar/view/utilization` | `ADMIN`, `AUDITOR` |
 
-A wrong role gets `403 Access Denied`. Other services that call these endpoints forward the original user's token, so the same rules apply to them: `maintenance-service` can look up one aircraft with a technician's or supervisor's token, but its aircraft list call (`GET /api/hangar/aircraft`, alerts) still gets `403` for them (see `../../docs/global-network-and-ports.md`, section 7.3).
+`ADMIN` is on every endpoint and `AUDITOR` on every `GET` with a role rule. `SERVICE` marks the endpoints other services call with their service token. A missing or invalid token gets `401`, a role not listed gets `403`. Full matrix: [`../../docs/security-access-matrix.md`](../../docs/security-access-matrix.md).
 
 External client base URLs configured in code (resolved through Eureka via `@LoadBalanced` `RestClient.Builder`):
 
 * `flight-service`: `http://flight-service`
 * `route-service`: `http://route-service`
 
-All outgoing calls go through `JwtTokenInterceptor`, which adds `X-Gateway-Secret` and forwards the caller's `Authorization: Bearer` header.
+All outgoing calls go through `ServiceTokenInterceptor`, which adds this service's Keycloak service token (Client Credentials, `ServiceTokenProvider`; see [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md)). `PeerForwarder` keeps the user's token.
 
 API Gateway routing (clients call HAProxy at `https://192.168.137.1`, which forwards to one of the two gateways):
 
-* `/api/hangar/**` and `/api/catalog/**` are routed to `aircraft-service` with the `JwtAuthentication` filter, which validates the JWT issued by `auth-service` and adds `X-User-Name` and `X-Gateway-Secret`.
+* `/api/hangar/**` and `/api/catalog/**` are routed to `aircraft-service` after the gateway validates the Keycloak JWT; the `Authorization` header is forwarded unchanged.
 
 ---
 
@@ -109,12 +120,12 @@ docker compose --profile pc2 up -d    # aircraft-service-1 (8081)
 docker compose --profile pc5 up -d    # aircraft-service-2 (8082)
 ```
 
-Call the API through HAProxy (requires a token from POST /api/auth/login):
+Call the API through HAProxy (requires a token from Keycloak, realm `aisafe`, client `aisafe-web`):
 ```bash
 curl -k -H "Authorization: Bearer <token>" https://192.168.137.1/api/hangar/aircraft/D-ABXA
 ```
 
-Calling `http://<IP_PC2>:8081/api/...` directly without `X-Gateway-Secret` returns `403` (`"Unauthorized Access! Please use the API Gateway!"`).
+Calling `http://<IP_PC2>:8081/api/...` directly without a valid token returns `401`; with a valid token it behaves as through the gateway.
 
 Inspect the read model: `redis-cli -c -p 6379 HGETALL Aircraft:D-ABXA`. Inspect the queues: RabbitMQ management on `http://<IP_PC5>:15672` (`guest` / `guest`).
 

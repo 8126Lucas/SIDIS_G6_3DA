@@ -44,7 +44,7 @@ public class FlightController {
 
     @PostMapping("/scheduled")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ATCC')")//US212
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN')")//US212
     public FlightResponse scheduleFlight(@Valid @RequestBody ScheduleFlightRequest request) {
         AircraftClientDTO aircraft = aircraftSearchService
                 .spotAircraftInHangar(request.aircraftRegistrationNumber())
@@ -55,7 +55,7 @@ public class FlightController {
     }
 
     @GetMapping("/aircraft/{registrationNumber}")
-    @PreAuthorize("hasRole('ATCC')")//US213
+    @PreAuthorize("hasAnyRole('FLIGHT_PLANNER', 'ADMIN', 'AUDITOR', 'SERVICE')")//US213
     public List<FlightResponse> getScheduledFlightsForAircraft(@PathVariable String registrationNumber) {
         return flightQueryService.getScheduledFlightsForAircraft(registrationNumber)
                 .stream()
@@ -64,7 +64,7 @@ public class FlightController {
     }
 
     @GetMapping("/reports/route-utilization")
-    @PreAuthorize("hasRole('BACKOFFICE')")//US229
+    @PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR')")//US229
     public List<RouteUtilizationReportResponse> getRouteUtilizationReport() {
         return flightQueryService.getRouteUtilizationReport()
                 .stream()

@@ -12,7 +12,7 @@ class GetAircraftFromRepoTest extends GatewayHttpTest {
         String model = createModel();
         String registration = createAircraft(model);
 
-        authenticate("atcc","atcc123");
+        authenticate("planner");
         assertCreatedAircraft(get("/api/hangar/aircraft/" + registration), registration, model);
     }
 }

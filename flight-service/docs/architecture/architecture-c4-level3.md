@@ -9,7 +9,7 @@ This document describes the current internal component architecture at C4 Level 
 The `flight-service` currently exposes one controller and the following main components:
 
 * **`FlightSecurityConfig`**
-   * Stateless `SecurityFilterChain` with `gatewaySecretFilter`, which rejects requests without `X-Gateway-Secret` (`403`).
+   * Stateless `SecurityFilterChain` as an OAuth2 resource server (`JwtDecoderConfig`, `KeycloakJwtConverter`, `@EnableMethodSecurity`): `401` without a valid token, `403` for a denied role.
 * **`FlightController`** (`/api/flights`)
    * `GET /`
    * `POST /scheduled` (US212)
@@ -40,7 +40,7 @@ External integration clients:
 * `RouteRestClientService` -> `route-service`
 * `AirportRestClientService` -> `airport-service`
 * `PeerForwarder` -> other instances of a service (not used)
-* All are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `JwtTokenInterceptor` for `X-Gateway-Secret` + `Authorization` propagation). Their `@Retryable` annotations are inactive (no `@EnableRetry`).
+* All are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`). Their `@Retryable` annotations are inactive (no `@EnableRetry`).
 
 ---
 
@@ -54,7 +54,7 @@ PlantUML source file:
 
 ## 3. Data Flow and Dependencies
 
-1. Inbound requests arrive through the API Gateway for `/api/flights/**`; the gateway validates the JWT and adds `X-Gateway-Secret`, which `gatewaySecretFilter` checks (`403` when missing).
+1. Inbound requests arrive through the API Gateway for `/api/flights/**` with the user's JWT, or from `aircraft-service` with its service token; `FlightSecurityConfig` validates the token (`401`) and the role (`403`).
 2. Scheduling first resolves the aircraft and its model through `AircraftSearchService`, then delegates to `FlightService`. The model specs (range, capacity) come from `aircraft-service`'s catalog (`GET /api/catalog/{modelName}`).
 3. `FlightService` calls `route-service` and `airport-service`, validates the business rules, patches the route usage in `route-service`, saves the `Flight` in PostgreSQL, and publishes the change after commit; `FlightRedisProjector` writes it to Redis.
 4. Read flows and the utilization report use `FlightQueryService` over `FlightReadRepository` (Redis). On every start, `Bootstrap` republishes every flight so Redis matches PostgreSQL.

@@ -34,6 +34,17 @@ jobs:
     name: Build e Testes Java E2E
     needs: compile
     runs-on: ubuntu-latest
+    env:
+      # Valores descartáveis, só para o Keycloak temporário deste job (não são secrets reais)
+      AIRCRAFT_SERVICE_CLIENT_SECRET: ci-aircraft-secret
+      AIRPORT_SERVICE_CLIENT_SECRET: ci-airport-secret
+      FLIGHT_SERVICE_CLIENT_SECRET: ci-flight-secret
+      MAINTENANCE_SERVICE_CLIENT_SECRET: ci-maintenance-secret
+      ROUTE_SERVICE_CLIENT_SECRET: ci-route-secret
+      AISAFE_ADMIN_PASSWORD: ci-admin
+      AISAFE_PLANNER_PASSWORD: ci-planner
+      AISAFE_ENGINEER_PASSWORD: ci-engineer
+      AISAFE_AUDITOR_PASSWORD: ci-auditor
     services:
       postgres:
         image: postgres:15-alpine
@@ -132,6 +143,22 @@ jobs:
       - name: Dar permissões de execução
         run: chmod +x mvnw
 
+      - name: Iniciar Keycloak (realm aisafe)
+        run: |
+          docker run -d --name keycloak -p 8180:8180 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-admin \
+            -e KC_HOSTNAME=http://localhost:8180 \
+            -e AIRCRAFT_SERVICE_CLIENT_SECRET -e AIRPORT_SERVICE_CLIENT_SECRET -e FLIGHT_SERVICE_CLIENT_SECRET \
+            -e MAINTENANCE_SERVICE_CLIENT_SECRET -e ROUTE_SERVICE_CLIENT_SECRET \
+            -e AISAFE_ADMIN_PASSWORD -e AISAFE_PLANNER_PASSWORD -e AISAFE_ENGINEER_PASSWORD -e AISAFE_AUDITOR_PASSWORD \
+            -v "$PWD/keycloak:/opt/keycloak/data/import:ro" \
+            quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm --http-port=8180
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8180/realms/aisafe/.well-known/openid-configuration > /dev/null && exit 0
+            sleep 3
+          done
+          docker logs keycloak; exit 1
+
       - name: Iniciar Eureka e Gateway em modo test
         run: |
           (cd discovery-service && SPRING_PROFILES_ACTIVE=test ./mvnw spring-boot:run -Dspring-boot.run.profiles=node1) > eureka.log 2>&1 &
@@ -140,7 +167,6 @@ jobs:
 
       - name: Executar Microsserviços em modo test
         run: |
-          (cd auth-service && SPRING_PROFILES_ACTIVE=test ./mvnw spring-boot:run) > auth.log 2>&1 &
           (cd aircraft-service && SPRING_PROFILES_ACTIVE=test ./mvnw spring-boot:run) > aircraft.log 2>&1 &
           (cd maintenance-service && SPRING_PROFILES_ACTIVE=test ./mvnw spring-boot:run) > maintenance.log 2>&1 &
           (cd flight-service && SPRING_PROFILES_ACTIVE=test ./mvnw spring-boot:run) > flight.log 2>&1 &
@@ -158,13 +184,24 @@ jobs:
       - name: Mostrar logs em caso de falha
         if: failure()
         run: |
-          tail -n 100 eureka.log gateway.log auth.log aircraft.log maintenance.log flight.log route.log airport.log || true
+          tail -n 100 eureka.log gateway.log aircraft.log maintenance.log flight.log route.log airport.log || true
 
   # 3. TESTES POSTMAN
   postman-tests:
     name: Testes de Integração Postman
     needs: compile
     runs-on: ubuntu-latest
+    env:
+      # Valores descartáveis, só para o Keycloak temporário deste job (não são secrets reais)
+      AIRCRAFT_SERVICE_CLIENT_SECRET: ci-aircraft-secret
+      AIRPORT_SERVICE_CLIENT_SECRET: ci-airport-secret
+      FLIGHT_SERVICE_CLIENT_SECRET: ci-flight-secret
+      MAINTENANCE_SERVICE_CLIENT_SECRET: ci-maintenance-secret
+      ROUTE_SERVICE_CLIENT_SECRET: ci-route-secret
+      AISAFE_ADMIN_PASSWORD: ci-admin
+      AISAFE_PLANNER_PASSWORD: ci-planner
+      AISAFE_ENGINEER_PASSWORD: ci-engineer
+      AISAFE_AUDITOR_PASSWORD: ci-auditor
     services:
       postgres:
         image: postgres:15-alpine
@@ -256,6 +293,22 @@ jobs:
       - name: Dar permissões de execução
         run: chmod +x mvnw
 
+      - name: Iniciar Keycloak (realm aisafe)
+        run: |
+          docker run -d --name keycloak -p 8180:8180 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-admin \
+            -e KC_HOSTNAME=http://localhost:8180 \
+            -e AIRCRAFT_SERVICE_CLIENT_SECRET -e AIRPORT_SERVICE_CLIENT_SECRET -e FLIGHT_SERVICE_CLIENT_SECRET \
+            -e MAINTENANCE_SERVICE_CLIENT_SECRET -e ROUTE_SERVICE_CLIENT_SECRET \
+            -e AISAFE_ADMIN_PASSWORD -e AISAFE_PLANNER_PASSWORD -e AISAFE_ENGINEER_PASSWORD -e AISAFE_AUDITOR_PASSWORD \
+            -v "$PWD/keycloak:/opt/keycloak/data/import:ro" \
+            quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm --http-port=8180
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8180/realms/aisafe/.well-known/openid-configuration > /dev/null && exit 0
+            sleep 3
+          done
+          docker logs keycloak; exit 1
+
       - name: Iniciar Eureka e Gateway
         run: |
           ./mvnw clean package -DskipTests
@@ -265,7 +318,6 @@ jobs:
 
       - name: Executar Microsserviços
         run: |
-          nohup java -Xmx256m -Dspring.profiles.active=test -jar auth-service/target/*.jar > auth.log 2>&1 &
           nohup java -Xmx256m -Dspring.profiles.active=test -jar aircraft-service/target/*.jar > aircraft.log 2>&1 &
           nohup java -Xmx256m -Dspring.profiles.active=test -jar maintenance-service/target/*.jar > maintenance.log 2>&1 &
           nohup java -Xmx256m -Dspring.profiles.active=test -jar flight-service/target/*.jar > flight.log 2>&1 &
@@ -281,4 +333,7 @@ jobs:
         run: npm install -g newman
   
       - name: Executar Testes API
-        run: newman run "./docs/postman/SIDIS HTTP Tests.postman_collection.json" --insecure
+        run: |
+          newman run "./docs/postman/SIDIS HTTP Tests.postman_collection.json" --insecure \
+            --env-var "adminPassword=$AISAFE_ADMIN_PASSWORD" --env-var "plannerPassword=$AISAFE_PLANNER_PASSWORD" \
+            --env-var "engineerPassword=$AISAFE_ENGINEER_PASSWORD" --env-var "auditorPassword=$AISAFE_AUDITOR_PASSWORD"

@@ -14,7 +14,7 @@ queue "RabbitMQ\nmaintenance.exchange\nmaintenancetemplate.exchange" as rabbit
 component "Aircraft Service\n<<Microservice>>" as aircraft_service
 
 package "Maintenance Service [Container]" {
-    component "MaintenanceSecurityConfig\n<<SecurityFilterChain + gatewaySecretFilter>>" as security_filter
+    component "MaintenanceSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
 
     component "MaintenanceRecordController\n<<Spring REST Controller>>" as controller
     component "LandingController\n<<Spring REST Controller>>" as landing_controller
@@ -45,15 +45,15 @@ package "Maintenance Service [Container]" {
 
     component "AircraftRestClientService\n<<RestClient Adapter>>\n@Retryable x3" as aircraft_client
     component "PeerForwarder\n<<DiscoveryClient + RestClient>>" as peer_forwarder
-    component "JwtTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n(shared builder, 2 s timeouts)" as jwt_interceptor
+    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider\n(shared builder, 2 s timeouts)" as jwt_interceptor
 
     component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
     component "GlobalExceptionHandler\n<<@RestControllerAdvice>>" as exception_handler
 }
 
-api_gateway --> security_filter : "Routes /api/maintenance/~**\n(JWT validated, X-Gateway-Secret added)\n[HTTP/JSON]"
-security_filter --> controller : "secret OK"
-security_filter --> landing_controller : "secret OK"
+api_gateway --> security_filter : "Routes /api/maintenance/~**\n(user JWT, forwarded unchanged)\n[HTTP/JSON]"
+security_filter --> controller : "token + role OK"
+security_filter --> landing_controller : "token + role OK"
 
 ' --- commands ---
 controller --> add_template_uc : "POST /templates"
@@ -102,7 +102,7 @@ bootstrapper --> rabbit : "republishes every\nrow on start"
 ' --- outgoing HTTP ---
 aircraft_client --> jwt_interceptor : "outgoing request"
 peer_forwarder --> jwt_interceptor : "GET /api/maintenance/templates/{id}"
-jwt_interceptor --> aircraft_service : "HTTP RestClient\n(X-Gateway-Secret, Authorization)"
+jwt_interceptor --> aircraft_service : "HTTP RestClient\n(Bearer service token)"
 jwt_interceptor -[hidden]down- maintenance_pg
 jwt_interceptor -[hidden]down- maintenance_redis
 jwt_interceptor -[hidden]down- rabbit

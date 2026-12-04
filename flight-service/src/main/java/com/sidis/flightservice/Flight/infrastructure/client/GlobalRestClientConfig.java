@@ -1,7 +1,7 @@
 package com.sidis.flightservice.Flight.infrastructure.client;
 
-import com.sidis.flightservice.Flight.infrastructure.JwtTokenInterceptor;
-import org.springframework.beans.factory.annotation.Value;
+import com.sidis.flightservice.Flight.infrastructure.security.ServiceTokenInterceptor;
+import com.sidis.flightservice.Flight.infrastructure.security.ServiceTokenProvider;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -10,18 +10,14 @@ import org.springframework.web.client.RestClient;
 
 @Configuration
 public class GlobalRestClientConfig {
-    @Value("${gateway.secret:sidis-g6-secret}")
-    private String gatewaySecret;
-
     @Bean
     @LoadBalanced
-    public RestClient.Builder globalLoadBalancedBuilder() {
+    public RestClient.Builder globalLoadBalancedBuilder(ServiceTokenProvider serviceTokens) {
         HttpComponentsClientHttpRequestFactory factory = new HttpComponentsClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(2000);
         return RestClient.builder()
                 .requestFactory(factory)
-                .defaultHeader("X-Gateway-Secret", gatewaySecret)
-                .requestInterceptor(new JwtTokenInterceptor());
+                .requestInterceptor(new ServiceTokenInterceptor(serviceTokens));
     }
 }

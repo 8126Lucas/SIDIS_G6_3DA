@@ -80,7 +80,7 @@ Classes annotated with `@UseCase` are `@Service`, `@Validated` and `@Transaction
 
 ## 4. External Integrations
 
-Synchronous `RestClient` integrations (Eureka load-balanced, shared `RestClient.Builder` from `GlobalRestClientConfig` with `JwtTokenInterceptor`):
+Synchronous `RestClient` integrations (Eureka load-balanced, shared `RestClient.Builder` from `GlobalRestClientConfig` with `ServiceTokenInterceptor`):
 
 * `route-service`
   * `GET /api/routes` (compatible routes)
@@ -90,7 +90,7 @@ Synchronous `RestClient` integrations (Eureka load-balanced, shared `RestClient.
   * `GET /api/flights` (fuel efficiency, US204 `assignments` ranking)
   * `GET /api/flights/aircraft/{registration}` (utilization view)
 
-`JwtTokenInterceptor` adds `X-Gateway-Secret: sidis-g6-secret` to every outgoing call and copies the incoming `Authorization: Bearer` header when the call runs inside an HTTP request. All client methods are `@Retryable` (see section 6).
+`ServiceTokenInterceptor` adds `Authorization: Bearer <service token>` to every outgoing call; the token comes from `ServiceTokenProvider` (Client Credentials on this service's confidential client, cached until it expires, role `SERVICE`). A request that already has an `Authorization` header (`PeerForwarder`) keeps it. See [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md). All client methods are `@Retryable` (see section 6).
 
 Contract gaps in the current code:
 
@@ -98,7 +98,7 @@ Contract gaps in the current code:
 * `RouteClientDTO` reads capacity from `routeRequirements.requiredCapacity` (matches `route-service`), but still expects `originAirportIata` and `destinationAirportIata` while `route-service` returns `originIataCode` and `destinationIataCode`; both are deserialized as `null`.
 * `FlightClientDTO` maps `flightId`, `aircraftRegistrationNumber`, `scheduledDeparture` and `scheduledArrival` through `@JsonAlias`, but `flight-service` does not return `range` or `flightHours`, so those two fields are always `null` (fuel per route and monthly utilization have no hours to work with).
 
-Inbound consumers of this service (all over `http://aircraft-service` with their own `JwtTokenInterceptor`, so they pass the secret filter):
+Inbound consumers of this service (all over `http://aircraft-service` with their own service token, role `SERVICE`):
 
 * `flight-service` → `GET /api/hangar/aircraft/{registrationNumber}` and `GET /api/catalog/{modelName}` when scheduling a flight (its client also declares `GET /api/hangar/aircraft` and `GET /api/hangar/analytics/status-summary`, which no endpoint calls).
 * `route-service` has a client for `GET /api/hangar/aircraft` and `GET /api/hangar/aircraft/{registrationNumber}`, but no code calls it.
@@ -140,7 +140,7 @@ Outgoing calls:
 Peer forwarding (`PeerForwarder`):
 
 * Used only by `GET /api/hangar/aircraft/{registrationNumber}` when the aircraft is not found locally.
-* Asks Eureka for all `aircraft-service` instances, skips the one with the same port as the current instance, and calls `GET /api/hangar/aircraft/{registrationNumber}` on each (with `X-Gateway-Secret` and the caller's `Authorization`); any error is ignored. If no peer answers, it throws `ResourceNotFoundException` (`404`, `"Resource not found in any instance"`).
+* Asks Eureka for all `aircraft-service` instances, skips the one with the same port as the current instance, and calls `GET /api/hangar/aircraft/{registrationNumber}` on each (relaying the caller's `Authorization` header, so the peer applies the user's own role); any error is ignored. If no peer answers, it throws `ResourceNotFoundException` (`404`, `"Resource not found in any instance"`).
 * Peers are told apart only by port, so instances on other hosts that use the same port are skipped.
 * The `RestClient` comes from the `@LoadBalanced` builder, which treats the peer's host name or IP as a service id; such names are not registered in Eureka, so the peer call fails and the endpoint returns `404`.
 
@@ -150,23 +150,20 @@ Current gaps:
 
 ## 7. Security
 
-`AircraftSecurityConfig` defines a stateless `SecurityFilterChain`:
+`AircraftSecurityConfig` makes the service an OAuth2 resource server (WP4, #58; decisions in [`ADR-005`](../../docs/architecture/decisions/ADR-005-keycloak-replaces-auth-service.md) and [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md)):
 
-* CSRF, form login and HTTP Basic are disabled; sessions are `STATELESS`.
-* `/actuator/**`, `/h2-console/**`, `/swagger-ui/**`, `/v3/api-docs/**` and `/error` are `permitAll()`; every other request must be authenticated. Opening `/error` lets an exception keep its status (for example `404`) instead of turning into `403`.
-* `JwtAuthenticationFilter` (iteration 2) verifies the `Authorization: Bearer` token with `security.jwt.secret` (the same secret as `auth-service` and the gateway) and turns the `roles` claim into `ROLE_<role>` authorities. The claim can be a list or a single string, and a role that already starts with `ROLE_` is kept as is. Parsing errors are printed to `System.err` with the stack trace. `@EnableMethodSecurity` is on, so the `@PreAuthorize` rules on the controllers are enforced (roles per endpoint: `README.md`, section 2.1). A missing or invalid token leaves the request unauthenticated (`403`).
-* `gatewaySecretFilter` (`OncePerRequestFilter`, registered before `UsernamePasswordAuthenticationFilter`) requires `X-Gateway-Secret: sidis-g6-secret`. Otherwise it writes `403` with the plain-text body `Unauthorized Access! Please use the API Gateway!`. When the Spring profile `test` is active the header is not checked (used by CI).
-* Paths containing `/actuator`, `/h2-console`, `/swagger-ui` or `/api-docs` skip the check. The OpenAPI document is served at `/api/docs`, which does not match, so Swagger UI cannot load the spec.
+* CSRF, form login and HTTP Basic are disabled; sessions are `STATELESS`; `@EnableMethodSecurity` is on.
+* Public: `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, the OpenAPI paths (`/api/docs/**`, `/api/swagger-ui/**`, `/swagger-ui/**`, `/v3/api-docs/**`) and `/error`. Every other request needs a valid JWT, also on direct calls to the service port.
+* `JwtDecoderConfig` validates the token locally: RS256 signature with the realm JWKS (`aisafe.security.jwk-set-uri`, fetched on first use and cached), `exp`/`nbf`, `iss` = `aisafe.security.issuer-uri` and `aud` containing `aircraft-service`. Any failure → `401` (empty body, `WWW-Authenticate: Bearer`).
+* `KeycloakJwtConverter` maps `realm_access.roles` to `ROLE_<role>` and uses `preferred_username` as the principal name.
+* The `@PreAuthorize` rules (roles per endpoint: `README.md`, section 2.1) are enforced; a denied rule → `403` (`ErrorDetails`, `Access Denied`, mapped by `GlobalExceptionHandler`).
+* Calls to other services use `ServiceTokenInterceptor`: the service token of the confidential client `aircraft-service` (Client Credentials via `ServiceTokenProvider`, cached until it expires, role `SERVICE`). `PeerForwarder` relays the caller's own token to the other instance.
+* `PrincipalPropagation` adds the authenticated user to every published RabbitMQ message (header `x-principal`, also on the custom `AmqpTemplate`), so the event store can record the author of each event.
 
 Responsibilities split with the API Gateway:
 
-* The gateway's `JwtAuthentication` filter validates the JWT signature, returns `401` when it is missing or invalid, and adds `X-User-Name` and `X-Gateway-Secret` to the forwarded request.
-* `aircraft-service` checks the secret header and validates the JWT again to read the roles; it does not use `X-User-Name`.
-
-Known weaknesses:
-
-* The gateway secret is a hardcoded constant in `AircraftSecurityConfig`, `JwtTokenInterceptor` and the gateway filter, not a configuration property.
-* Any client that knows the secret can call the service directly without a JWT.
+* The gateway validates signature, issuer and expiry (`401`) and forwards the `Authorization` header unchanged; it adds no headers.
+* `aircraft-service` validates the token again, including the audience, and checks the role.
 
 ## 8. Bootstrap
 

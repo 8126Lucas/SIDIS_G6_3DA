@@ -123,7 +123,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{backofficeToken}}",
+                  "value": "{{adminToken}}",
                   "type": "string"
                 }
               ]
@@ -158,168 +158,743 @@
       ]
     },
     {
-      "name": "Setup - Login - Backoffice",
+      "name": "Setup - Keycloak token - admin",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.collectionVariables.unset(\"backofficeToken\");\r\n\r\npm.test(\"Backoffice login returns a token\", function () {\r\n    pm.response.to.have.status(200);\r\n\r\n    const data = pm.response.json();\r\n    pm.expect(data.token).to.be.a(\"string\").and.not.empty;\r\n\r\n    pm.collectionVariables.set(\"backofficeToken\", data.token);\r\n});"
+              "pm.test(\"Status is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Keycloak returns an access token\", function () {",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.collectionVariables.set(\"adminToken\", data.access_token);",
+              "});"
             ]
           }
         }
       ],
       "request": {
+        "auth": {
+          "type": "noauth"
+        },
         "method": "POST",
-        "header": [],
-        "body": {
-          "mode": "raw",
-          "raw": "{\r\n  \"username\": \"backoffice\",\r\n  \"password\": \"backoffice123\"\r\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
           }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "client_id",
+              "value": "aisafe-web"
+            },
+            {
+              "key": "username",
+              "value": "admin"
+            },
+            {
+              "key": "password",
+              "value": "{{adminPassword}}"
+            }
+          ]
         },
         "url": {
-          "raw": "https://localhost:7979/api/auth/login",
-          "protocol": "https",
+          "raw": "{{keycloakTokenUrl}}",
           "host": [
-            "localhost"
-          ],
-          "port": "7979",
-          "path": [
-            "api",
-            "auth",
-            "login"
+            "{{keycloakTokenUrl}}"
           ]
         }
-      },
-      "response": []
+      }
     },
     {
-      "name": "Setup - Login - Technician",
+      "name": "Setup - Keycloak token - engineer",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"Technician login returns a token\", function () {\r\n    pm.response.to.have.status(200);\r\n\r\n    const data = pm.response.json();\r\n    pm.expect(data.token).to.be.a(\"string\").and.not.empty;\r\n    pm.collectionVariables.set(\"technicianToken\", data.token);\r\n});"
+              "pm.test(\"Status is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Keycloak returns an access token\", function () {",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.collectionVariables.set(\"engineerToken\", data.access_token);",
+              "});"
             ]
           }
         }
       ],
       "request": {
+        "auth": {
+          "type": "noauth"
+        },
         "method": "POST",
-        "header": [],
-        "body": {
-          "mode": "raw",
-          "raw": "{\r\n  \"username\": \"technician\",\r\n  \"password\": \"technician123\"\r\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
           }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "client_id",
+              "value": "aisafe-web"
+            },
+            {
+              "key": "username",
+              "value": "engineer"
+            },
+            {
+              "key": "password",
+              "value": "{{engineerPassword}}"
+            }
+          ]
         },
         "url": {
-          "raw": "https://localhost:7979/api/auth/login",
-          "protocol": "https",
+          "raw": "{{keycloakTokenUrl}}",
           "host": [
-            "localhost"
-          ],
-          "port": "7979",
-          "path": [
-            "api",
-            "auth",
-            "login"
+            "{{keycloakTokenUrl}}"
           ]
         }
-      },
-      "response": []
+      }
     },
     {
-      "name": "Setup - Login - Supervisor",
+      "name": "Setup - Keycloak token - planner",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"Supervisor login returns a token\", function () {\r\n    pm.response.to.have.status(200);\r\n\r\n    const data = pm.response.json();\r\n    pm.expect(data.token).to.be.a(\"string\").and.not.empty;\r\n\r\n    pm.collectionVariables.set(\"supervisorToken\", data.token);\r\n});"
+              "pm.test(\"Status is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Keycloak returns an access token\", function () {",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.collectionVariables.set(\"plannerToken\", data.access_token);",
+              "});"
             ]
           }
         }
       ],
       "request": {
+        "auth": {
+          "type": "noauth"
+        },
         "method": "POST",
-        "header": [],
-        "body": {
-          "mode": "raw",
-          "raw": "{\r\n  \"username\": \"supervisor\",\r\n  \"password\": \"supervisor123\"\r\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
           }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "client_id",
+              "value": "aisafe-web"
+            },
+            {
+              "key": "username",
+              "value": "planner"
+            },
+            {
+              "key": "password",
+              "value": "{{plannerPassword}}"
+            }
+          ]
         },
         "url": {
-          "raw": "https://localhost:7979/api/auth/login",
-          "protocol": "https",
+          "raw": "{{keycloakTokenUrl}}",
           "host": [
-            "localhost"
-          ],
-          "port": "7979",
-          "path": [
-            "api",
-            "auth",
-            "login"
+            "{{keycloakTokenUrl}}"
           ]
         }
-      },
-      "response": []
+      }
     },
     {
-      "name": "Setup - Login - ATCC",
+      "name": "Setup - Keycloak token - auditor",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.collectionVariables.unset(\"atccToken\");\r\n\r\npm.test(\"ATCC login returns a token\", function () {\r\n    pm.response.to.have.status(200);\r\n\r\n    const data = pm.response.json();\r\n    pm.expect(data.token).to.be.a(\"string\").and.not.empty;\r\n\r\n    pm.collectionVariables.set(\"atccToken\", data.token);\r\n});"
+              "pm.test(\"Status is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Keycloak returns an access token\", function () {",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.collectionVariables.set(\"auditorToken\", data.access_token);",
+              "});"
             ]
           }
         }
       ],
       "request": {
+        "auth": {
+          "type": "noauth"
+        },
         "method": "POST",
-        "header": [],
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
         "body": {
-          "mode": "raw",
-          "raw": "{\r\n    \"username\": \"atcc\",\r\n    \"password\": \"atcc123\"\r\n}",
-          "options": {
-            "raw": {
-              "language": "json"
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "client_id",
+              "value": "aisafe-web"
+            },
+            {
+              "key": "username",
+              "value": "auditor"
+            },
+            {
+              "key": "password",
+              "value": "{{auditorPassword}}"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{keycloakTokenUrl}}",
+          "host": [
+            "{{keycloakTokenUrl}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "WP4 - Keycloak roles (401 / 403 / 200)",
+      "item": [
+        {
+          "name": "Keycloak - wrong password - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "aisafe-web"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "wrong-password"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakTokenUrl}}",
+              "host": [
+                "{{keycloakTokenUrl}}"
+              ]
             }
           }
         },
-        "url": {
-          "raw": "https://localhost:7979/api/auth/login",
-          "protocol": "https",
-          "host": [
-            "localhost"
+        {
+          "name": "Keycloak - unknown client - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
           ],
-          "port": "7979",
-          "path": [
-            "api",
-            "auth",
-            "login"
-          ]
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "no-such-client"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakTokenUrl}}",
+              "host": [
+                "{{keycloakTokenUrl}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Expired-looking token is rejected - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://localhost:7979/api/flights",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Engineer creates a model (ADMIN only) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://localhost:7979/api/catalog/model",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "catalog",
+                "model"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{engineerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modelName\": \"PM-Forbidden\",\n  \"manufacturer\": \"Airbus\",\n  \"modelImage\": [],\n  \"specs\": {\n    \"fuelCapacityLiters\": 24210,\n    \"maximumRangeKm\": 6150,\n    \"cruisingSpeedKph\": 828,\n    \"standardSeatingCapacity\": 180\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "Planner reads route utilization (ADMIN/AUDITOR) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://localhost:7979/api/flights/reports/route-utilization",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "flights",
+                "reports",
+                "route-utilization"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{plannerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Auditor reads route utilization - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://localhost:7979/api/flights/reports/route-utilization",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "flights",
+                "reports",
+                "route-utilization"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auditorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Auditor reads aircraft list - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://localhost:7979/api/hangar/aircraft",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "hangar",
+                "aircraft"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auditorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Auditor creates a route (read-only role) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://localhost:7979/api/routes",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "routes"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auditorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origin\": \"LIS\",\n  \"destination\": \"OPO\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Engineer reads ongoing maintenance - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://localhost:7979/api/maintenance/ongoing",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "maintenance",
+                "ongoing"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{engineerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Planner reads ongoing maintenance (engineer only) - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://localhost:7979/api/maintenance/ongoing",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "maintenance",
+                "ongoing"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{plannerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin reads ongoing maintenance - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://localhost:7979/api/maintenance/ongoing",
+              "host": [
+                "https://localhost:7979"
+              ],
+              "path": [
+                "api",
+                "maintenance",
+                "ongoing"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
         }
-      },
-      "response": []
+      ]
     },
     {
       "name": "US101 - Create Model - Success",
@@ -340,7 +915,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -391,7 +966,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -442,7 +1017,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -493,7 +1068,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -544,7 +1119,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -587,7 +1162,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -630,7 +1205,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -686,7 +1261,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -742,7 +1317,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -798,7 +1373,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -854,7 +1429,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -906,7 +1481,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -958,7 +1533,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -1001,7 +1576,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -1053,7 +1628,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1104,7 +1679,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1155,7 +1730,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1211,7 +1786,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1254,7 +1829,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1297,7 +1872,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1348,7 +1923,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1390,7 +1965,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1433,7 +2008,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{technicianToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1486,7 +2061,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{supervisorToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1528,7 +2103,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -1577,7 +2152,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -1626,7 +2201,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{supervisorToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1668,7 +2243,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -1710,7 +2285,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -1762,7 +2337,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{supervisorToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1805,7 +2380,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{supervisorToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1854,7 +2429,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{supervisorToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1903,7 +2478,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{supervisorToken}}",
+              "value": "{{engineerToken}}",
               "type": "string"
             }
           ]
@@ -1946,7 +2521,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -1990,7 +2565,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2023,7 +2598,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2073,7 +2648,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2119,7 +2694,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2150,7 +2725,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2194,7 +2769,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2240,7 +2815,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2272,7 +2847,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2317,7 +2892,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2358,7 +2933,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2389,7 +2964,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2426,7 +3001,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2478,7 +3053,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2510,7 +3085,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2542,7 +3117,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2586,7 +3161,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2618,7 +3193,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2663,7 +3238,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2694,7 +3269,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2734,7 +3309,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2772,7 +3347,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{atccToken}}",
+              "value": "{{plannerToken}}",
               "type": "string"
             }
           ]
@@ -2822,6 +3397,16 @@
               "value": "OPO"
             }
           ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{plannerToken}}",
+              "type": "string"
+            }
+          ]
         }
       },
       "response": []
@@ -2834,7 +3419,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2871,7 +3456,7 @@
           "bearer": [
             {
               "key": "token",
-              "value": "{{backofficeToken}}",
+              "value": "{{adminToken}}",
               "type": "string"
             }
           ]
@@ -2903,27 +3488,7 @@
   ],
   "variable": [
     {
-      "key": "token",
-      "value": ""
-    },
-    {
-      "key": "technicianToken",
-      "value": ""
-    },
-    {
       "key": "templateId",
-      "value": ""
-    },
-    {
-      "key": "supervisorToken",
-      "value": ""
-    },
-    {
-      "key": "backofficeToken",
-      "value": ""
-    },
-    {
-      "key": "atccToken",
       "value": ""
     },
     {
@@ -2932,6 +3497,42 @@
     },
     {
       "key": "maintenanceRecordId",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "plannerToken",
+      "value": ""
+    },
+    {
+      "key": "engineerToken",
+      "value": ""
+    },
+    {
+      "key": "auditorToken",
+      "value": ""
+    },
+    {
+      "key": "keycloakTokenUrl",
+      "value": "http://localhost:8180/realms/aisafe/protocol/openid-connect/token"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "plannerPassword",
+      "value": ""
+    },
+    {
+      "key": "engineerPassword",
+      "value": ""
+    },
+    {
+      "key": "auditorPassword",
       "value": ""
     }
   ]
