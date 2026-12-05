@@ -3,21 +3,21 @@
 Microservices architecture monorepo for the _Sistemas Distribuídos_ (SIDIS) course project.
 
 ## Service Ports
-| **Service**                    | **HTTP Ports**                                     | **gRPC Ports**  |
-|--------------------------------|----------------------------------------------------|-----------------|
-| **`haproxy`** (entry point)    | `443` (API), `8404` (stats)                        |                 |
-| **`discovery-service`**        | `8761 - 8762`                                      |                 |
-| **`APIgateway`**               | `7979 - 7980`                                      |                 |
-| **`aircraft-service`**         | `8081 - 8090`                                      | `10081 - 10090` |
-| **`airport-service`**          | `8091 - 8100`                                      |                 |
-| **`flight-service`**           | `8111 - 8120`                                      |                 |
-| **`maintenance-service`**      | `8121 - 8130`                                      | `10121 - 10130` |
-| **`route-service`**            | `8131 - 8140`                                      | `10131 - 10140` |
-| **`postgresql`**               | `5432`                                             |                 |
-| **`rabbitmq`**                 | `5672 - 5674` (AMQP), `15672 - 15674` (management) |                 |
-| **`redis`**                    | `6379 - 6393` (3 nodes per service)                |                 |
-| **`keycloak`** (OAuth2 / OIDC) | `8180`                                             |                 |
-| **`prometheus`**               | `9090`                                             |                 |
+| **Service** | **Ports** |
+|-------------|-----------|
+| **`haproxy`** (entry point) | `443` (API), `8404` (stats) |
+| **`discovery-service`** | `8761 - 8762` |
+| **`APIgateway`** | `7979 - 7980` |
+| **`aircraft-service`** | `8081 - 8090` |
+| **`airport-service`** | `8091 - 8100` |
+| **`flight-service`** | `8111 - 8120` |
+| **`maintenance-service`** | `8121 - 8130` |
+| **`route-service`** | `8131 - 8140` |
+| **`postgresql`** | `5432` |
+| **`rabbitmq`** | `5672 - 5674` (AMQP), `15672 - 15674` (management) |
+| **`redis`** | `6379 - 6393` (3 nodes per service) |
+| **`keycloak`** (OAuth2 / OIDC) | `8180` |
+| **`prometheus`** | `9090` |
 
 Every service runs two instances (first two ports of its range); Keycloak runs once, on PC1. Full matrix: [docs/global-network-and-ports.md](docs/global-network-and-ports.md).
 
