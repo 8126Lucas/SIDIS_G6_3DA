@@ -36,13 +36,14 @@ class SfoSagaInstanceTest {
     }
 
     @Test
-    void aircraftRejectionMarksCompensationRequired() {
+    void aircraftRejectionGoesThroughSlotCompensation() {
         saga.routeValidated();
         saga.slotReserved();
-        saga.compensationRequired("TURNAROUND");
-        assertEquals(SagaState.COMPENSATION_REQUIRED, saga.getState());
+        saga.startSlotCompensation("TURNAROUND");
+        assertEquals(SagaState.COMPENSATING_SLOT, saga.getState());
+        saga.reject("ignored, first reason is kept");
+        assertEquals(SagaState.REJECTED, saga.getState());
         assertEquals("TURNAROUND", saga.getFailureReason());
-        assertTrue(saga.getState().isTerminal());
     }
 
     @Test
@@ -59,8 +60,8 @@ class SfoSagaInstanceTest {
     }
 
     @Test
-    void sagaNeedingCompensationExpectsNothing() {
-        saga.compensationRequired("CURFEW");
+    void terminalSagaExpectsNothing() {
+        saga.reject("CURFEW");
         for (SagaMessageType type : SagaMessageType.values()) {
             assertFalse(saga.expects(type));
         }
@@ -69,8 +70,8 @@ class SfoSagaInstanceTest {
     @Test
     void invalidTransitionIsRefused() {
         assertThrows(IllegalStateException.class, () -> saga.complete());
-        saga.compensationRequired("CURFEW");
-        assertThrows(IllegalStateException.class, () -> saga.compensationRequired("again"));
+        saga.reject("CURFEW");
+        assertThrows(IllegalStateException.class, () -> saga.reject("again"));
     }
 
     @Test

@@ -18,7 +18,7 @@ import java.util.UUID;
 
 /**
  * v3 entry point of the SFO Saga. Because the Saga is asynchronous, creating a flight answers
- * 202 Accepted with the location of the Saga status; the client polls it until COMPLETED or COMPENSATION_REQUIRED.
+ * 202 Accepted with the location of the Saga status; the client polls it until COMPLETED or REJECTED.
  * The synchronous v2 endpoint (POST /api/flights/scheduled) stays available until WP5 deprecates it.
  */
 @RestController

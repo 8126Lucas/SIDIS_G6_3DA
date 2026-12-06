@@ -9,7 +9,7 @@ import java.util.UUID;
 /**
  * Persisted state of one SFO Saga instance (table {@code sfo_saga}, in the flight database shared by all
  * flight-service replicas). Because the state is in the database, any replica can process the next reply
- * and a replica that restarts can resume the Saga.
+ * and a replica that restarts can resume or compensate the Saga.
  *
  * <p>{@code @Version} gives optimistic locking: if two replicas handle replies for the same Saga at the
  * same time, only one commit succeeds and the other message is redelivered.</p>
@@ -101,7 +101,8 @@ public class SfoSagaInstance {
                     reply == SagaMessageType.SLOT_RESERVED || reply == SagaMessageType.SLOT_REJECTED;
             case AWAITING_AIRCRAFT ->
                     reply == SagaMessageType.AIRCRAFT_RESERVED || reply == SagaMessageType.AIRCRAFT_REJECTED;
-            case COMPENSATION_REQUIRED, COMPLETED -> false;
+            case COMPENSATING_SLOT -> reply == SagaMessageType.SLOT_RELEASED;
+            case COMPLETED, REJECTED -> false;
         };
     }
 
@@ -120,16 +121,21 @@ public class SfoSagaInstance {
         moveTo(SagaState.AWAITING_AIRCRAFT, SagaState.COMPLETED);
     }
 
-    /**
-     * A participant rejected its step (or never answered before the pivot). The reason is kept and the
-     * Saga stops here; the compensating transactions are executed in issue #53.
-     */
-    public void compensationRequired(String reason) {
-        if (!SagaState.ACTIVE.contains(state)) {
+    /** T3 failed after T2b reserved a slot: the slot must be released before rejecting the flight. */
+    public void startSlotCompensation(String reason) {
+        moveTo(SagaState.AWAITING_AIRCRAFT, SagaState.COMPENSATING_SLOT);
+        this.failureReason = reason;
+    }
+
+    /** Final failure state; the flight (T1) is compensated by the orchestrator in the same transaction. */
+    public void reject(String reason) {
+        if (state.isTerminal()) {
             throw new IllegalStateException("Saga " + sagaId + " is already " + state);
         }
-        this.failureReason = reason;
-        this.state = SagaState.COMPENSATION_REQUIRED;
+        if (this.failureReason == null) {
+            this.failureReason = reason;
+        }
+        this.state = SagaState.REJECTED;
         touch();
     }
 

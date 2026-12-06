@@ -6,7 +6,7 @@
 
 **Author:** Gustavo Abrantes (1231121)
 
-**Domain:** flight-service, route-service, airport-service, aircraft-service (WP1 a, issue #51)
+**Domain:** flight-service, route-service, airport-service, aircraft-service (WP1 a, issues #51 and #53)
 
 ## Context
 Scheduling a flight operation changes data owned by several services (flight, route, airport, aircraft),
@@ -20,7 +20,7 @@ are two services (`route-service` and `airport-service`).
 ## Decision
 1. **Orchestration** in `flight-service` (`SfoSagaOrchestrator`), with the following steps:
 
-   | Step | Service | Action | Type | Compensation (#53) |
+   | Step | Service | Action | Type | Compensation |
    |---|---|---|---|---|
    | T1 | flight | create flight `PENDING` | compensable | flight → `REJECTED` |
    | T2a | route | route is active | read-only | none |
@@ -44,11 +44,18 @@ are two services (`route-service` and `airport-service`).
 4. **State:** table `sfo_saga` in the flight database, shared by the flight-service replicas, with
    `@Version` optimistic locking. A command is sent only after the commit. A scheduled job resends the
    pending command of Sagas without a reply after 30 s, and gives up after 5 attempts. Giving up only happens
-   before the pivot; during T3 the job keeps retrying.
+   before the pivot; during T3 and during compensations the job keeps retrying.
 
-5. **Failures (scope of this issue):** a rejection, or giving up before the pivot, moves the Saga to
-   `COMPENSATION_REQUIRED` with the reason, and the flight stays `PENDING`. The compensating transactions
-   in the table above are implemented in #53.
+5. **Compensations (#53)** run in reverse order of the completed steps:
+   - `ROUTE_REJECTED` / `SLOT_REJECTED` (e.g. R0 curfew): nothing was reserved, only T1 is compensated
+     (flight → `REJECTED`, Saga → `REJECTED`).
+   - `AIRCRAFT_REJECTED` (pivot failed): Saga → `COMPENSATING_SLOT`, command `RELEASE_SLOT`; after
+     `SLOT_RELEASED` the flight and the Saga become `REJECTED`.
+   - No reply to `RESERVE_SLOT` after the maximum attempts: `RELEASE_SLOT` is sent anyway (the slot may
+     have been reserved and the reply lost; the participant treats an unknown `sagaId` as a no-op) and the
+     flight is rejected.
+   - The flight is never deleted; `REJECTED` keeps the outcome auditable. The first failure reason is kept.
+   - Compensations are retriable and must be idempotent by `sagaId` in the participants.
 
 6. **API:** `POST /api/v3/flights` answers `202 Accepted` with `Location: /api/v3/flights/sagas/{sagaId}`.
 
@@ -67,3 +74,11 @@ are two services (`route-service` and `airport-service`).
 - The client must poll the Saga status (eventual consistency, visible `PENDING` state).
 - Participants must implement idempotent handlers keyed by `sagaId` (issues of T2a, T2b and T3) and declare
   their queues with the same arguments.
+- Countermeasures for the lack of isolation between concurrent Sagas (WP1 c), since intermediate states
+  are visible to other Sagas:
+  - **Semantic lock:** the flight stays `PENDING` and the slot is held under the `sagaId` until the Saga
+    ends, so other Sagas and queries can tell it is not confirmed.
+  - **Version check:** optimistic concurrency (`@Version` / expected version on the aircraft event stream),
+    so two Sagas competing for the same aircraft with overlapping windows can never both succeed.
+  - Compensations only undo what this Saga reserved (identified by `sagaId`).
+- `RELEASE_SLOT` / `SLOT_RELEASED` must be implemented by airport-service (its own issue).

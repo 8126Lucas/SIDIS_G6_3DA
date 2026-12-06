@@ -87,6 +87,11 @@ public class SagaMessagingConfig {
     }
 
     @Bean
+    public Binding airportReleaseSlotBinding() {
+        return bindCommand(airportCommandQueue(), SagaMessageType.RELEASE_SLOT);
+    }
+
+    @Bean
     public Binding aircraftReserveBinding() {
         return bindCommand(aircraftCommandQueue(), SagaMessageType.RESERVE_AIRCRAFT);
     }

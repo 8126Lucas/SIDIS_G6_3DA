@@ -95,32 +95,61 @@ class SfoSagaOrchestratorTest {
     // ---------------------------------------------------------------- failure paths
 
     @Test
-    void slotRejectedByCurfewMarksCompensationRequired() {
+    void slotRejectedByCurfewRejectsFlightWithoutOtherCompensation() {
         SfoSagaInstance saga = startedSaga();
         orchestrator.handleReply(reply(saga, SagaMessageType.ROUTE_VALIDATED));
-        clearInvocations(commandPublisher);
 
         orchestrator.handleReply(reply(saga, SagaMessageType.SLOT_REJECTED, "CURFEW"));
 
-        assertEquals(SagaState.COMPENSATION_REQUIRED, saga.getState());
+        assertEquals(SagaState.REJECTED, saga.getState());
         assertEquals("CURFEW", saga.getFailureReason());
+        assertEquals(FlightStatus.REJECTED, flight.getFlightStatus());
+        assertNotEquals(SagaMessageType.RELEASE_SLOT, lastCommand().type());
+    }
+
+    @Test
+    void aircraftRejectedReleasesSlotThenRejectsFlight() {
+        SfoSagaInstance saga = startedSaga();
+        orchestrator.handleReply(reply(saga, SagaMessageType.ROUTE_VALIDATED));
+        orchestrator.handleReply(reply(saga, SagaMessageType.SLOT_RESERVED));
+
+        orchestrator.handleReply(reply(saga, SagaMessageType.AIRCRAFT_REJECTED, "TURNAROUND"));
+        assertEquals(SagaState.COMPENSATING_SLOT, saga.getState());
+        assertEquals(SagaMessageType.RELEASE_SLOT, lastCommand().type());
         assertEquals(FlightStatus.PENDING, flight.getFlightStatus());
+
+        orchestrator.handleReply(reply(saga, SagaMessageType.SLOT_RELEASED));
+        assertEquals(SagaState.REJECTED, saga.getState());
+        assertEquals("TURNAROUND", saga.getFailureReason());
+        assertEquals(FlightStatus.REJECTED, flight.getFlightStatus());
+    }
+
+    @Test
+    void routeRejectedRejectsFlightWithReasonFallback() {
+        SfoSagaInstance saga = startedSaga();
+        clearInvocations(commandPublisher);
+
+        orchestrator.handleReply(reply(saga, SagaMessageType.ROUTE_REJECTED));
+
+        assertEquals(SagaState.REJECTED, saga.getState());
+        assertEquals("ROUTE_REJECTED", saga.getFailureReason());
+        assertEquals(FlightStatus.REJECTED, flight.getFlightStatus());
         verifyNoInteractions(commandPublisher);
     }
 
     @Test
-    void aircraftRejectedMarksCompensationRequired() {
+    void giveUpWhileCompensatingKeepsReleasingSlot() {
         SfoSagaInstance saga = startedSaga();
         orchestrator.handleReply(reply(saga, SagaMessageType.ROUTE_VALIDATED));
         orchestrator.handleReply(reply(saga, SagaMessageType.SLOT_RESERVED));
+        orchestrator.handleReply(reply(saga, SagaMessageType.AIRCRAFT_REJECTED, "TURNAROUND"));
         clearInvocations(commandPublisher);
 
-        orchestrator.handleReply(reply(saga, SagaMessageType.AIRCRAFT_REJECTED, "TURNAROUND"));
+        orchestrator.giveUp(saga.getSagaId());
 
-        assertEquals(SagaState.COMPENSATION_REQUIRED, saga.getState());
-        assertEquals("TURNAROUND", saga.getFailureReason());
+        assertEquals(SagaState.COMPENSATING_SLOT, saga.getState());
+        assertEquals(SagaMessageType.RELEASE_SLOT, lastCommand().type());
         assertEquals(FlightStatus.PENDING, flight.getFlightStatus());
-        verifyNoInteractions(commandPublisher);
     }
 
     // ---------------------------------------------------------------- duplicates / recovery
@@ -150,16 +179,14 @@ class SfoSagaOrchestratorTest {
     }
 
     @Test
-    void giveUpWhileWaitingForSlotMarksCompensationRequired() {
+    void giveUpWhileWaitingForSlotReleasesItAndRejects() {
         SfoSagaInstance saga = startedSaga();
         orchestrator.handleReply(reply(saga, SagaMessageType.ROUTE_VALIDATED));
-        clearInvocations(commandPublisher);
 
         orchestrator.giveUp(saga.getSagaId());
 
-        assertEquals(SagaState.COMPENSATION_REQUIRED, saga.getState());
-        assertEquals("TIMEOUT_SLOT_RESERVATION", saga.getFailureReason());
-        verifyNoInteractions(commandPublisher);
+        assertEquals(SagaState.REJECTED, saga.getState());
+        assertEquals(SagaMessageType.RELEASE_SLOT, lastCommand().type());
     }
 
     @Test

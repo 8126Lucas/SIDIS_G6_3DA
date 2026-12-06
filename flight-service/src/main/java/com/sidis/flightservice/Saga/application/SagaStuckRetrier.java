@@ -16,7 +16,7 @@ import java.time.Instant;
 /**
  * Finds Sagas that have been waiting for a reply for too long (lost command, lost reply, participant or
  * broker down, orchestrator replica restarted) and resends the pending command or gives up.
- * This is what allows a restarted replica to resume a Saga.
+ * This is what allows a restarted replica to resume or compensate a Saga.
  *
  * <p>Several replicas may run this job at the same time: duplicate commands are harmless because
  * participants are idempotent by sagaId, and optimistic-lock conflicts on the Saga row are ignored.</p>

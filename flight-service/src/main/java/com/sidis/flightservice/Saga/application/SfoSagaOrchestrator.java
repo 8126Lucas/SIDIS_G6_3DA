@@ -31,9 +31,9 @@ import java.util.UUID;
  * Orchestrator of the "Schedule Flight Operation" (SFO) Saga.
  *
  * <pre>
- * T1  flight-service    create flight PENDING                         compensable (#53)
+ * T1  flight-service    create flight PENDING                         compensable (flight → REJECTED)
  * T2a route-service     route is active                               read-only, nothing to compensate
- * T2b airport-service   certification + R0 curfew + reserve slot      compensable (#53)
+ * T2b airport-service   certification + R0 curfew + reserve slot      compensable (RELEASE_SLOT)
  * T3  aircraft-service  reserve aircraft (36 min turnaround, no maintenance)   PIVOT
  * T4  flight-service    flight → SCHEDULED                            retriable (local)
  * </pre>
@@ -41,9 +41,9 @@ import java.util.UUID;
  * Every public method is one local transaction: it changes the Saga (and possibly the flight) and
  * registers the next command, which is only sent after the commit.
  *
- * <p>Scope of #51: forward path and failure detection. When a step fails the Saga moves to
- * {@code COMPENSATION_REQUIRED} with the reason and the flight stays {@code PENDING}; the compensating
- * transactions (release slot, flight REJECTED) are added in #53.</p>
+ * <p>Compensations (#53) run in reverse order of the completed steps: a failure before the pivot only
+ * compensates T1 (flight REJECTED); a failure in T3 first releases the slot (T2b) and only after
+ * SLOT_RELEASED rejects the flight. The flight is never deleted, so the outcome stays auditable.</p>
  */
 @Service
 public class SfoSagaOrchestrator {
@@ -135,6 +135,9 @@ public class SfoSagaOrchestrator {
         }
 
         String reason = reply.payloadString("reason");
+        if (reason == null) {
+            reason = reply.type().name();
+        }
         switch (reply.type()) {
             case ROUTE_VALIDATED -> {
                 saga.routeValidated();
@@ -151,8 +154,14 @@ public class SfoSagaOrchestrator {
                 publishReadModel(flight);
                 saga.complete();
             }
-            case ROUTE_REJECTED, SLOT_REJECTED, AIRCRAFT_REJECTED ->
-                    markCompensationRequired(saga, reason != null ? reason : reply.type().name());
+            case ROUTE_REJECTED, SLOT_REJECTED ->              // nothing reserved yet: compensate T1 only
+                    rejectFlight(saga, reason);
+            case AIRCRAFT_REJECTED -> {                         // pivot failed: undo T2b, then T1
+                saga.startSlotCompensation(reason);
+                sendCurrentCommand(saga);                       // → RELEASE_SLOT
+            }
+            case SLOT_RELEASED ->
+                    rejectFlight(saga, saga.getFailureReason());
             default -> throw new IllegalArgumentException("Not a reply: " + reply.type());
         }
         sagaRepository.save(saga);
@@ -179,17 +188,22 @@ public class SfoSagaOrchestrator {
     /**
      * A participant never answered after the maximum number of attempts.
      * <ul>
-     *   <li>before the pivot: the Saga needs compensation (executed in #53);</li>
-     *   <li>waiting for T3 (pivot): keep retrying, never give up, because giving up could leave an
-     *       aircraft reserved for a flight that does not exist.</li>
+     *   <li>before the slot was confirmed: release it anyway (no-op if it was never reserved) and reject;</li>
+     *   <li>waiting for T3 (pivot) or for a compensation: keep retrying, never give up, because giving up
+     *       could leave an aircraft or a slot reserved for a flight that does not exist.</li>
      * </ul>
      */
     @Transactional
     public void giveUp(UUID sagaId) {
         sagaRepository.findById(sagaId).ifPresent(saga -> {
             switch (saga.getState()) {
-                case AWAITING_ROUTE_VALIDATION -> markCompensationRequired(saga, "TIMEOUT_ROUTE_VALIDATION");
-                case AWAITING_SLOT -> markCompensationRequired(saga, "TIMEOUT_SLOT_RESERVATION");
+                case AWAITING_ROUTE_VALIDATION -> rejectFlight(saga, "TIMEOUT_ROUTE_VALIDATION");
+                case AWAITING_SLOT -> {
+                    // the slot may have been reserved and the reply lost: release it by sagaId
+                    commandPublisher.sendAfterCommit(SagaMessage.of(saga.getSagaId(), saga.getFlightId(),
+                            SagaMessageType.RELEASE_SLOT, saga.getPrincipal(), Map.of("sagaId", saga.getSagaId())));
+                    rejectFlight(saga, "TIMEOUT_SLOT_RESERVATION");
+                }
                 default -> {
                     resendCurrentCommand(sagaId);
                     return;
@@ -209,10 +223,14 @@ public class SfoSagaOrchestrator {
     // helpers
     // =====================================================================================
 
-    /** Failure detected: record it. The flight stays PENDING until the compensations of #53 run. */
-    private void markCompensationRequired(SfoSagaInstance saga, String reason) {
-        saga.compensationRequired(reason);
-        log.warn("SFO saga needs compensation sagaId={} flightId={} reason={} (compensations: #53)",
+    /** Compensation of T1: the flight is never deleted, it becomes REJECTED. */
+    private void rejectFlight(SfoSagaInstance saga, String reason) {
+        Flight flight = loadFlight(saga);
+        flight.reject();
+        flightRepository.save(flight);
+        publishReadModel(flight);
+        saga.reject(reason);
+        log.info("SFO saga rejected sagaId={} flightId={} reason={}",
                 saga.getSagaId(), saga.getFlightId(), reason);
     }
 
@@ -230,7 +248,9 @@ public class SfoSagaOrchestrator {
                     "registrationNumber", saga.getAircraftRegistration(),
                     "windowStart", saga.getWindowStart().toString(),
                     "windowEnd", saga.getWindowEnd().toString()));
-            case COMPENSATION_REQUIRED, COMPLETED -> null;
+            case COMPENSATING_SLOT -> command(saga, SagaMessageType.RELEASE_SLOT,
+                    Map.of("sagaId", saga.getSagaId()));
+            case COMPLETED, REJECTED -> null;
         };
         if (command != null) {
             saga.commandSent();

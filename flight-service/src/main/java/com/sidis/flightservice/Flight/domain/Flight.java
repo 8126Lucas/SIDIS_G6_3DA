@@ -70,6 +70,15 @@ public class Flight {
         this.flightStatus = FlightStatus.SCHEDULED;
     }
 
+    /** Compensation of T1 (SFO Saga). The flight is kept for audit, only its status changes. Idempotent. */
+    public void reject() {
+        if (flightStatus == FlightStatus.REJECTED) return;
+        if (flightStatus != FlightStatus.PENDING) {
+            throw new IllegalStateException("Only a PENDING flight can be rejected, current: " + flightStatus);
+        }
+        this.flightStatus = FlightStatus.REJECTED;
+    }
+
     public void updateAircraft(AircraftReference aircraft) {
         if (aircraft == null) {
             throw new IllegalArgumentException(

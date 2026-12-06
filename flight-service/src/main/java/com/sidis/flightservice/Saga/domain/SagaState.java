@@ -9,25 +9,23 @@ import java.util.Set;
  * <pre>
  * T1 ─► AWAITING_ROUTE_VALIDATION ─RouteValidated─► AWAITING_SLOT ─SlotReserved─► AWAITING_AIRCRAFT ─AircraftReserved─► COMPLETED (T4)
  *              │ RouteRejected                         │ SlotRejected                    │ AircraftRejected
- *              └───────────────────────────────────────┴─────────────────────────────────┴──► COMPENSATION_REQUIRED
+ *              ▼                                       ▼                                 ▼
+ *          REJECTED  ◄──────────────────────────── REJECTED  ◄──SlotReleased──  COMPENSATING_SLOT
  * </pre>
- *
- * {@code COMPENSATION_REQUIRED} records that a step failed and the Saga must be compensated; the
- * compensating transactions themselves (release slot, reject flight) are implemented in issue #53.
  */
 public enum SagaState {
     AWAITING_ROUTE_VALIDATION,
     AWAITING_SLOT,
     AWAITING_AIRCRAFT,
-    COMPENSATION_REQUIRED,
-    COMPLETED;
+    COMPENSATING_SLOT,
+    COMPLETED,
+    REJECTED;
 
     /** States in which the orchestrator is still waiting for a reply. */
     public static final Set<SagaState> ACTIVE =
-            EnumSet.of(AWAITING_ROUTE_VALIDATION, AWAITING_SLOT, AWAITING_AIRCRAFT);
+            EnumSet.of(AWAITING_ROUTE_VALIDATION, AWAITING_SLOT, AWAITING_AIRCRAFT, COMPENSATING_SLOT);
 
-    /** No more commands are sent by this orchestrator in these states. */
     public boolean isTerminal() {
-        return this == COMPLETED || this == COMPENSATION_REQUIRED;
+        return this == COMPLETED || this == REJECTED;
     }
 }
