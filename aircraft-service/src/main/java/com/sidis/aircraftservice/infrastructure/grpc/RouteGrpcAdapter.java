@@ -1,0 +1,83 @@
+package com.sidis.aircraftservice.infrastructure.grpc;
+
+import com.sidis.aircraftservice.infrastructure.client.RouteClient;
+import com.sidis.aircraftservice.infrastructure.client.RouteClientDTO;
+import com.sidis.aircraftservice.infrastructure.client.RouteRestClientService;
+import com.sidis.grpc.route.GetAllRoutesRequest;
+import com.sidis.grpc.route.GetAllRoutesResponse;
+import com.sidis.grpc.route.GetRouteByIdRequest;
+import com.sidis.grpc.route.RouteGrpcServiceGrpc;
+import com.sidis.grpc.route.RouteResponse;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import org.springframework.context.annotation.Primary;
+import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Retryable;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.concurrent.TimeUnit;
+
+@Component
+@Primary
+public class RouteGrpcAdapter implements RouteClient {
+    private static final String TARGET_SERVICE = "route-service";
+    private static final long DEADLINE_SECONDS = 3L;
+    private final EurekaGrpcChannelManager channelManager;
+    private final RouteRestClientService restFallback;
+
+    public RouteGrpcAdapter(EurekaGrpcChannelManager channelManager, RouteRestClientService restFallback) {
+        this.channelManager = channelManager;
+        this.restFallback = restFallback;
+    }
+
+    private RouteGrpcServiceGrpc.RouteGrpcServiceBlockingStub blockingStub() {
+        return RouteGrpcServiceGrpc.newBlockingStub(channelManager.getChannel(TARGET_SERVICE))
+                .withDeadlineAfter(DEADLINE_SECONDS, TimeUnit.SECONDS);
+    }
+
+    @Override
+    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    public List<RouteClientDTO> getAllRoutes() {
+        GetAllRoutesResponse response = blockingStub()
+                .getAllRoutes(GetAllRoutesRequest.getDefaultInstance());
+        return response.getRoutesList().stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    @Override
+    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    public RouteClientDTO getRouteById(Long routeId) {
+        try {
+            RouteResponse response = blockingStub()
+                    .getRouteById(GetRouteByIdRequest.newBuilder()
+                            .setRouteId(routeId)
+                            .build());
+            return toDto(response);
+        } catch (StatusRuntimeException e) {
+            if (e.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                throw new NoSuchElementException("Route not found: " + routeId, e);
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public List<RouteClientDTO> getRoutesByAircraft(String registration) {
+        return restFallback.getRoutesByAircraft(registration);
+    }
+
+    private RouteClientDTO toDto(RouteResponse proto) {
+        Integer requiredCapacity = proto.hasRequiredCapacity() ? proto.getRequiredCapacity() : null;
+        return new RouteClientDTO(
+                proto.getRouteId(),
+                proto.getRouteName(),
+                proto.getOriginAirportIata(),
+                proto.getDestinationAirportIata(),
+                proto.getDistanceKm(),
+                new RouteClientDTO.RouteRequirementsDTO(requiredCapacity)
+        );
+    }
+}

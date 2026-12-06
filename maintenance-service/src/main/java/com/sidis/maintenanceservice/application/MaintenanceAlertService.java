@@ -4,6 +4,7 @@ import com.sidis.maintenanceservice.UseCase;
 import com.sidis.maintenanceservice.domain.MaintenanceRecordRedis;
 import com.sidis.maintenanceservice.domain.MaintenanceStatus;
 import com.sidis.maintenanceservice.infrastructure.MaintenanceRecordQueryRepository;
+import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClientDTO;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
 
@@ -17,10 +18,10 @@ import java.util.Optional;
 @UseCase
 public class MaintenanceAlertService {
 
-    private final AircraftRestClientService aircraftClient;
+    private final AircraftClient aircraftClient;
     private final MaintenanceRecordQueryRepository maintenanceRecordRepository;
 
-    public MaintenanceAlertService(AircraftRestClientService aircraftClient, MaintenanceRecordQueryRepository maintenanceRecordRepository) {
+    public MaintenanceAlertService(AircraftClient aircraftClient, MaintenanceRecordQueryRepository maintenanceRecordRepository) {
         this.aircraftClient = aircraftClient;
         this.maintenanceRecordRepository = maintenanceRecordRepository;
     }

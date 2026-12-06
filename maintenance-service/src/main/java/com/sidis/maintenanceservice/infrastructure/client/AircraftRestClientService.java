@@ -9,7 +9,7 @@ import org.springframework.web.client.RestClient;
 import java.util.*;
 
 @Component
-public class AircraftRestClientService {
+public class AircraftRestClientService implements AircraftClient {
     private final RestClient aircraftClient;
 
     public AircraftRestClientService(RestClient.Builder globalBuilder) {
