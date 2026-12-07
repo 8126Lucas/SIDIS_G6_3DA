@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: application-config, namespace: sidis }
+data:
+  SPRING_PROFILES_ACTIVE: "docker"
+  EUREKA_URL_1: "http://discovery-node1:8761/eureka/"
+  EUREKA_URL_2: "http://discovery-node2:8762/eureka/"
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://discovery-node1:8761/eureka/,http://discovery-node2:8762/eureka/"
+  EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+  SPRING_RABBITMQ_ADDRESSES: "rabbitmq:5672"
+  KEYCLOAK_ISSUER_URI: "http://keycloak:8180/realms/aisafe"

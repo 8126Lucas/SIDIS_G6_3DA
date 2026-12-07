@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: airport-service, namespace: sidis }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: airport-service } }
+  template:
+    metadata: { labels: { app: airport-service } }
+    spec:
+      containers:
+        - name: airport-service
+          image: airport-service:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8091 }]
+          envFrom:
+            - configMapRef: { name: application-config }
+            - secretRef: { name: application-secret }
+            - secretRef: { name: database-secret }
+          env:
+            - { name: SERVER_PORT, value: "8091" }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - { name: EUREKA_INSTANCE_IP_ADDRESS, value: "$(POD_IP)" }
+            - { name: EUREKA_INSTANCE_INSTANCE_ID, value: "$(POD_IP):airport-service:8091" }
+            - name: SPRING_DATASOURCE_URL
+              valueFrom: { configMapKeyRef: { name: database-config, key: AIRPORT_DB_URL } }
+            - name: SPRING_REDIS_CLUSTER_NODES
+              valueFrom: { configMapKeyRef: { name: redis-config, key: AIRPORT_REDIS_NODES } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8091 }
+            periodSeconds: 5
+            failureThreshold: 48
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8091 }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8091 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: airport-service, namespace: sidis }
+spec:
+  type: ClusterIP
+  selector: { app: airport-service }
+  ports:
+    - { name: http, port: 8091, targetPort: 8091 }

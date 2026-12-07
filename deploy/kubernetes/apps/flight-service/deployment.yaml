@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: flight-service, namespace: sidis }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: flight-service } }
+  template:
+    metadata: { labels: { app: flight-service } }
+    spec:
+      containers:
+        - name: flight-service
+          image: flight-service:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8111 }]
+          envFrom:
+            - configMapRef: { name: application-config }
+            - secretRef: { name: application-secret }
+            - secretRef: { name: database-secret }
+          env:
+            - { name: SERVER_PORT, value: "8111" }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - { name: EUREKA_INSTANCE_IP_ADDRESS, value: "$(POD_IP)" }
+            - { name: EUREKA_INSTANCE_INSTANCE_ID, value: "$(POD_IP):flight-service:8111" }
+            - name: SPRING_DATASOURCE_URL
+              valueFrom: { configMapKeyRef: { name: database-config, key: FLIGHT_DB_URL } }
+            - name: SPRING_REDIS_CLUSTER_NODES
+              valueFrom: { configMapKeyRef: { name: redis-config, key: FLIGHT_REDIS_NODES } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8111 }
+            periodSeconds: 5
+            failureThreshold: 48
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8111 }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8111 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: flight-service, namespace: sidis }
+spec:
+  type: ClusterIP
+  selector: { app: flight-service }
+  ports:
+    - { name: http, port: 8111, targetPort: 8111 }

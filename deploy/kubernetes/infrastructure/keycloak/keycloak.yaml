@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: keycloak, namespace: sidis }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: keycloak } }
+  template:
+    metadata: { labels: { app: keycloak } }
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.0.7
+          args: ["start-dev", "--import-realm", "--http-port=8180"]
+          ports:
+            - { name: http, containerPort: 8180 }
+            - { name: management, containerPort: 9000 }
+          envFrom:
+            - secretRef: { name: application-secret }
+          env:
+            - { name: KC_HOSTNAME, value: "http://keycloak:8180" }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+          startupProbe:
+            httpGet: { path: /health/started, port: 9000 }
+            periodSeconds: 5
+            failureThreshold: 48
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 9000 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health/live, port: 9000 }
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { cpu: 1000m, memory: 1Gi }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: keycloak, namespace: sidis }
+spec:
+  selector: { app: keycloak }
+  ports: [{ name: http, port: 8180, targetPort: 8180 }]

@@ -1,0 +1,172 @@
+image:
+  registry: ""
+  tag: latest
+  pullPolicy: IfNotPresent
+
+config:
+  springProfile: docker
+  eurekaUrl1: http://discovery-node1:8761/eureka/
+  eurekaUrl2: http://discovery-node2:8762/eureka/
+  keycloakIssuerUri: http://keycloak:8180/realms/aisafe
+  keycloakHostname: http://keycloak:8180
+  rabbitmqAddresses: rabbitmq:5672
+
+secrets:
+  database:
+    POSTGRES_PASSWORD: sidis
+    SPRING_DATASOURCE_USERNAME: sidis
+    SPRING_DATASOURCE_PASSWORD: sidis
+  application:
+    AIRCRAFT_SERVICE_CLIENT_SECRET: dev-aircraft-secret
+    AIRPORT_SERVICE_CLIENT_SECRET: dev-airport-secret
+    FLIGHT_SERVICE_CLIENT_SECRET: dev-flight-secret
+    MAINTENANCE_SERVICE_CLIENT_SECRET: dev-maintenance-secret
+    ROUTE_SERVICE_CLIENT_SECRET: dev-route-secret
+    KC_BOOTSTRAP_ADMIN_USERNAME: admin
+    KC_BOOTSTRAP_ADMIN_PASSWORD: admin123
+    AISAFE_ADMIN_PASSWORD: admin123
+    AISAFE_PLANNER_PASSWORD: planner123
+    AISAFE_ENGINEER_PASSWORD: engineer123
+    AISAFE_AUDITOR_PASSWORD: auditor123
+
+defaults:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 150m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+# Serviços de negócio + gateway
+#   port      : porta HTTP(S) do serviço (a mesma em todas as réplicas)
+#   grpc      : true => expõe também a porta gRPC (port + 2000)
+#   scheme    : HTTP (omissão) ou HTTPS, usado nas probes
+#   db, redis : base de dados PostgreSQL e instância Redis do serviço
+#   secretKey : chave do client secret do Keycloak (em secrets.application)
+services:
+  aircraft-service:
+    port: 8081
+    grpc: true
+    db: aircraft_db
+    redis: aircraft
+    secretKey: AIRCRAFT_SERVICE_CLIENT_SECRET
+  airport-service:
+    port: 8091
+    db: airport_db
+    redis: airport
+    secretKey: AIRPORT_SERVICE_CLIENT_SECRET
+  flight-service:
+    port: 8111
+    db: flight_db
+    redis: flight
+    secretKey: FLIGHT_SERVICE_CLIENT_SECRET
+  maintenance-service:
+    port: 8121
+    grpc: true
+    db: maintenance_db
+    redis: maintenance
+    secretKey: MAINTENANCE_SERVICE_CLIENT_SECRET
+  route-service:
+    port: 8131
+    grpc: true
+    db: route_db
+    redis: route
+    secretKey: ROUTE_SERVICE_CLIENT_SECRET
+  api-gateway:
+    port: 7979
+    image: api-gateway
+    scheme: HTTPS
+  api-gateway2:
+    port: 7980
+    image: api-gateway
+    scheme: HTTPS
+
+
+# Eureka em 2 nós (peer replication): nome -> porta
+discovery:
+  nodes:
+    node1: 8761
+    node2: 8762
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+postgresql:
+  image: postgres:15-alpine
+  storage: 1Gi
+  databases:
+    - aircraft_db
+    - airport_db
+    - flight_db
+    - maintenance_db
+    - route_db
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+redis:
+  image: redis:7-alpine
+  instances: [aircraft, airport, flight, maintenance, route]
+  nodes: 3
+  storage: 256Mi
+  resources:
+    requests:
+      cpu: 25m
+      memory: 48Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+rabbitmq:
+  image: rabbitmq:3.12-management-alpine
+  user: guest
+  password: guest
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+keycloak:
+  image: quay.io/keycloak/keycloak:26.0.7
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+monitoring:
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  grafana:
+    image: grafana/grafana:11.2.0
+    adminUser: admin
+    adminPassword: admin123
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 384Mi

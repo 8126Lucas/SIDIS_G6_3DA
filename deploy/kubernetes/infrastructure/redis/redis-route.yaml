@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis-route, namespace: sidis }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: redis-route } }
+  template:
+    metadata: { labels: { app: redis-route } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports: [{ containerPort: 6379 }]
+          readinessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis-route, namespace: sidis }
+spec:
+  selector: { app: redis-route }
+  ports: [{ port: 6379 }]

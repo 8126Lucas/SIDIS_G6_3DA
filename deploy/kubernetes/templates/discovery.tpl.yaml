@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: discovery-${NODE}, namespace: sidis }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: discovery-${NODE} } }
+  template:
+    metadata: { labels: { app: discovery-${NODE} } }
+    spec:
+      containers:
+        - name: discovery
+          image: discovery-service:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: ${PORT} }]
+          env:
+            - { name: SPRING_PROFILES_ACTIVE, value: "${NODE}" }
+            - { name: EUREKA_INSTANCE_HOSTNAME, value: "discovery-${NODE}" }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - { name: EUREKA_INSTANCE_IP_ADDRESS, value: "$(POD_IP)" }
+            - name: EUREKA_URL_1
+              valueFrom: { configMapKeyRef: { name: application-config, key: EUREKA_URL_1 } }
+            - name: EUREKA_URL_2
+              valueFrom: { configMapKeyRef: { name: application-config, key: EUREKA_URL_2 } }
+          startupProbe:
+            httpGet: { path: /actuator/health, port: ${PORT} }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: ${PORT} }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /actuator/health, port: ${PORT} }
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: discovery-${NODE}, namespace: sidis }
+spec:
+  selector: { app: discovery-${NODE} }
+  ports: [{ port: ${PORT}, targetPort: ${PORT} }]
