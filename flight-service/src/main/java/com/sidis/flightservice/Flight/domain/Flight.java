@@ -53,6 +53,32 @@ public class Flight {
         this.scheduledArrival = scheduledArrival;
     }
 
+    /** T1 of the SFO Saga: the flight exists but is not confirmed yet (semantic lock). */
+    public static Flight pending(RouteReference route, AircraftReference aircraft,
+                                 LocalDateTime scheduledDeparture, LocalDateTime scheduledArrival) {
+        Flight flight = new Flight(route, aircraft, scheduledDeparture, scheduledArrival);
+        flight.flightStatus = FlightStatus.PENDING;
+        return flight;
+    }
+
+    /** T4 of the SFO Saga. Idempotent: confirming an already scheduled flight does nothing. */
+    public void confirmScheduled() {
+        if (flightStatus == FlightStatus.SCHEDULED) return;
+        if (flightStatus != FlightStatus.PENDING) {
+            throw new IllegalStateException("Only a PENDING flight can be scheduled, current: " + flightStatus);
+        }
+        this.flightStatus = FlightStatus.SCHEDULED;
+    }
+
+    /** Compensation of T1 (SFO Saga). The flight is kept for audit, only its status changes. Idempotent. */
+    public void reject() {
+        if (flightStatus == FlightStatus.REJECTED) return;
+        if (flightStatus != FlightStatus.PENDING) {
+            throw new IllegalStateException("Only a PENDING flight can be rejected, current: " + flightStatus);
+        }
+        this.flightStatus = FlightStatus.REJECTED;
+    }
+
     public void updateAircraft(AircraftReference aircraft) {
         if (aircraft == null) {
             throw new IllegalArgumentException(
