@@ -11,7 +11,7 @@ Microservices architecture monorepo for the _Sistemas Distribuídos_ (SIDIS) cou
 | **`aircraft-service`**         | `8081 - 8090`                                      | `10081 - 10090` |
 | **`airport-service`**          | `8091 - 8100`                                      |                 |
 | **`flight-service`**           | `8111 - 8120`                                      |                 |
-| **`maintenance-service`**      | `8121 - 8130`                                      | `10121 - 10130` |
+| **`maintenance-service`**      | `8121 - 8130`                                      |                 |
 | **`route-service`**            | `8131 - 8140`                                      | `10131 - 10140` |
 | **`postgresql`**               | `5432`                                             |                 |
 | **`rabbitmq`**                 | `5672 - 5674` (AMQP), `15672 - 15674` (management) |                 |
