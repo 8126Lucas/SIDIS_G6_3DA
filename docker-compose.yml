@@ -41,7 +41,7 @@ services:
 
   api-gateway-1:
     build: ./APIgateway
-    image: ghcr.io/${REPO_OWNER}/api-gateway:latest
+    image: ghcr.io/${REPO_OWNER}/apigateway:latest
     container_name: api-gateway-1
     profiles: ["pc1"]
     ports:
@@ -60,7 +60,7 @@ services:
           memory: 300M
   api-gateway-2:
     build: ./APIgateway
-    image: ghcr.io/${REPO_OWNER}/api-gateway:latest
+    image: ghcr.io/${REPO_OWNER}/apigateway:latest
     container_name: api-gateway-2
     profiles: ["pc4"]
     ports:

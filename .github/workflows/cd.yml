@@ -5,6 +5,8 @@ on:
     workflows: ["SIDIS Monorepo CI"]
     types:
       - completed
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -12,13 +14,17 @@ permissions:
 
 jobs:
   build-services:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     outputs:
       repo_owner: ${{ steps.set-owner.outputs.repo_owner }}
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Configurar o JDK Java
         uses: actions/setup-java@v4
@@ -34,7 +40,7 @@ jobs:
 
       - name: Colocar o username em minúsculas
         id: set-owner
-        run: echo "repo_owner=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+        run: echo "repo_owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Upload dos artefactos de build
         uses: actions/upload-artifact@v4
@@ -49,11 +55,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modulo: [aircraft-service, airport-service, APIgateway, discovery-service, flight-service, maintenance-service, route-service]
+        modulo:
+          - aircraft-service
+          - airport-service
+          - APIgateway
+          - discovery-service
+          - flight-service
+          - maintenance-service
+          - route-service
 
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Download dos artefactos de build
         uses: actions/download-artifact@v4
@@ -69,9 +84,16 @@ jobs:
 
       - name: Build e Push da imagem para ${{ matrix.modulo }}
         run: |
+          IMAGE_NAME=$(echo "${{ matrix.modulo }}" | tr '[:upper:]' '[:lower:]')
+          REGISTRY_PREFIX="ghcr.io/${{ needs.build-services.outputs.repo_owner }}/${IMAGE_NAME}"
+          COMMIT_SHA="${{ github.event.workflow_run.head_sha }}"
+          SHORT_SHA="${COMMIT_SHA::7}"
+
           docker build \
-            -t ghcr.io/${{ needs.build-services.outputs.repo_owner }}/${{ matrix.modulo }}:latest \
-            -f ${{ matrix.modulo }}/Dockerfile \
-            ${{ matrix.modulo }}
-          
-          docker push ghcr.io/${{ needs.build-services.outputs.repo_owner }}/${{ matrix.modulo }}:latest
+            -t "${REGISTRY_PREFIX}:latest" \
+            -t "${REGISTRY_PREFIX}:${SHORT_SHA}" \
+            -f "${{ matrix.modulo }}/Dockerfile" \
+            "${{ matrix.modulo }}"
+
+          docker push "${REGISTRY_PREFIX}:latest"
+          docker push "${REGISTRY_PREFIX}:${SHORT_SHA}"
