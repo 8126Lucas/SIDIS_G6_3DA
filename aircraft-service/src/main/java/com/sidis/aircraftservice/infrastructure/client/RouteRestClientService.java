@@ -9,7 +9,7 @@ import java.util.Arrays;
 import java.util.List;
 
 @Component
-public class RouteRestClientService {
+public class RouteRestClientService implements RouteClient {
     private final RestClient routeClient;
 
     public RouteRestClientService(RestClient.Builder globalBuilder) {

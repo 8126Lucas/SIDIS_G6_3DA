@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package com.sidis.grpc.route;
+
+option java_multiple_files = true;
+option java_package = "com.sidis.grpc.route";
+option java_outer_classname = "RouteProto";
+
+service RouteGrpcService {
+  rpc GetAllRoutes (GetAllRoutesRequest) returns (GetAllRoutesResponse);
+  rpc GetRouteById (GetRouteByIdRequest) returns (RouteResponse);
+}
+
+message GetAllRoutesRequest {}
+
+message GetRouteByIdRequest {
+  int64 route_id = 1;
+}
+
+message RouteResponse {
+  int64 route_id = 1;
+  string route_name = 2;
+  string origin_airport_iata = 3;
+  string destination_airport_iata = 4;
+  double distance_km = 5;
+  optional int32 required_capacity = 6;
+}
+
+message GetAllRoutesResponse {
+  repeated RouteResponse routes = 1;
+}

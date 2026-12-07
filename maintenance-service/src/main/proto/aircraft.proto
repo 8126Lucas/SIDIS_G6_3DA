@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package com.sidis.grpc.aircraft;
+
+option java_multiple_files = true;
+option java_package = "com.sidis.grpc.aircraft";
+option java_outer_classname = "AircraftProto";
+
+service AircraftGrpcService {
+  rpc GetAircraftByRegistration (GetAircraftByRegistrationRequest) returns (AircraftResponse);
+}
+
+message GetAircraftByRegistrationRequest {
+  string registration_number = 1;
+}
+
+message AircraftResponse {
+  string registration_number = 1;
+  string status = 2;
+  bool ready_for_flight = 3;
+  string manufacturing_date = 4;
+  double total_operational_hours = 5;
+  double total_flight_hours = 6;
+  string model_name = 7;
+  string manufacturer = 8;
+  double fuel_capacity_liters = 9;
+  double maximum_range_km = 10;
+  double cruising_speed_kph = 11;
+  int32 standard_seating_capacity = 12;
+  int64 version = 13;
+}
