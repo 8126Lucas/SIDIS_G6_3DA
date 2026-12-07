@@ -1,0 +1,88 @@
+{{- range $node, $port := .Values.discovery.nodes }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: discovery-{{ $node }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: discovery-{{ $node }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: discovery-{{ $node }}
+  template:
+    metadata:
+      labels:
+        app: discovery-{{ $node }}
+    spec:
+      containers:
+        - name: discovery
+          image: {{ include "sidis.image" (dict "root" $ "name" "discovery-service") }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ $port }}
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: {{ $node | quote }}
+            - name: EUREKA_INSTANCE_HOSTNAME
+              value: "discovery-{{ $node }}"
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: EUREKA_INSTANCE_IP_ADDRESS
+              value: "$(POD_IP)"
+            - name: EUREKA_URL_1
+              valueFrom:
+                configMapKeyRef:
+                  name: application-config
+                  key: EUREKA_URL_1
+            - name: EUREKA_URL_2
+              valueFrom:
+                configMapKeyRef:
+                  name: application-config
+                  key: EUREKA_URL_2
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
+            - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+              value: "health,info,prometheus"
+            - name: EUREKA_SERVER_ENABLE_SELF_PRESERVATION
+              value: "false"
+            - name: EUREKA_SERVER_EVICTION_INTERVAL_TIMER_IN_MS
+              value: "5000"
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ $port }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ $port }}
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: {{ $port }}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $.Values.discovery.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: discovery-{{ $node }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  selector:
+    app: discovery-{{ $node }}
+  ports:
+    - port: {{ $port }}
+      targetPort: {{ $port }}
+{{- end }}

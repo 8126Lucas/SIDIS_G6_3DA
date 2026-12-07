@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: redis-config, namespace: sidis }
+data:
+  AIRCRAFT_REDIS_NODES: "redis-aircraft:6379"
+  AIRPORT_REDIS_NODES: "redis-airport:6379"
+  FLIGHT_REDIS_NODES: "redis-flight:6379"
+  MAINTENANCE_REDIS_NODES: "redis-maintenance:6379"
+  ROUTE_REDIS_NODES: "redis-route:6379"

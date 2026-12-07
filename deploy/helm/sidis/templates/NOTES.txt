@@ -1,0 +1,6 @@
+SIDIS instalado no namespace {{ .Release.Namespace }}.
+
+  kubectl -n {{ .Release.Namespace }} get pods
+  kubectl -n {{ .Release.Namespace }} port-forward svc/api-gateway 7979:7979
+  kubectl -n {{ .Release.Namespace }} port-forward svc/api-gateway2 7980:7980
+  kubectl -n {{ .Release.Namespace }} port-forward svc/discovery-node1 8761:8761

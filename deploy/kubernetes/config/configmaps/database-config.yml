@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: database-config, namespace: sidis }
+data:
+  AIRCRAFT_DB_URL: "jdbc:postgresql://postgresql:5432/aircraft_db"
+  AIRPORT_DB_URL: "jdbc:postgresql://postgresql:5432/airport_db"
+  FLIGHT_DB_URL: "jdbc:postgresql://postgresql:5432/flight_db"
+  MAINTENANCE_DB_URL: "jdbc:postgresql://postgresql:5432/maintenance_db"
+  ROUTE_DB_URL: "jdbc:postgresql://postgresql:5432/route_db"

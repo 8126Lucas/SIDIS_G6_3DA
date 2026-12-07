@@ -1,0 +1,184 @@
+{{- $nodes := int .Values.redis.nodes }}
+{{- if eq $nodes 2 }}
+{{- fail "redis.nodes tem de ser 1 ou >= 3 (um Redis Cluster precisa de 3 masters)" }}
+{{- end }}
+{{- range $name := .Values.redis.instances }}
+{{- $svc := printf "redis-%s-headless" $name }}
+{{- $domain := printf "%s.svc.cluster.local" $.Release.Namespace }}
+{{- $peers := list }}
+{{- range $i := until $nodes }}
+{{- $peers = append $peers (printf "redis-%s-%d.%s.%s" $name $i $svc $domain) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: redis-{{ $name }}
+  ports:
+    - name: redis
+      port: 6379
+    - name: bus
+      port: 16379
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  serviceName: {{ $svc }}
+  replicas: {{ $nodes }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: redis-{{ $name }}
+  template:
+    metadata:
+      labels:
+        app: redis-{{ $name }}
+    spec:
+      containers:
+        - name: redis
+          image: {{ $.Values.redis.image }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              FQDN="$POD_NAME.$SVC.$POD_NAMESPACE.svc.cluster.local"
+              mkdir -p /data
+              # esperar que todos os pares tenham DNS
+              for h in $PEERS; do
+                i=0
+                until getent hosts "$h" >/dev/null 2>&1; do
+                  i=$((i+1)); [ $i -ge 60 ] && break; sleep 2
+                done
+              done
+              # os pods mudam de IP ao reiniciar: atualizar os IPs em nodes.conf a partir dos hostnames
+              if [ -s /data/nodes.conf ]; then
+                cp /data/nodes.conf /tmp/nodes.old
+                : > /data/nodes.conf
+                while IFS= read -r line; do
+                  addr=$(echo "$line" | awk '{print $2}')
+                  host=$(echo "$addr" | awk -F, '{print $2}')
+                  if [ -n "$host" ]; then
+                    ip=$(getent hosts "$host" | awk '{print $1; exit}')
+                    if [ -n "$ip" ]; then
+                      port=$(echo "$addr" | awk -F, '{print $1}' | cut -d: -f2)
+                      rest=$(echo "$addr" | cut -d, -f2-)
+                      line=$(echo "$line" | awk -v a="$ip:$port,$rest" '{$2=a; print}')
+                    fi
+                  fi
+                  echo "$line" >> /data/nodes.conf
+                done < /tmp/nodes.old
+              fi
+              exec redis-server --port 6379 --protected-mode no \
+                --cluster-enabled yes --cluster-config-file /data/nodes.conf \
+                --cluster-announce-hostname "$FQDN" --cluster-announce-ip "$POD_IP" \
+                --cluster-node-timeout 5000 --appendonly yes --dir /data
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: SVC
+              value: {{ $svc }}
+            - name: PEERS
+              value: {{ join " " $peers | quote }}
+          ports:
+            - name: redis
+              containerPort: 6379
+            - name: bus
+              containerPort: 16379
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          startupProbe:
+            tcpSocket:
+              port: 6379
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli cluster info | grep -q cluster_state:ok"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $.Values.redis.resources | nindent 12 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ $.Values.redis.storage }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redis-{{ $name }}-cluster-init
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: cluster-init
+          image: {{ $.Values.redis.image }}
+          env:
+            - name: PEERS
+              value: {{ join " " $peers | quote }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              FIRST=$(echo $PEERS | awk '{print $1}')
+              for h in $PEERS; do
+                until redis-cli -h "$h" ping >/dev/null 2>&1; do echo "a aguardar $h"; sleep 3; done
+              done
+              if redis-cli -h "$FIRST" cluster info | grep -q cluster_state:ok; then
+                echo "cluster já formado"; exit 0
+              fi
+              {{- if eq $nodes 1 }}
+              redis-cli -h "$FIRST" cluster addslotsrange 0 16383
+              {{- else }}
+              ADDRS=""
+              for h in $PEERS; do
+                ip=$(getent hosts "$h" | awk '{print $1; exit}')
+                ADDRS="$ADDRS $ip:6379"
+              done
+              redis-cli --cluster create $ADDRS --cluster-replicas 0 --cluster-yes
+              {{- end }}
+              sleep 3
+              redis-cli -h "$FIRST" cluster info | head -3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+{{- end }}

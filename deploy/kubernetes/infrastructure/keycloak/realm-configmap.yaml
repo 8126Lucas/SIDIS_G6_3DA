@@ -1,0 +1,177 @@
+apiVersion: v1
+data:
+  realm-aisafe.json: |
+    {
+      "realm": "aisafe",
+      "displayName": "AISafe Flight Management",
+      "enabled": true,
+      "sslRequired": "none",
+      "accessTokenLifespan": 300,
+      "ssoSessionIdleTimeout": 1800,
+      "ssoSessionMaxLifespan": 36000,
+      "registrationAllowed": false,
+      "loginWithEmailAllowed": false,
+      "duplicateEmailsAllowed": true,
+      "bruteForceProtected": true,
+      "roles": {
+        "realm": [
+          { "name": "ADMIN", "description": "Gestão completa do sistema (substitui BACKOFFICE)" },
+          { "name": "FLIGHT_PLANNER", "description": "Planeamento de voos, rotas e aeroportos (substitui ATCC)" },
+          { "name": "MAINTENANCE_ENGINEER", "description": "Registos e templates de manutenção (substitui MAINTENANCE_TECHNICIAN e MAINTENANCE_SUPERVISOR)" },
+          { "name": "AUDITOR", "description": "Só leitura: todos os GET, incluindo o histórico de eventos" },
+          { "name": "SERVICE", "description": "Atribuído só às service accounts; usado nas chamadas internas entre serviços" }
+        ]
+      },
+      "clients": [
+        {
+          "clientId": "aisafe-web",
+          "name": "AISafe Web / Postman",
+          "description": "Client público para os utilizadores obterem tokens (Postman, Newman e testes E2E)",
+          "enabled": true,
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": true,
+          "serviceAccountsEnabled": false,
+          "redirectUris": ["https://oauth.pstmn.io/v1/callback", "http://localhost/*"],
+          "webOrigins": ["+"],
+          "protocol": "openid-connect",
+          "attributes": { "pkce.code.challenge.method": "S256" },
+          "protocolMappers": [
+            { "name": "aud-aircraft-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "aircraft-service", "access.token.claim": "true", "id.token.claim": "false" } },
+            { "name": "aud-airport-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "airport-service", "access.token.claim": "true", "id.token.claim": "false" } },
+            { "name": "aud-flight-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "flight-service", "access.token.claim": "true", "id.token.claim": "false" } },
+            { "name": "aud-maintenance-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "maintenance-service", "access.token.claim": "true", "id.token.claim": "false" } },
+            { "name": "aud-route-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "route-service", "access.token.claim": "true", "id.token.claim": "false" } }
+          ]
+        },
+        {
+          "clientId": "aircraft-service",
+          "description": "Resource server + client confidencial (Client Credentials para chamar flight-service e route-service)",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${AIRCRAFT_SERVICE_CLIENT_SECRET}",
+          "standardFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": true,
+          "protocol": "openid-connect",
+          "protocolMappers": [
+            { "name": "aud-flight-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "flight-service", "access.token.claim": "true", "id.token.claim": "false" } },
+            { "name": "aud-route-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "route-service", "access.token.claim": "true", "id.token.claim": "false" } }
+          ]
+        },
+        {
+          "clientId": "airport-service",
+          "description": "Resource server + client confidencial (Client Credentials para chamar route-service)",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${AIRPORT_SERVICE_CLIENT_SECRET}",
+          "standardFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": true,
+          "protocol": "openid-connect",
+          "protocolMappers": [
+            { "name": "aud-route-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "route-service", "access.token.claim": "true", "id.token.claim": "false" } }
+          ]
+        },
+        {
+          "clientId": "flight-service",
+          "description": "Resource server + client confidencial (Client Credentials para chamar airport-service, route-service e aircraft-service)",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${FLIGHT_SERVICE_CLIENT_SECRET}",
+          "standardFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": true,
+          "protocol": "openid-connect",
+          "protocolMappers": [
+            { "name": "aud-airport-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "airport-service", "access.token.claim": "true", "id.token.claim": "false" } },
+            { "name": "aud-route-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "route-service", "access.token.claim": "true", "id.token.claim": "false" } },
+            { "name": "aud-aircraft-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "aircraft-service", "access.token.claim": "true", "id.token.claim": "false" } }
+          ]
+        },
+        {
+          "clientId": "maintenance-service",
+          "description": "Resource server + client confidencial (Client Credentials para chamar aircraft-service)",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${MAINTENANCE_SERVICE_CLIENT_SECRET}",
+          "standardFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": true,
+          "protocol": "openid-connect",
+          "protocolMappers": [
+            { "name": "aud-aircraft-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "aircraft-service", "access.token.claim": "true", "id.token.claim": "false" } }
+          ]
+        },
+        {
+          "clientId": "route-service",
+          "description": "Resource server + client confidencial (Client Credentials para chamar airport-service)",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${ROUTE_SERVICE_CLIENT_SECRET}",
+          "standardFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": true,
+          "protocol": "openid-connect",
+          "protocolMappers": [
+            { "name": "aud-airport-service", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper", "config": { "included.client.audience": "airport-service", "access.token.claim": "true", "id.token.claim": "false" } }
+          ]
+        }
+      ],
+      "users": [
+        {
+          "username": "admin",
+          "firstName": "Admin",
+          "lastName": "AISafe",
+          "email": "admin@aisafe.local",
+          "emailVerified": true,
+          "enabled": true,
+          "credentials": [{ "type": "password", "value": "${AISAFE_ADMIN_PASSWORD}", "temporary": false }],
+          "realmRoles": ["ADMIN"]
+        },
+        {
+          "username": "planner",
+          "firstName": "Flight",
+          "lastName": "Planner",
+          "email": "planner@aisafe.local",
+          "emailVerified": true,
+          "enabled": true,
+          "credentials": [{ "type": "password", "value": "${AISAFE_PLANNER_PASSWORD}", "temporary": false }],
+          "realmRoles": ["FLIGHT_PLANNER"]
+        },
+        {
+          "username": "engineer",
+          "firstName": "Maintenance",
+          "lastName": "Engineer",
+          "email": "engineer@aisafe.local",
+          "emailVerified": true,
+          "enabled": true,
+          "credentials": [{ "type": "password", "value": "${AISAFE_ENGINEER_PASSWORD}", "temporary": false }],
+          "realmRoles": ["MAINTENANCE_ENGINEER"]
+        },
+        {
+          "username": "auditor",
+          "firstName": "Read-only",
+          "lastName": "Auditor",
+          "email": "auditor@aisafe.local",
+          "emailVerified": true,
+          "enabled": true,
+          "credentials": [{ "type": "password", "value": "${AISAFE_AUDITOR_PASSWORD}", "temporary": false }],
+          "realmRoles": ["AUDITOR"]
+        },
+        { "username": "service-account-aircraft-service", "enabled": true, "serviceAccountClientId": "aircraft-service", "realmRoles": ["SERVICE"] },
+        { "username": "service-account-airport-service", "enabled": true, "serviceAccountClientId": "airport-service", "realmRoles": ["SERVICE"] },
+        { "username": "service-account-flight-service", "enabled": true, "serviceAccountClientId": "flight-service", "realmRoles": ["SERVICE"] },
+        { "username": "service-account-maintenance-service", "enabled": true, "serviceAccountClientId": "maintenance-service", "realmRoles": ["SERVICE"] },
+        { "username": "service-account-route-service", "enabled": true, "serviceAccountClientId": "route-service", "realmRoles": ["SERVICE"] }
+      ]
+    }
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: sidis
