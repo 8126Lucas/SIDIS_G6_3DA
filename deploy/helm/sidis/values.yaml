@@ -78,11 +78,10 @@ services:
     port: 7979
     image: api-gateway
     scheme: HTTPS
-  api-gateway2:
+  api-gateway-2:
     port: 7980
     image: api-gateway
     scheme: HTTPS
-
 
 # Eureka em 2 nós (peer replication): nome -> porta
 discovery:
@@ -170,3 +169,13 @@ monitoring:
       limits:
         cpu: 500m
         memory: 384Mi
+
+# Entradas externas: Traefik (incluído no k3d) com TLS passthrough, como o HAProxy em modo TCP.
+# O TLS termina nos gateways (certificado autoassinado).
+ingress:
+  enabled: true
+  apiVersion: traefik.io/v1alpha1
+  entryPoint: websecure
+  hosts:
+    gateway1: gateway1.localhost
+    gateway2: gateway2.localhost
