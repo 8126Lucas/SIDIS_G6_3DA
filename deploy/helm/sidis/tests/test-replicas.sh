@@ -1,52 +1,66 @@
 #!/usr/bin/env bash
-# Verifica as 2 réplicas, o registo no Eureka e a distribuição de carga.
-# Uso: ./test-replicas.sh [password-do-planner]
+# Réplicas, distribuição nos nós, registo no Eureka e distribuição de carga entre os pods.
+# Uso: ./test-replicas.sh                       (ambiente completo: 2 réplicas por serviço)
+#      EXPECTED_REPLICAS=1 ./test-replicas.sh   (com values-local.yaml)
 set -u
-NS=sidis
-PASS="${1:-planner123}"
-SERVICES="aircraft-service airport-service flight-service maintenance-service route-service api-gateway"
+source "$(dirname "$0")/lib.sh"
+trap stop_forwards EXIT
+require_cluster
 
-pkill -f "kubectl.*port-forward" 2>/dev/null; sleep 1
-trap 'pkill -f "kubectl.*port-forward" 2>/dev/null' EXIT
+BUSINESS="aircraft-service airport-service flight-service maintenance-service route-service"
+SERVICES="$BUSINESS api-gateway api-gateway-2"
+SELECTOR="app in ($(echo $SERVICES | tr ' ' ','))"
 
-echo "== 1) Réplicas (esperado 2/2) =="
-kubectl -n $NS get deploy $SERVICES
-
-echo; echo "== 2) Pods e nós =="
-kubectl -n $NS get pods -l 'app in (aircraft-service,airport-service,flight-service,maintenance-service,route-service,api-gateway)' \
-  -o custom-columns=POD:.metadata.name,ESTADO:.status.phase,NO:.spec.nodeName
-
-for p in "discovery-node1 8761" "keycloak 8180" "api-gateway 7979" "prometheus 9090"; do
-  read -r svc port <<< "$p"
-  kubectl -n $NS port-forward svc/$svc $port:$port >/dev/null 2>&1 &
+echo "1) Réplicas prontas (esperado $EXPECTED_REPLICAS por deployment)"
+for d in $SERVICES; do
+  ready=$(kubectl -n "$NS" get deploy "$d" -o jsonpath='{.status.readyReplicas}' 2>/dev/null)
+  check "$d" "$EXPECTED_REPLICAS" "${ready:-0}"
 done
-sleep 5
 
-echo; echo "== 3) Instâncias no Eureka (esperado 2 por serviço) =="
-curl -s -H "Accept: application/json" http://localhost:8761/eureka/apps | python3 -c '
+echo
+echo "2) Pods e nós"
+kubectl -n "$NS" get pods -l "$SELECTOR" \
+  -o custom-columns=POD:.metadata.name,ESTADO:.status.phase,NO:.spec.nodeName | sed 's/^/   /'
+
+start_forwards discovery-node1:8761 keycloak:8180 api-gateway:7979 prometheus:9090
+
+echo
+echo "3) Instâncias registadas no Eureka"
+declare -A COUNT
+while read -r name n; do
+  COUNT[$name]=$n
+done < <(curl -s --max-time 20 -H "Accept: application/json" http://localhost:8761/eureka/apps | python3 -c '
 import sys, json
-apps = json.load(sys.stdin)["applications"]["application"]
-for a in sorted(apps, key=lambda x: x["name"]):
-    inst = a["instance"] if isinstance(a["instance"], list) else [a["instance"]]
-    print("  %-22s %d instância(s): %s" % (a["name"], len(inst), ", ".join(i["ipAddr"] for i in inst)))
-'
+try:
+    for a in json.load(sys.stdin)["applications"]["application"]:
+        inst = a["instance"] if isinstance(a["instance"], list) else [a["instance"]]
+        print(a["name"], len(inst))
+except Exception:
+    pass
+')
+for d in $BUSINESS; do
+  name=$(echo "$d" | tr '[:lower:]' '[:upper:]')
+  check "$name" "$EXPECTED_REPLICAS" "${COUNT[$name]:-0}"
+done
+check "APIGATEWAY (os dois gateways)" "$((EXPECTED_REPLICAS * 2))" "${COUNT[APIGATEWAY]:-0}"
 
-echo; echo "== 4) Distribuição de carga (40 pedidos via gateway) =="
-TOKEN=$(curl -s -X POST http://localhost:8180/realms/aisafe/protocol/openid-connect/token \
-  -d grant_type=password -d client_id=aisafe-web -d username=planner -d password="$PASS" \
-  | python3 -c 'import sys,json; print(json.load(sys.stdin).get("access_token",""))')
-[ -z "$TOKEN" ] && { echo "  sem token"; exit 1; }
+echo
+echo "4) Distribuição de carga do aircraft-service (40 pedidos pelo gateway)"
+TOKEN=$(get_token planner "$AISAFE_PLANNER_PASSWORD")
+if [ -z "$TOKEN" ]; then fail "token do planner"; summary; exit 1; fi
+
+Q='sum by (pod) (http_server_requests_seconds_count{app="aircraft-service",uri!~"/actuator.*"})'
+BEFORE=$(prom_snapshot "$Q" pod)
 for i in $(seq 1 40); do
-  curl -sk -o /dev/null -H "Authorization: Bearer $TOKEN" https://localhost:7979/api/hangar/aircraft
+  http_code -H "Authorization: Bearer $TOKEN" https://localhost:7979/api/hangar/aircraft >/dev/null
 done
-echo "  a aguardar o scrape do Prometheus (20 s)..."; sleep 20
-curl -s http://localhost:9090/api/v1/query \
-  --data-urlencode 'query=sum by (pod) (http_server_requests_seconds_count{app="aircraft-service",uri!~"/actuator.*"})' \
-  | python3 -c '
-import sys, json
-r = json.load(sys.stdin)["data"]["result"]
-if not r: print("  sem dados ainda, repete em 30 s")
-for x in sorted(r, key=lambda x: x["metric"].get("pod", "")):
-    print("  %-38s %s pedidos" % (x["metric"].get("pod", "?"), x["value"][1]))
-print("  Esperado: os dois pods com pedidos > 0")
-'
+echo "   a aguardar $SCRAPE_WAIT s pelo Prometheus..."
+sleep "$SCRAPE_WAIT"
+AFTER=$(prom_snapshot "$Q" pod)
+DELTA=$(snapshot_delta "$BEFORE" "$AFTER")
+
+for p in $(kubectl -n "$NS" get pods -l app=aircraft-service -o jsonpath='{.items[*].metadata.name}'); do
+  check_min "pod $p recebeu pedidos" 5 "$(delta_of "$DELTA" "$p")"
+done
+
+summary
