@@ -8,57 +8,60 @@ The deployment is a single Helm chart in `deploy/helm/sidis`. Installing it crea
 
 ## 1. What changed compared to docker-compose
 
-| docker-compose (5 PCs)                       | Kubernetes (this chart)                                                                  |
-|:---------------------------------------------|:-----------------------------------------------------------------------------------------|
-| Profiles `pc1` … `pc5`, services `-1` / `-2` | No profiles. Each service is a Deployment with `replicas: 2`.                            |
-| `${IP_PCx}` in every address                 | Service DNS names (`postgresql`, `rabbitmq`, `keycloak`, `redis-aircraft`, …).           |
-| `EUREKA_INSTANCE_IP_ADDRESS=${IP_PCx}`       | Pod IP, injected with the downward API (`status.podIP`).                                 |
-| Two ports per service (`8081`, `8082`)       | One port per service. Both replicas use the same port, in different pods.                |
-| `.env` file                                  | `ConfigMap` objects (configuration) and `Secret` objects (passwords and client secrets). |
-| HAProxy on PC1                               | `kubectl port-forward` to the API Gateway (TODO Ingress yet, see section 12).            |
-| Three Redis nodes per service                | A three-node Redis Cluster per service (3 masters, no replicas).                         |
-| Three independent RabbitMQ brokers           | One RabbitMQ broker.                                                                     |
+| docker-compose (5 PCs)                                | Kubernetes (this chart)                                                                                   |
+|:------------------------------------------------------|:----------------------------------------------------------------------------------------------------------|
+| Profiles `pc1` … `pc5`, services `-1` / `-2`          | No profiles. Each service is a Deployment with `replicas: 2`.                                             |
+| `${IP_PCx}` in every address                          | Service DNS names (`postgresql`, `rabbitmq`, `keycloak`, `redis-aircraft-headless`, …).                   |
+| `EUREKA_INSTANCE_IP_ADDRESS=${IP_PCx}`                | Pod IP, injected with the downward API (`status.podIP`).                                                  |
+| Two ports per service (`8081`, `8082`)                | One port per service. Both replicas use the same port, in different pods.                                 |
+| `api-gateway-1` (`7979`) and `api-gateway-2` (`7980`) | Two Deployments, `api-gateway` (`7979`) and `api-gateway-2` (`7980`), two replicas each.                  |
+| HAProxy on PC1 (TCP mode, TLS pass-through)           | Traefik `IngressRouteTCP` with TLS pass-through (section 9.1).                                            |
+| `.env` file                                           | `ConfigMap` objects (configuration) and `Secret` objects (passwords and client secrets).                  |
+| Three Redis nodes per service                         | A three-node Redis Cluster per service (3 masters, no replicas), with a volume per node (section 7.4).    |
+| Three independent RabbitMQ brokers                    | One RabbitMQ broker.                                                                                      |
 
 ---
 
 ## 2. Components and replicas
 
-| Component              | Kind        | Replicas | Port(s)                        | Notes                                                  |
-|:-----------------------|:------------|:---------|:-------------------------------|:-------------------------------------------------------|
-| `aircraft-service`     | Deployment  | 2        | `8081`, gRPC `10081`           | PostgreSQL `aircraft_db`, Redis `redis-aircraft`       |
-| `airport-service`      | Deployment  | 2        | `8091`                         | PostgreSQL `airport_db`, Redis `redis-airport`         |
-| `flight-service`       | Deployment  | 2        | `8111`                         | PostgreSQL `flight_db`, Redis `redis-flight`           |
-| `maintenance-service`  | Deployment  | 2        | `8121`, gRPC `10121`           | PostgreSQL `maintenance_db`, Redis `redis-maintenance` |
-| `route-service`        | Deployment  | 2        | `8131`, gRPC `10131`           | PostgreSQL `route_db`, Redis `redis-route`             |
-| `api-gateway`          | Deployment  | 2        | `7979` (HTTPS), `7980` (HTTPS) | Validates the JWT and routes through Eureka (`lb://`)  |
-| `discovery-node1`      | Deployment  | 1        | `8761`                         | Eureka node 1 (peer of node 2)                         |
-| `discovery-node2`      | Deployment  | 1        | `8762`                         | Eureka node 2 (peer of node 1)                         |
-| `keycloak`             | Deployment  | 1        | `8180`                         | Realm `aisafe`, imported at start                      |
-| `postgresql`           | StatefulSet | 1        | `5432`                         | Five databases created by `init.sql`; 1 Gi volume      |
-| `rabbitmq`             | Deployment  | 1        | `5672`, `15672`                | Events for the CQRS projections                        |
-| `redis-<service>` (×5) | Deployment  | 3 each   | `6379`                         | Read model of each service                             |
-| `prometheus`           | Deployment  | 1        | `9090`                         | Scrapes pods through annotations                       |
-| `grafana`              | Deployment  | 1        | `3000`                         | Datasource `Prometheus` provisioned                    |
+| Component              | Kind        | Replicas | Port(s)               | Notes                                                  |
+|:-----------------------|:------------|:---------|:----------------------|:-------------------------------------------------------|
+| `aircraft-service`     | Deployment  | 2        | `8081`, gRPC `10081`  | PostgreSQL `aircraft_db`, Redis `redis-aircraft`       |
+| `airport-service`      | Deployment  | 2        | `8091`                | PostgreSQL `airport_db`, Redis `redis-airport`         |
+| `flight-service`       | Deployment  | 2        | `8111`                | PostgreSQL `flight_db`, Redis `redis-flight`           |
+| `maintenance-service`  | Deployment  | 2        | `8121`, gRPC `10121`  | PostgreSQL `maintenance_db`, Redis `redis-maintenance` |
+| `route-service`        | Deployment  | 2        | `8131`, gRPC `10131`  | PostgreSQL `route_db`, Redis `redis-route`             |
+| `api-gateway`          | Deployment  | 2        | `7979` (HTTPS)        | Validates the JWT and routes through Eureka (`lb://`)  |
+| `api-gateway-2`        | Deployment  | 2        | `7980` (HTTPS)        | Same image as `api-gateway`; second entry point        |
+| `discovery-node1`      | Deployment  | 1        | `8761`                | Eureka node 1 (peer of node 2)                         |
+| `discovery-node2`      | Deployment  | 1        | `8762`                | Eureka node 2 (peer of node 1)                         |
+| `keycloak`             | Deployment  | 1        | `8180`                | Realm `aisafe`, imported at start                      |
+| `postgresql`           | StatefulSet | 1        | `5432`                | Five databases created by `init.sql`; 1 Gi volume      |
+| `rabbitmq`             | Deployment  | 1        | `5672`, `15672`       | Events for the CQRS projections                        |
+| `redis-<service>` (×5) | StatefulSet | 3 each   | `6379`, bus `16379`   | Redis Cluster per service; 256 Mi volume per node      |
+| `prometheus`           | Deployment  | 1        | `9090`                | Scrapes pods through annotations                       |
+| `grafana`              | Deployment  | 1        | `3000`                | Datasource `Prometheus` provisioned                    |
 
-The two Eureka nodes are the high-availability unit of the discovery service: they replicate each other's registry, exactly as `discovery-node1` and `discovery-node2` did on PC1 and PC3. The other components that keep state (PostgreSQL, Redis, Keycloak, RabbitMQ) run with one replica; running them with several would need real replication, which is outside the scope of the local environment.
+The two Eureka nodes are the high-availability unit of the discovery service: they replicate each other's registry, exactly as `discovery-node1` and `discovery-node2` did on PC1 and PC3. PostgreSQL, Keycloak and RabbitMQ run with one replica; running them with several would need real replication, which is outside the scope of the local environment.
 
-Each pod of a business service gets its own `ClusterIP` Service entry point through the shared Service of its Deployment, so callers use `aircraft-service:8081` and Kubernetes spreads the connections over the ready pods. Service-to-service calls through Eureka use the pod IP of each instance.
+Callers use the Service name of a component (for example `aircraft-service:8081`) and Kubernetes spreads the connections over the ready pods. Service-to-service calls resolved through Eureka use the pod IP of each instance. Every gateway pod registers in Eureka under the name `APIGATEWAY`, so the full environment shows four instances of it (two Deployments with two replicas each).
 
 ---
 
 ## 3. Prerequisites
 
-| Tool    | Used for                                          |
-|:--------|:--------------------------------------------------|
-| Docker  | Builds the images; runs the k3d cluster           |
-| k3d     | Local Kubernetes cluster (k3s inside Docker)      |
-| kubectl | Talks to the cluster                              |
-| Helm 3  | Installs the chart                                |
-| JDK 21  | Builds the JARs (`mvn clean package -DskipTests`) |
+| Tool    | Used for                                            |
+|:--------|:----------------------------------------------------|
+| Docker  | Builds the images; runs the k3d cluster             |
+| k3d     | Local Kubernetes cluster (k3s inside Docker)        |
+| kubectl | Talks to the cluster                                |
+| Helm 3  | Installs the chart                                  |
+| JDK 21  | Builds the JARs (`./mvnw clean package -DskipTests`)|
+| Node.js | Runs Newman (`npx newman`) for the Postman tests    |
 
 Docker must be usable without `sudo` (the user must be in the `docker` group, and the session restarted after adding it). Check with `docker ps`.
 
-Memory: the full environment (12 JVMs for the services plus infrastructure and monitoring) needs almost 8 GB of RAM with a swap need of 4GB. Use the light variant (section 6) on smaller machines.
+Memory: with a single gateway the full environment needed almost 8 GB of RAM plus about 4 GB of swap (12 JVMs plus infrastructure and monitoring). The second gateway adds two JVMs, and the Redis Clusters add 15 small pods, so the full environment now needs more than that. Use the light variant (section 6) on smaller machines.
 
 ---
 
@@ -68,36 +71,46 @@ Memory: the full environment (12 JVMs for the services plus infrastructure and m
 deploy/helm/sidis/
 ├── Chart.yaml
 ├── values.yaml            # full environment (2 replicas)
-├── values-local.yaml      # light environment (1 replica, lower requests) 
-├──tests/
-│   ├── smoke-test.sh          # Keycloak + gateway + roles check
-│   ├── test-replicas.sh       # replicas, Eureka registration, load distribution
-│   └── run-postman.sh         # Postman collection (Newman) against the cluster
+├── values-local.yaml      # light environment (1 replica, lower requests)
 ├── files/
 │   └── realm-aisafe.json  # copy of keycloak/realm-aisafe.json
+├── tests/                 # every deployment test (section 11)
+│   ├── lib.sh             # shared helpers (checks, port-forwards, Keycloak token, Prometheus queries)
+│   ├── smoke-test.sh      # Keycloak + gateway + roles
+│   ├── test-replicas.sh   # replicas, Eureka registration, load distribution between pods
+│   ├── test-ingress.sh    # the three Ingress entries and the balance between gateways
+│   ├── test-resilience.sh # deletes a pod and checks the service keeps answering
+│   ├── run-postman.sh     # Postman collection (Newman)
+│   ├── run-java-tests.sh  # ./mvnw clean package verify against the cluster
+│   └── run-all.sh         # runs the tests above and prints a summary
 └── templates/
     ├── _helpers.tpl
     ├── config.yaml        # application-config + database-secret + application-secret
-    ├── services.yaml      # the five services and the gateway (ConfigMap, Deployment, Service)
+    ├── services.yaml      # the five services and the two gateways (ConfigMap, Deployment, Service)
     ├── discovery.yaml     # Eureka nodes
     ├── postgresql.yaml
-    ├── redis.yaml
+    ├── redis.yaml         # Redis Clusters (StatefulSet, headless Service, init Job)
     ├── rabbitmq.yaml
     ├── keycloak.yaml
     ├── monitoring.yaml    # Prometheus and Grafana
+    ├── ingress.yaml       # Traefik IngressRouteTCP (TLS pass-through)
     └── NOTES.txt
 ```
 
-`files/realm-aisafe.json` must be kept in sync with `keycloak/realm-aisafe.json`.
+`files/realm-aisafe.json` must be kept in sync with `keycloak/realm-aisafe.json` (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
 
 ---
 
 ## 5. Build the images and create the cluster
 
 ```bash
-# 1. Cluster (once)
-k3d cluster create sidis-local --servers 1 --agents 2 -p "8080:80@loadbalancer"
+# 1. Cluster (once). Port 8443 of the host reaches the Traefik entry point of the cluster.
+k3d cluster create sidis-local --servers 1 --agents 2 \
+  -p "8080:80@loadbalancer" -p "8443:443@loadbalancer"
 kubectl config current-context        # k3d-sidis-local
+
+# For a cluster that was created without the 8443 mapping:
+k3d cluster edit sidis-local --port-add "8443:443@loadbalancer"
 
 # 2. JARs
 chmod +x mvnw
@@ -113,9 +126,9 @@ docker build -t api-gateway:latest ./APIgateway && k3d image import api-gateway:
 docker pull busybox:1.36 && k3d image import busybox:1.36 -c sidis-local
 ```
 
-The cluster cannot see the local Docker images, so every image must be imported again after it is rebuilt (`k3d image import`), followed by `kubectl rollout restart deploy/<name>`.
+The cluster cannot see the local Docker images, so every image must be imported again after it is rebuilt (`k3d image import`), followed by `kubectl rollout restart deploy/<name>`. Both gateways use the same `api-gateway` image.
 
-To use images from the GitHub Container Registry instead of local ones, set the registry: `--set image.registry=ghcr.io/<owner>`.
+To use images from the GitHub Container Registry instead of local ones, set the registry: `--set image.registry=ghcr.io/<owner>` (names must be lowercase).
 
 ---
 
@@ -131,14 +144,14 @@ helm upgrade sidis deploy/helm/sidis -n sidis -f deploy/helm/sidis/values-local.
 # Back to the full environment
 helm upgrade sidis deploy/helm/sidis -n sidis
 
-# Remove everything (the PostgreSQL volume is kept until deleted)
+# Remove everything (the volumes are kept until deleted)
 helm uninstall sidis -n sidis
 kubectl -n sidis delete pvc --all
 ```
 
-All pods start at the same time. An init container (`wait-for-dependencies`) holds each business service until Eureka and Keycloak answer (and PostgreSQL and RabbitMQ, for services with a database), so a full start takes about 3 to 5 minutes. Check progress with `kubectl -n sidis get pods -w`.
+All pods start at the same time. An init container (`wait-for-dependencies`) holds each business service until Eureka and Keycloak answer (and PostgreSQL and RabbitMQ, for services with a database), so a full start takes about 3 to 5 minutes. The Redis Clusters are formed by one Helm hook Job per service, so `helm install` and `helm upgrade` take longer than the plain pod start. Check progress with `kubectl -n sidis get pods -w`.
 
-When starting a heavy environment on a small machine, start in phases: `--set defaults.replicas=0` brings up only the infrastructure; raise it to `1` and then to `2` once the previous step is `1/1`.
+When starting the full environment on a small machine, start in phases: `--set defaults.replicas=0` brings up only the infrastructure; raise it to `1` and then to `2` once the previous step is `1/1`. To save memory while keeping the other services at two replicas, run one replica of the second gateway: `--set services.api-gateway-2.replicas=1`.
 
 ---
 
@@ -146,23 +159,23 @@ When starting a heavy environment on a small machine, start in phases: `--set de
 
 ### 7.1. ConfigMaps
 
-| ConfigMap               | Used by                  | Content                                                                                                                  |
-|:------------------------|:-------------------------|:-------------------------------------------------------------------------------------------------------------------------|
-| `application-config`    | every business service and the gateway | Spring profile `docker`, Eureka URLs, RabbitMQ address, Keycloak issuer URI, actuator probe settings, Eureka timings |
-| `<service>-config`      | the service itself       | `SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_REDIS_CLUSTER_NODES`                                                     |
-| `keycloak-realm`        | Keycloak                 | The `aisafe` realm, mounted in `/opt/keycloak/data/import`                                                               |
-| `postgres-init`         | PostgreSQL               | `init.sql` that creates the five databases (runs only on the first start of an empty volume)                             |
-| `prometheus-config`     | Prometheus               | Scrape configuration                                                                                                     |
-| `grafana-datasources`   | Grafana                  | Provisioned `Prometheus` datasource                                                                                      |
+| ConfigMap             | Used by                                  | Content                                                                                                                                     |
+|:----------------------|:-----------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------|
+| `application-config`  | every business service and both gateways | Spring profile `docker`, Eureka URLs, RabbitMQ address, Keycloak issuer URI, actuator probe settings, Eureka timings, Redis topology refresh |
+| `<service>-config`    | the service itself                       | `SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_REDIS_CLUSTER_NODES` (the three Redis nodes of the service)                                 |
+| `keycloak-realm`      | Keycloak                                 | The `aisafe` realm, mounted in `/opt/keycloak/data/import`                                                                                  |
+| `postgres-init`       | PostgreSQL                               | `init.sql` that creates the five databases (runs only on the first start of an empty volume)                                                |
+| `prometheus-config`   | Prometheus                               | Scrape configuration                                                                                                                        |
+| `grafana-datasources` | Grafana                                  | Provisioned `Prometheus` datasource                                                                                                         |
 
 Each service loads `application-config` and its own `<service>-config` with `envFrom`, so Spring properties are overridden through environment variables, with no change to the application code.
 
 ### 7.2. Secrets
 
-| Secret               | Content                                                                              |
-|:---------------------|:-------------------------------------------------------------------------------------|
+| Secret               | Content                                                                                                        |
+|:---------------------|:---------------------------------------------------------------------------------------------------------------|
 | `database-secret`    | PostgreSQL user and password (`SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `POSTGRES_PASSWORD`) |
-| `application-secret` | The five Keycloak client secrets, the Keycloak admin account and the four seed user passwords |
+| `application-secret` | The five Keycloak client secrets, the Keycloak admin account and the four seed user passwords                  |
 
 The values in `values.yaml` are development defaults. Do not commit real secrets: override them with `--set secrets.application.<KEY>=...` or `-f values-secret.yaml` (kept outside the repository).
 
@@ -170,33 +183,73 @@ The values in `values.yaml` are development defaults. Do not commit real secrets
 
 To shorten the time a dead pod stays in the registry (pods change IP at every rollout), the chart sets: lease renewal `10 s`, lease expiration `30 s`, registry fetch `10 s`, load-balancer cache `5 s`; and, on the Eureka servers, self-preservation off and eviction every `5 s`. These are local-environment settings; the defaults of Eureka suit a production network better.
 
+### 7.4. Redis Clusters
+
+Each business service has its own Redis Cluster (`redis-aircraft`, `redis-airport`, `redis-flight`, `redis-maintenance`, `redis-route`). In `values.yaml`:
+
+```yaml
+redis:
+  nodes: 3            # 1 = single node owning all slots; 3 or more = Redis Cluster with that many masters
+  storage: 256Mi      # volume per node
+```
+
+- Each cluster is a StatefulSet (`redis-<service>-0`, `-1`, `-2`) with a headless Service (`redis-<service>-headless`), so every node has a stable DNS name. `nodes: 2` is rejected, because a Redis Cluster needs at least three masters.
+- A Helm hook Job (`redis-<service>-cluster-init`, `post-install` and `post-upgrade`) forms the cluster with `redis-cli --cluster create` (three masters, no replicas) and does nothing if the cluster already exists.
+- Pods change IP when they restart. At start, each Redis rewrites the IPs in its `nodes.conf` from the DNS names of its peers, and the services refresh their view of the topology every 30 seconds (`SPRING_DATA_REDIS_LETTUCE_CLUSTER_REFRESH_*` in `application-config`).
+- The data is persistent (`appendonly yes` and a volume per node).
+- Changing `redis.nodes` on an existing release does not add nodes to a cluster that already exists. Delete the Redis StatefulSets and their volumes first (`kubectl -n sidis delete sts,pvc -l 'app in (redis-aircraft,redis-airport,redis-flight,redis-maintenance,redis-route)'`), then upgrade.
+
 ---
 
 ## 8. Probes, resources and health
 
-| Probe       | Endpoint                          | Behaviour                                                              |
-|:------------|:----------------------------------|:-----------------------------------------------------------------------|
-| `startup`   | `/actuator/health/liveness`       | Checked every 5 s, tolerates up to 6 minutes (JVM start under load)    |
-| `liveness`  | `/actuator/health/liveness`       | Restarts the container if it stops answering                           |
-| `readiness` | `/actuator/health/readiness`      | Removes the pod from the Service until it is ready                     |
+| Probe       | Endpoint                     | Behaviour                                                           |
+|:------------|:-----------------------------|:--------------------------------------------------------------------|
+| `startup`   | `/actuator/health/liveness`  | Checked every 5 s, tolerates up to 6 minutes (JVM start under load) |
+| `liveness`  | `/actuator/health/liveness`  | Restarts the container if it stops answering                        |
+| `readiness` | `/actuator/health/readiness` | Removes the pod from the Service until it is ready                  |
 
-The API Gateway serves HTTPS, so its probes use `scheme: HTTPS`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` and `cluster info` (Redis), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`), and the health endpoints of Prometheus and Grafana.
+The gateways serve HTTPS, so their probes use `scheme: HTTPS`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` and `cluster info` (Redis), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`), and the health endpoints of Prometheus and Grafana.
 
-Every container has CPU and memory `requests` and `limits` (`defaults.resources` for the business services: request `150m` / `256Mi`, limit `1000m` / `512Mi`). The JVM runs with `-Xmx256m` (from the Dockerfile), `-XX:TieredStopAtLevel=1` and `-XX:+UseSerialGC` (from `JAVA_TOOL_OPTIONS`) to start faster and use less memory.
+Every container has CPU and memory `requests` and `limits` (`defaults.resources` for the business services and gateways: request `150m` / `256Mi`, limit `1000m` / `512Mi`). The JVM runs with `-Xmx256m` (from the Dockerfile), `-XX:TieredStopAtLevel=1` and `-XX:+UseSerialGC` (from `JAVA_TOOL_OPTIONS`) to start faster and use less memory.
 
 ---
 
 ## 9. Access from the host
 
-Nothing is published outside the cluster. Use `kubectl port-forward` (it blocks the terminal; open one per terminal or send it to the background with `&`):
+### 9.1. Ingress (the two gateways)
 
-| What                | Command                                                      | URL                                    |
-|:--------------------|:-------------------------------------------------------------|:---------------------------------------|
-| API Gateway (HTTPS) | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`    | `https://localhost:7979` (self-signed) |
-| Keycloak            | `kubectl -n sidis port-forward svc/keycloak 8180:8180`       | `http://localhost:8180`                |
-| Eureka              | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761`| `http://localhost:8761`                |
-| Prometheus          | `kubectl -n sidis port-forward svc/prometheus 9090:9090`     | `http://localhost:9090/targets`        |
-| Grafana             | `kubectl -n sidis port-forward svc/grafana 3000:3000`        | `http://localhost:3000` (admin / see values) |
+The two gateways are reached through Traefik, the ingress controller that k3s installs. `templates/ingress.yaml` creates a Traefik `IngressRouteTCP` on the `websecure` entry point with **TLS pass-through**: Traefik forwards the encrypted connection to the gateway without decrypting it, so TLS still ends at the gateway (self-signed certificate `sidis-keystore.p12`). This is the same design as HAProxy in TCP mode on the five PCs.
+
+| Entry                                     | Host (TLS server name)   | Target                      |
+|:------------------------------------------|:-------------------------|:----------------------------|
+| Gateway 1                                 | `gateway1.localhost`     | `api-gateway:7979`          |
+| Gateway 2                                 | `gateway2.localhost`     | `api-gateway-2:7980`        |
+| Balanced entry (any other name or IP)     | `localhost`, `127.0.0.1` | Both gateways, equal weight |
+
+The cluster maps port `8443` of the host to port `443` of Traefik (section 5):
+
+```bash
+curl -k https://localhost:8443/api/hangar/aircraft                 # balanced
+curl -k https://gateway1.localhost:8443/api/hangar/aircraft        # gateway 1
+curl -k https://gateway2.localhost:8443/api/hangar/aircraft        # gateway 2
+# if a name does not resolve on the host:
+curl -k --resolve gateway1.localhost:8443:127.0.0.1 https://gateway1.localhost:8443/...
+```
+
+Requests need a token from Keycloak like any other call (`401` without one). The hostnames are set in `ingress.hosts` in `values.yaml`; `ingress.enabled: false` removes the Ingress. The `IngressRouteTCP` is a Traefik resource (`ingress.apiVersion`, default `traefik.io/v1alpha1`); a standard Kubernetes `Ingress` cannot pass TLS through to the backend.
+
+### 9.2. Port-forward (everything else)
+
+Only the gateways are published. Use `kubectl port-forward` for the rest (it blocks the terminal; open one per terminal or send it to the background with `&`):
+
+| What               | Command                                                        | URL                                          |
+|:-------------------|:---------------------------------------------------------------|:---------------------------------------------|
+| Keycloak           | `kubectl -n sidis port-forward svc/keycloak 8180:8180`         | `http://localhost:8180`                      |
+| Eureka             | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761`  | `http://localhost:8761`                      |
+| Prometheus         | `kubectl -n sidis port-forward svc/prometheus 9090:9090`       | `http://localhost:9090/targets`              |
+| Grafana            | `kubectl -n sidis port-forward svc/grafana 3000:3000`          | `http://localhost:3000` (admin / see values) |
+| A gateway directly | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`      | `https://localhost:7979` (self-signed)       |
 
 Keycloak's hostname is fixed to `http://keycloak:8180`, so every token has the issuer `http://keycloak:8180/realms/aisafe`, which is also what the services expect. To use the Keycloak admin console in a browser, add `127.0.0.1 keycloak` to `/etc/hosts`. Token requests with `curl` against `localhost:8180` work without it.
 
@@ -204,47 +257,9 @@ Stop all port-forwards with `pkill -f "kubectl.*port-forward"`.
 
 ---
 
-## 10. Verification
+## 10. Observability
 
-### 10.1. Deploy Base test
-
-```bash
-./deploy/helm/sidis/tests/smoke-test.sh
-```
-
-| Check                                        | Expected |
-|:---------------------------------------------|:---------|
-| Keycloak realm `aisafe` answers              | `200`    |
-| Token for user `planner`                     | issued   |
-| Gateway without token                        | `401`    |
-| Gateway with the `planner` token             | `200`    |
-| `planner` on an `ADMIN`/`AUDITOR` endpoint   | `403`    |
-
-Together these prove the chain Keycloak → gateway → Eureka → service → PostgreSQL / Redis, and the role rules of [security-access-matrix.md](security-access-matrix.md).
-
-### 10.2. Replicas, registration and load distribution
-
-```bash
-./deploy/helm/sidis/tests/test-replicas.sh
-```
-
-It checks that each service has `2/2` ready replicas on the nodes, that each service has two instances (two different pod IPs) in Eureka, and that requests through the gateway reach both pods of `aircraft-service` (per-pod request counters read from Prometheus).
-
-### 10.3. Resilience
-
-Delete one pod of a service and keep calling it through the gateway:
-
-```bash
-kubectl -n sidis delete pod $(kubectl -n sidis get pod -l app=aircraft-service -o name | head -1)
-```
-
-The service keeps answering through the other replica. For a few seconds some requests may fail (`500` or `503`), because the gateway still holds the dead pod in its load-balancer cache until the next refresh (about 10 seconds with the settings of section 7.3). The replacement pod is created by the Deployment and becomes ready after its startup probe passes.
-
-Note: A more stream-line test will be developed later
-
-### 10.4. Observability
-
-Prometheus scrapes each pod of the business services and the gateway (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and the two Eureka nodes. In `http://localhost:9090/targets` all 8 target groups must be `UP`. In Grafana, the `Prometheus` datasource is ready; importing dashboard `4701` (JVM Micrometer) gives a JVM overview. Useful queries:
+Prometheus scrapes each pod of the business services and of both gateways (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and the two Eureka nodes. In `http://localhost:9090/targets` every target must be `UP`. In Grafana, the `Prometheus` datasource is ready; importing dashboard `4701` (JVM Micrometer) gives a JVM overview. Useful queries:
 
 | Query                                                                       | Shows                        |
 |:----------------------------------------------------------------------------|:-----------------------------|
@@ -253,61 +268,108 @@ Prometheus scrapes each pod of the business services and the gateway (annotation
 | `process_cpu_usage`                                                         | CPU per JVM                  |
 | `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})` | Requests handled per pod     |
 
+The request counters are cumulative since the pod started, so compare two readings (before and after) to see how much traffic a test produced. The scripts in `tests/` do this.
+
 ---
 
-## 11. Running the API tests against the cluster
+## 11. Tests
 
-The Postman collection (`docs/postman`) is the same one used by the CI pipeline. Run it with Newman against the cluster:
+Every deployment test is a script in `deploy/helm/sidis/tests/`. They share `lib.sh` (the checks, the port-forwards, the Keycloak token and the Prometheus queries) and run from any directory. Each one prints `OK` or `FALHA` per check and exits with a non-zero code when a check fails. They use the development values of `values.yaml`; set `AISAFE_*_PASSWORD` or `*_CLIENT_SECRET` in the environment if the values were changed.
+
+| Script               | What it proves                                                                                                                                          | Expected result                                                  |
+|:---------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------|
+| `smoke-test.sh`      | Keycloak answers, the `planner` token is issued, the gateway returns `401` without a token, `200` with it and `403` on an `ADMIN`/`AUDITOR` endpoint    | Chain Keycloak → gateway → Eureka → service → PostgreSQL / Redis |
+| `test-replicas.sh`   | Every service and both gateways have the expected ready replicas, Eureka lists the expected instances, and requests reach every `aircraft-service` pod  | `2/2` replicas; both pods receive requests                       |
+| `test-ingress.sh`    | The three Ingress entries answer on port `8443` (`401` without token, `200` with it) and the balanced entry reaches both gateways                      | Both gateways receive at least 10 of the 30 requests             |
+| `test-resilience.sh` | Deletes one `aircraft-service` pod; the service keeps answering through the other, the last 10 requests are `200` and the Deployment returns to 2 ready | Short window of errors, then only `200`                          |
+| `run-postman.sh`     | The Postman collection of the CI pipeline passes against the cluster (Newman)                                                                          | Newman exit code `0`                                             |
+| `run-java-tests.sh`  | The Java tests pass against the cluster (section 11.2)                                                                                                 | Maven `BUILD SUCCESS`                                            |
+| `run-all.sh`         | Runs the scripts above in sequence and prints a summary                                                                                                | Every script `OK`                                                |
+
+### 11.1. Running them
 
 ```bash
-./deploy/helm/sidis/tests/run-postman.sh
+./deploy/helm/sidis/tests/run-all.sh                          # smoke-test, test-replicas, test-ingress
+./deploy/helm/sidis/tests/run-all.sh --resilience --postman   # plus the pod deletion and the Postman collection
+./deploy/helm/sidis/tests/test-ingress.sh                     # one test alone
+
+# Light environment (values-local.yaml, 1 replica per service):
+EXPECTED_REPLICAS=1 ./deploy/helm/sidis/tests/run-all.sh
 ```
 
-The script opens the port-forwards the collection needs (gateway `7979`, Keycloak `8180`, Eureka `8761`), runs `newman` with `--insecure` and the seed user passwords of `values.yaml`, and closes the port-forwards at the end.
+Notes:
 
-The collection creates data, so a second run against the same databases can fail on duplicates. To start from empty databases:
+- **Gateway `503` after a rollout.** For up to two minutes after pods are replaced, the gateway can still hold the IP of a pod that no longer exists (Eureka cache). If a check fails with `500` or `503` right after an upgrade, wait and run it again.
+- **Load balance.** `test-replicas.sh` and `test-ingress.sh` measure the increase of the Prometheus counters during the test, and wait for the 15-second scrape (`SCRAPE_WAIT`, 20 s by default). Each takes about a minute.
+- **Resilience.** During the 60 seconds of `test-resilience.sh`, some requests can fail (`500` or `503`) until the gateway refreshes its cache (about 10 seconds with the settings of section 7.3). The test accepts that window.
+- **Postman data.** The collection creates data, so a second run against the same databases can fail on duplicates. To start from empty databases:
+
+  ```bash
+  helm uninstall sidis -n sidis
+  kubectl -n sidis delete pvc --all
+  helm install sidis deploy/helm/sidis -n sidis
+  ```
+
+### 11.2. Java tests
+
+The CI pipeline runs `./mvnw verify` against processes started on the runner (Spring profile `test`, everything on `localhost`). `run-java-tests.sh` reproduces that layout with the cluster: it forwards to `localhost` the ports the tests expect (both gateways `7979` and `7980`, Keycloak `8180`, both Eureka nodes `8761` and `8762`, the five services and their gRPC ports), exports the seed passwords and client secrets, and runs `./mvnw -fae clean package verify` (`--fail-at-end`, so a module with failures does not stop the others). At the end it lists the test classes with failures or errors.
 
 ```bash
-helm uninstall sidis -n sidis
-kubectl -n sidis delete pvc --all
-helm install sidis deploy/helm/sidis -n sidis
+./deploy/helm/sidis/tests/run-java-tests.sh          # mode http (default): only the *HttpTest classes
+./deploy/helm/sidis/tests/run-java-tests.sh all      # every test
 ```
 
-The Java end-to-end tests (`./mvnw verify`, Spring profile `test`) are written for processes running on `localhost` and are still executed by the CI pipeline, not against the cluster: the Redis nodes announce pod IPs that are not reachable from outside the cluster.
+| Mode   | Runs                                                       | Needs                                                           |
+|:-------|:-----------------------------------------------------------|:----------------------------------------------------------------|
+| `http` | The end-to-end tests that call the gateways (`*HttpTest`)  | The cluster, everything `1/1`                                   |
+| `all`  | Every test, including the repository tests (`@DataJpaTest`) | The cluster plus PostgreSQL and RabbitMQ forwarded to localhost |
+
+Limits to keep in mind:
+
+- The repository tests of each module use PostgreSQL on `localhost`. Pointed at the live databases of the cluster, they mix test data with the data of the environment; they are meant to run against empty databases, as the CI pipeline does.
+- The Redis Clusters are not forwarded. Tests that start their own Spring context with the `test` profile use a standalone Redis client on `localhost`, which does not work against a cluster with several masters (`MOVED` redirections). To run them locally, install the chart with `--set redis.nodes=1` and forward the Redis ports.
+- The tokens issued by the cluster's Keycloak have the issuer `http://keycloak:8180/realms/aisafe`. Add `127.0.0.1 keycloak` to `/etc/hosts` so that tests that validate the issuer find the same name.
+- `clean` deletes the JARs, and a failed run does not rebuild them. Before building the images again, run `./mvnw clean package -DskipTests`.
 
 ---
 
 ## 12. Troubleshooting
 
-| Symptom                                          | Cause and fix                                                                                                                                  |
-|:-------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `permission denied ... docker.sock`              | The user is not in the `docker` group of the current session. Log out and in, or use `newgrp docker`.                                          |
-| `ErrImagePull` / `ImagePullBackOff`              | The image was not imported. Run `k3d image import <image>:latest -c sidis-local` (also for `busybox:1.36`).                                    |
-| Pods stay in `Init:0/1`                          | A dependency (Eureka, Keycloak, PostgreSQL or RabbitMQ) is not ready. `kubectl -n sidis logs <pod> -c wait-for-dependencies` names it.         |
-| `CrashLoopBackOff` right after install           | Services started before their dependencies. Wait for the init containers; check `kubectl -n sidis logs <pod> --previous`.                      |
-| Startup probe `404`                              | The service has no `spring-boot-starter-actuator`, or the health probes are not enabled.                                                       |
-| `500 Unable to connect to Redis`                 | The Redis instance is not in cluster mode. Check `kubectl -n sidis exec deploy/redis-aircraft -- redis-cli cluster info` (`cluster_state:ok`). |
-| `500` / `503` for 1 to 2 minutes after a rollout | The gateway still holds the IP of a pod that no longer exists (Eureka cache). Wait, then retry.                                                |
-| `database "x_db" does not exist`                 | `init.sql` only runs on an empty volume. Delete the PVC and the pod (`kubectl -n sidis delete pvc --all`).                                     |
-| Pods `OOMKilled` or the machine swaps heavily    | Not enough memory. Use `values-local.yaml` (1 replica) or increase the swap.                                                                   |
-| `address already in use` on a port-forward       | An old port-forward is still running: `pkill -f "kubectl.*port-forward"`.                                                                      |
+| Symptom                                                | Cause and fix                                                                                                                                                                              |
+|:-------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `permission denied ... docker.sock`                    | The user is not in the `docker` group of the current session. Log out and in, or use `newgrp docker`.                                                                                      |
+| `ErrImagePull` / `ImagePullBackOff`                    | The image was not imported. Run `k3d image import <image>:latest -c sidis-local` (also for `busybox:1.36`).                                                                                |
+| Pods stay in `Init:0/1`                                | A dependency (Eureka, Keycloak, PostgreSQL or RabbitMQ) is not ready. `kubectl -n sidis logs <pod> -c wait-for-dependencies` names it.                                                     |
+| `CrashLoopBackOff` right after install                 | Services started before their dependencies. Wait for the init containers; check `kubectl -n sidis logs <pod> --previous`.                                                                  |
+| Startup probe `404`                                    | The service has no `spring-boot-starter-actuator`, or the health probes are not enabled.                                                                                                   |
+| `500 Unable to connect to Redis`                       | The Redis Cluster is not formed. Check `kubectl -n sidis exec redis-aircraft-0 -- redis-cli cluster info` (`cluster_state:ok`, `cluster_known_nodes:3`) and `kubectl -n sidis logs job/redis-aircraft-cluster-init`. |
+| A Redis pod in `CrashLoopBackOff`                      | `kubectl -n sidis logs redis-aircraft-0`. If the cluster was formed with another `redis.nodes`, delete the StatefulSets and volumes (section 7.4).                                          |
+| `500` / `503` for 1 to 2 minutes after a rollout       | The gateway still holds the IP of a pod that no longer exists (Eureka cache). Wait, then retry.                                                                                            |
+| `409 Airport does not exist` when creating a route     | `route-service` cannot see the airport: check `kubectl -n sidis logs deploy/route-service` and `deploy/airport-service`, and whether the RabbitMQ projection into Redis is up to date.     |
+| `no matches for kind "IngressRouteTCP"`                | Traefik is missing or uses another API group. `kubectl get crd \| grep -i traefik`; set `--set ingress.apiVersion=<group>/v1alpha1` or `--set ingress.enabled=false`.                      |
+| `connection refused` on `https://localhost:8443`       | The port is not mapped. `k3d cluster edit sidis-local --port-add "8443:443@loadbalancer"`; check `kubectl -n kube-system get svc traefik`.                                                 |
+| Ingress answers with an empty reply                    | The TLS server name matches no route (use `gateway1.localhost`, `gateway2.localhost` or any other name for the balanced entry), or the gateways are not ready.                             |
+| `database "x_db" does not exist`                       | `init.sql` only runs on an empty volume. Delete the PVC and the pod (`kubectl -n sidis delete pvc --all`).                                                                                  |
+| Pods `OOMKilled` or the machine swaps heavily          | Not enough memory. Use `values-local.yaml` (1 replica) or increase the swap.                                                                                                               |
+| `address already in use` on a port-forward             | An old port-forward is still running: `pkill -f "kubectl.*port-forward"`.                                                                                                                  |
 
 ---
 
 ## 13. Known limitations
 
-- **No Ingress.** Access is through `kubectl port-forward`. HAProxy of the five-PC setup has no counterpart; the gateway keeps its own TLS (self-signed certificate).
-- **Redis.** Each Redis runs in cluster mode with a single node owning all 16384 slots, because the services use the cluster client of Lettuce. There is no persistence (`appendonly no`): if a Redis restarts, its read model is rebuilt only from new RabbitMQ events.
+- **Ingress.** Only the gateways are published, through Traefik with TLS pass-through on host port `8443`. The other components (Keycloak, Eureka, Prometheus, Grafana) are reached with `kubectl port-forward`. The gateways keep their own TLS with a self-signed certificate.
+- **Redis.** Each Redis Cluster has three masters and no replicas: if a node is down, the slots it owns are unavailable until the pod returns (its data is kept on its volume). Changing `redis.nodes` on an existing release needs the StatefulSets and volumes to be deleted first.
 - **RabbitMQ.** One broker, no clustering, no persistent volume.
 - **PostgreSQL.** One instance with a 1 Gi volume and no replication.
 - **Keycloak.** Dev mode, embedded store, HTTP. The realm is re-imported at every start, and changes made in the admin console are lost on restart.
 - **Eureka.** Two nodes with self-preservation disabled and short leases, which is convenient locally but not suited to an unreliable network.
 - **Secrets.** `values.yaml` holds development values. Real secrets must be supplied at install time and never committed.
-- **Failure window.** After a pod is lost or replaced, requests routed to its old IP can fail for a few seconds (section 10.3). Removing that window would need retries in the gateway.
+- **Failure window.** After a pod is lost or replaced, requests routed to its old IP can fail for a few seconds (section 11.1). Removing that window would need retries in the gateway.
+- **Java tests.** The repository tests are not meant to run against the live databases of the cluster, and the Redis Clusters are not reachable from outside (section 11.2).
 - **Single node host.** The k3d cluster runs on one machine, so node-level failures are not covered by the replicas.
 
 ---
 
 ## 14. CI/CD
 
-The existing `ci.yml` and `cd.yml` workflows are still unchanged: CI compiles and runs the end-to-end and Postman tests on the runner, and CD publishes the images to GHCR. Deploying to a cluster reachable from the runner (or a CI job that creates a throw-away k3d cluster and runs `helm install --wait`) is a possible next step.
+The existing `ci.yml` and `cd.yml` workflows are unchanged: CI compiles and runs the end-to-end and Postman tests on the runner, and CD publishes the images to GHCR. Deploying to a cluster reachable from the runner (or a CI job that creates a throw-away k3d cluster, runs `helm install --wait` and then `tests/run-all.sh`) is a possible next step.

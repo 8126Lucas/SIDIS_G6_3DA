@@ -1,0 +1,31 @@
+{{- if .Values.ingress.enabled }}
+{{- $g1 := index .Values.services "api-gateway" }}
+{{- $g2 := index .Values.services "api-gateway-2" }}
+apiVersion: {{ .Values.ingress.apiVersion }}
+kind: IngressRouteTCP
+metadata:
+  name: sidis-gateways
+  namespace: {{ .Release.Namespace }}
+spec:
+  entryPoints:
+    - {{ .Values.ingress.entryPoint }}
+  routes:
+    - match: HostSNI(`{{ .Values.ingress.hosts.gateway1 }}`)
+      services:
+        - name: api-gateway
+          port: {{ $g1.port }}
+    - match: HostSNI(`{{ .Values.ingress.hosts.gateway2 }}`)
+      services:
+        - name: api-gateway-2
+          port: {{ $g2.port }}
+    - match: HostSNI(`*`)
+      services:
+        - name: api-gateway
+          port: {{ $g1.port }}
+          weight: 1
+        - name: api-gateway-2
+          port: {{ $g2.port }}
+          weight: 1
+  tls:
+    passthrough: true
+{{- end }}
