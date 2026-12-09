@@ -24,8 +24,10 @@ spec:
             - { name: EUREKA_INSTANCE_INSTANCE_ID, value: "$(POD_IP):airport-service:8091" }
             - name: SPRING_DATASOURCE_URL
               valueFrom: { configMapKeyRef: { name: database-config, key: AIRPORT_DB_URL } }
-            - name: SPRING_REDIS_CLUSTER_NODES
-              valueFrom: { configMapKeyRef: { name: redis-config, key: AIRPORT_REDIS_NODES } }
+            - name: SPRING_DATA_REDIS_SENTINEL_MASTER
+              valueFrom: { configMapKeyRef: { name: redis-config, key: AIRPORT_REDIS_SENTINEL_MASTER } }
+            - name: SPRING_DATA_REDIS_SENTINEL_NODES
+              valueFrom: {configMapKeyRef:{ name: redis-config, key: AIRPORT_REDIS_SENTINEL_NODES } }
           volumeMounts:
             - { name: data, mountPath: /data }
           startupProbe:

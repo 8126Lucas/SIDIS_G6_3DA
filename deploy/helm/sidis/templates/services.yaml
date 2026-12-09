@@ -13,7 +13,8 @@ data:
   SPRING_DATASOURCE_URL: {{ printf "jdbc:postgresql://postgresql:5432/%s" $svc.db | quote }}
   {{- end }}
   {{- if $svc.redis }}
-  SPRING_REDIS_CLUSTER_NODES: {{ include "sidis.redisNodes" (dict "root" $ "name" $svc.redis) | quote }}
+  SPRING_DATA_REDIS_SENTINEL_MASTER: {{ printf "%s-primary" $svc.redis | quote }}
+  SPRING_DATA_REDIS_SENTINEL_NODES: {{ include "sidis.redisSentinelNodes" (dict "root" $ "name" $svc.redis) | quote }}
   {{- end }}
 ---
 apiVersion: apps/v1
@@ -24,7 +25,14 @@ metadata:
   labels:
     app: {{ $name }}
 spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
   replicas: {{ default $.Values.defaults.replicas $svc.replicas }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
   selector:
     matchLabels:
       app: {{ $name }}
@@ -95,6 +103,12 @@ spec:
               value: "$(POD_IP)"
             - name: EUREKA_INSTANCE_INSTANCE_ID
               value: "$(POD_IP):{{ $name }}:{{ $svc.port }}"
+            {{- if $svc.db }}
+            - name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
+              value: "4"
+            - name: SPRING_DATASOURCE_HIKARI_MINIMUMIDLE
+              value: "2"
+            {{- end}}
             {{- if $svc.secretKey }}
             - name: {{ $svc.secretKey }}
               valueFrom:

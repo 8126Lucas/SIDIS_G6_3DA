@@ -25,3 +25,15 @@ keycloak:
     limits:
       cpu: 1000m
       memory: 1Gi
+redis:
+  replicas: 1
+  enforceReplicaCount: false
+  sentinel:
+    enabled: true
+    replicas: 1
+    quorum: 1
+
+services:
+  maintenance-service:
+    autoscaling:
+      enabled: true
