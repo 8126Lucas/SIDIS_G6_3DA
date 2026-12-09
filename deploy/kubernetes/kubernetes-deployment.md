@@ -24,23 +24,24 @@ The deployment is a single Helm chart in `deploy/helm/sidis`. Installing it crea
 
 ## 2. Components and replicas
 
-| Component              | Kind        | Replicas | Port(s)               | Notes                                                  |
-|:-----------------------|:------------|:---------|:----------------------|:-------------------------------------------------------|
-| `aircraft-service`     | Deployment  | 2        | `8081`, gRPC `10081`  | PostgreSQL `aircraft_db`, Redis `redis-aircraft`       |
-| `airport-service`      | Deployment  | 2        | `8091`                | PostgreSQL `airport_db`, Redis `redis-airport`         |
-| `flight-service`       | Deployment  | 2        | `8111`                | PostgreSQL `flight_db`, Redis `redis-flight`           |
-| `maintenance-service`  | Deployment  | 2        | `8121`, gRPC `10121`  | PostgreSQL `maintenance_db`, Redis `redis-maintenance` |
-| `route-service`        | Deployment  | 2        | `8131`, gRPC `10131`  | PostgreSQL `route_db`, Redis `redis-route`             |
-| `api-gateway`          | Deployment  | 2        | `7979` (HTTPS)        | Validates the JWT and routes through Eureka (`lb://`)  |
-| `api-gateway-2`        | Deployment  | 2        | `7980` (HTTPS)        | Same image as `api-gateway`; second entry point        |
-| `discovery-node1`      | Deployment  | 1        | `8761`                | Eureka node 1 (peer of node 2)                         |
-| `discovery-node2`      | Deployment  | 1        | `8762`                | Eureka node 2 (peer of node 1)                         |
-| `keycloak`             | Deployment  | 1        | `8180`                | Realm `aisafe`, imported at start                      |
-| `postgresql`           | StatefulSet | 1        | `5432`                | Five databases created by `init.sql`; 1 Gi volume      |
-| `rabbitmq`             | Deployment  | 1        | `5672`, `15672`       | Events for the CQRS projections                        |
-| `redis-<service>` (×5) | StatefulSet | 3 each   | `6379`, bus `16379`   | Redis Cluster per service; 256 Mi volume per node      |
-| `prometheus`           | Deployment  | 1        | `9090`                | Scrapes pods through annotations                       |
-| `grafana`              | Deployment  | 1        | `3000`                | Datasource `Prometheus` provisioned                    |
+| Component                          | Kind        | Replicas                       | Port(s)              | Notes                                                                                                              |
+|:-----------------------------------|:------------|:-------------------------------|:---------------------|:-------------------------------------------------------------------------------------------------------------------|
+| `aircraft-service`                 | Deployment  | 2                              | `8081`, gRPC `10081` | PostgreSQL `aircraft_db`, Redis `redis-aircraft`                                                                   |
+| `airport-service`                  | Deployment  | 2                              | `8091`               | PostgreSQL `airport_db`, Redis `redis-airport`                                                                     |
+| `flight-service`                   | Deployment  | 2                              | `8111`               | PostgreSQL `flight_db`, Redis `redis-flight`                                                                       |
+| `maintenance-service`              | Deployment  | 2                              | `8121`, gRPC `10121` | PostgreSQL `maintenance_db`, Redis `redis-maintenance`                                                             |
+| `route-service`                    | Deployment  | 2                              | `8131`, gRPC `10131` | PostgreSQL `route_db`, Redis `redis-route`                                                                         |
+| `api-gateway`                      | Deployment  | 2                              | `7979` (HTTPS)       | Validates the JWT and routes through Eureka (`lb://`)                                                              |
+| `api-gateway-2`                    | Deployment  | 2                              | `7980` (HTTPS)       | Same image as `api-gateway`; second entry point                                                                    |
+| `discovery-node1`                  | Deployment  | 1                              | `8761`               | Eureka node 1 (peer of node 2)                                                                                     |
+| `discovery-node2`                  | Deployment  | 1                              | `8762`               | Eureka node 2 (peer of node 1)                                                                                     |
+| `keycloak`                         | Deployment  | 1                              | `8180`               | Realm `aisafe`, imported at start                                                                                  |
+| `postgresql`                       | StatefulSet | 1                              | `5432`               | Five databases created by `init.sql`; 1 Gi volume                                                                  |
+| `rabbitmq`                         | Deployment  | 1                              | `5672`, `15672`      | Events for the CQRS projections                                                                                    |
+| `redis-ha-<service>` (×5)          | StatefulSet | 3 each (full) / 1 each (local) | `6379`               | Redis primary-replica replication with Sentinel in the full environment; standalone Redis in the local environment |
+| `redis-ha-<service>-sentinel` (×5) | StatefulSet | 3 each (full) / 1 each (local) | `26379`              | Sentinel monitors the Redis primary and manages automatic failover in the full environment                         |
+| `prometheus`                       | Deployment  | 1                              | `9090`               | Scrapes pods through annotations                                                                                   |
+| `grafana`                          | Deployment  | 1                              | `3000`               | Datasource `Prometheus` provisioned                                                                                |
 
 The two Eureka nodes are the high-availability unit of the discovery service: they replicate each other's registry, exactly as `discovery-node1` and `discovery-node2` did on PC1 and PC3. PostgreSQL, Keycloak and RabbitMQ run with one replica; running them with several would need real replication, which is outside the scope of the local environment.
 
@@ -82,6 +83,7 @@ deploy/helm/sidis/
 │   ├── test-resilience.sh # deletes a pod and checks the service keeps answering
 │   ├── run-postman.sh     # Postman collection (Newman)
 │   ├── run-java-tests.sh  # ./mvnw clean package verify against the cluster
+│    ├── test-hpa.sh        # HPA test
 │   └── run-all.sh         # runs the tests above and prints a summary
 └── templates/
     ├── _helpers.tpl
@@ -185,19 +187,143 @@ To shorten the time a dead pod stays in the registry (pods change IP at every ro
 
 ### 7.4. Redis Clusters
 
-Each business service has its own Redis Cluster (`redis-aircraft`, `redis-airport`, `redis-flight`, `redis-maintenance`, `redis-route`). In `values.yaml`:
+Each business service has its own Redis (`redis-aircraft`, `redis-airport`, `redis-flight`, `redis-maintenance`, `redis-route`). Each has 3 replicas and 3 Sentinels to provide high-availability.
+
+### 7.5. Horizontal Pod Autoscaling (HPA)
+
+The chart configures a Kubernetes Horizontal Pod Autoscaler (HPA) for `maintenance-service`. Instead of maintaining a fixed number of replicas, Kubernetes automatically adjusts the number of pods according to CPU utilization.
+
+The HPA uses the `autoscaling/v2` API and targets the `maintenance-service` Deployment.
+
+**Configuration**
+
+| Setting | Value | Description |
+|:--------|:------|:------------|
+| Minimum replicas | `2` | The service always keeps at least two pods |
+| Maximum replicas | `5` | The service never scales beyond five pods |
+| Metric | CPU utilization | Scaling is based on average CPU usage |
+| CPU target | `60%` | Target utilization relative to the CPU request |
+| CPU request | `200m` | Used as the baseline for calculating utilization |
+| CPU limit | `1000m` | Maximum CPU available to each pod |
+| Memory request | `384Mi` | Guaranteed memory reservation |
+| Memory limit | `768Mi` | Maximum memory available to each pod |
+
+With a CPU request of `200m`, the 60% target corresponds to approximately `120m` of average CPU usage per pod.
+
+**Scaling behaviour**
+
+The HPA uses custom scaling policies to control how quickly the Deployment scales:
+
+| Direction | Setting | Value |
+|:----------|:--------|:------|
+| Scale up | Stabilization window | `0` seconds |
+| Scale up | Pods policy | Maximum 2 additional pods per 60 seconds |
+| Scale up | Percentage policy | Maximum 100% increase per 60 seconds |
+| Scale up | Policy selection | `Max` |
+| Scale down | Stabilization window | `120` seconds |
+| Scale down | Percentage policy | Maximum 50% reduction per 60 seconds |
+| Scale down | Policy selection | `Max` |
+
+The `Max` selection policy allows the HPA to use the policy that permits the largest scaling change. Scale-up has no stabilization delay, allowing the service to react quickly to increased CPU demand. Scale-down waits for a stable period of 120 seconds to avoid removing pods too quickly when CPU utilization temporarily decreases.
+
+Only CPU is used as the scaling metric. Memory is deliberately not used because JVM heap memory can remain allocated even after application traffic decreases.
+
+**Helm configuration**
+
+Autoscaling is enabled for `maintenance-service` in `values.yaml`:
 
 ```yaml
-redis:
-  nodes: 3            # 1 = single node owning all slots; 3 or more = Redis Cluster with that many masters
-  storage: 256Mi      # volume per node
+services:
+  maintenance-service:
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 60
 ```
 
-- Each cluster is a StatefulSet (`redis-<service>-0`, `-1`, `-2`) with a headless Service (`redis-<service>-headless`), so every node has a stable DNS name. `nodes: 2` is rejected, because a Redis Cluster needs at least three masters.
-- A Helm hook Job (`redis-<service>-cluster-init`, `post-install` and `post-upgrade`) forms the cluster with `redis-cli --cluster create` (three masters, no replicas) and does nothing if the cluster already exists.
-- Pods change IP when they restart. At start, each Redis rewrites the IPs in its `nodes.conf` from the DNS names of its peers, and the services refresh their view of the topology every 30 seconds (`SPRING_DATA_REDIS_LETTUCE_CLUSTER_REFRESH_*` in `application-config`).
-- The data is persistent (`appendonly yes` and a volume per node).
-- Changing `redis.nodes` on an existing release does not add nodes to a cluster that already exists. Delete the Redis StatefulSets and their volumes first (`kubectl -n sidis delete sts,pvc -l 'app in (redis-aircraft,redis-airport,redis-flight,redis-maintenance,redis-route)'`), then upgrade.
+The HPA template creates an `autoscaling/v2` resource for every service with `autoscaling.enabled: true`. The values above are also the template defaults when individual settings are omitted.
+
+When HPA is enabled, the Deployment template does not define a fixed `spec.replicas` value. The HPA controls the number of replicas.
+
+**Metrics Server**
+
+The cluster requires Metrics Server to provide CPU metrics to the HPA. Without available resource metrics, the autoscaler cannot calculate the desired number of replicas.
+
+Check the metrics API:
+
+```bash
+kubectl top nodes
+kubectl top pods -n sidis
+```
+
+Inspect the autoscaler:
+
+```bash
+kubectl get hpa -n sidis
+kubectl describe hpa maintenance-service -n sidis
+```
+
+The `TARGETS` column should show the current CPU utilization compared with the configured target of `60%`.
+
+**Validation**
+
+The HPA was tested by generating CPU load inside the running `maintenance-service` pods and monitoring the number of replicas.
+
+The test verified both scale-up and scale-down behaviour.
+
+Observed result:
+
+| Check | Expected | Observed |
+|:------|:---------|:---------|
+| Initial replicas | 2 | 2 |
+| Scale-up | Up to 5 | 4, then 5 |
+| Maximum replicas | 5 | 5 |
+| Scale-down | Return to minimum | 2 |
+| Minimum replicas | 2 | 2 |
+| CPU target | 60% | 60% |
+| Test checks passed | All | 14 |
+| Test checks failed | 0 | 0 |
+
+The test completed successfully:
+
+```text
+SuccessfulRescale New size: 4 reason CPU above target
+SuccessfulRescale New size: 5 reason CPU above target
+SuccessfulRescale New size: 2 reason All metrics below target
+
+PASS 14
+FAIL 0
+WARN 0
+
+initial: 2
+peak: 5
+final: 2
+min: 2
+max: 5
+target: 60
+```
+
+This confirms that the HPA can scale the service up when CPU demand increases and return it to the configured minimum after the load disappears.
+
+**Operational commands**
+
+```bash
+# List all HPAs
+kubectl get hpa -n sidis
+
+# Inspect maintenance-service autoscaling
+kubectl describe hpa maintenance-service -n sidis
+
+# Watch replica changes
+kubectl get deployment maintenance-service -n sidis -w
+
+# Monitor pod CPU usage
+kubectl top pods -n sidis
+
+# Watch HPA events
+kubectl get events -n sidis --sort-by='.lastTimestamp'
+```
 
 ---
 
@@ -280,12 +406,12 @@ Every deployment test is a script in `deploy/helm/sidis/tests/`. They share `lib
 |:---------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------|
 | `smoke-test.sh`      | Keycloak answers, the `planner` token is issued, the gateway returns `401` without a token, `200` with it and `403` on an `ADMIN`/`AUDITOR` endpoint    | Chain Keycloak → gateway → Eureka → service → PostgreSQL / Redis |
 | `test-replicas.sh`   | Every service and both gateways have the expected ready replicas, Eureka lists the expected instances, and requests reach every `aircraft-service` pod  | `2/2` replicas; both pods receive requests                       |
-| `test-ingress.sh`    | The three Ingress entries answer on port `8443` (`401` without token, `200` with it) and the balanced entry reaches both gateways                      | Both gateways receive at least 10 of the 30 requests             |
+| `test-ingress.sh`    | The three Ingress entries answer on port `8443` (`401` without token, `200` with it) and the balanced entry reaches both gateways                       | Both gateways receive at least 10 of the 30 requests             |
 | `test-resilience.sh` | Deletes one `aircraft-service` pod; the service keeps answering through the other, the last 10 requests are `200` and the Deployment returns to 2 ready | Short window of errors, then only `200`                          |
-| `run-postman.sh`     | The Postman collection of the CI pipeline passes against the cluster (Newman)                                                                          | Newman exit code `0`                                             |
-| `run-java-tests.sh`  | The Java tests pass against the cluster (section 11.2)                                                                                                 | Maven `BUILD SUCCESS`                                            |
-| `run-all.sh`         | Runs the scripts above in sequence and prints a summary                                                                                                | Every script `OK`                                                |
-
+| `run-postman.sh`     | The Postman collection of the CI pipeline passes against the cluster (Newman)                                                                           | Newman exit code `0`                                             |
+| `run-java-tests.sh`  | The Java tests pass against the cluster (section 11.2)                                                                                                  | Maven `BUILD SUCCESS`                                            |
+| `run-all.sh`         | Runs the scripts above in sequence and prints a summary                                                                                                 | Every script `OK`                                                |
+| `test-hpa.sh`        | Generates CPU load and verifies automatic scale-up and scale-down of `maintenance-service`                                                              | Scales from 2 to 5 replicas and returns to 2; all checks pass    |
 ### 11.1. Running them
 
 ```bash

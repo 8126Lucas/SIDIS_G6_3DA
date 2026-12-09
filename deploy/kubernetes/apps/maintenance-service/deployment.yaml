@@ -1,55 +1,97 @@
+
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: maintenance-service, namespace: sidis }
+metadata:
+  name: maintenance-service
+  namespace: sidis
 spec:
-  replicas: 2
-  selector: { matchLabels: { app: maintenance-service } }
+  selector:
+    matchLabels:
+      app: maintenance-service
   template:
-    metadata: { labels: { app: maintenance-service } }
+    metadata:
+      labels:
+        app: maintenance-service
     spec:
       containers:
         - name: maintenance-service
           image: maintenance-service:latest
           imagePullPolicy: IfNotPresent
-          ports: [{ containerPort: 8121 }]
+          ports:
+            - containerPort: 8121
           envFrom:
-            - configMapRef: { name: application-config }
-            - secretRef: { name: application-secret }
-            - secretRef: { name: database-secret }
+            - configMapRef:
+                name: application-config
+            - secretRef:
+                name: application-secret
+            - secretRef:
+                name: database-secret
           env:
-            - { name: SERVER_PORT, value: "8121" }
+            - name: SERVER_PORT
+              value: "8121"
             - name: POD_IP
-              valueFrom: { fieldRef: { fieldPath: status.podIP } }
-            - { name: EUREKA_INSTANCE_IP_ADDRESS, value: "$(POD_IP)" }
-            - { name: EUREKA_INSTANCE_INSTANCE_ID, value: "$(POD_IP):maintenance-service:8121" }
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: EUREKA_INSTANCE_IP_ADDRESS
+              value: "$(POD_IP)"
+            - name: EUREKA_INSTANCE_INSTANCE_ID
+              value: "$(POD_IP):maintenance-service:8121"
             - name: SPRING_DATASOURCE_URL
-              valueFrom: { configMapKeyRef: { name: database-config, key: MAINTENANCE_DB_URL } }
-            - name: SPRING_REDIS_CLUSTER_NODES
-              valueFrom: { configMapKeyRef: { name: redis-config, key: MAINTENANCE_REDIS_NODES } }
+              valueFrom:
+                configMapKeyRef:
+                  name: database-config
+                  key: MAINTENANCE_DB_URL
+            - name: SPRING_DATA_REDIS_SENTINEL_MASTER
+              valueFrom:
+                configMapKeyRef:
+                  name: redis-config
+                  key: MAINTENANCE_REDIS_SENTINEL_MASTER
+            - name: SPRING_DATA_REDIS_SENTINEL_NODES
+              valueFrom:
+                configMapKeyRef:
+                  name: redis-config
+                  key: MAINTENANCE_REDIS_SENTINEL_NODES
           volumeMounts:
-            - { name: data, mountPath: /data }
+            - name: data
+              mountPath: /data
           startupProbe:
-            httpGet: { path: /actuator/health/liveness, port: 8121 }
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8121
             periodSeconds: 5
             failureThreshold: 48
           livenessProbe:
-            httpGet: { path: /actuator/health/liveness, port: 8121 }
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8121
             periodSeconds: 15
           readinessProbe:
-            httpGet: { path: /actuator/health/readiness, port: 8121 }
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8121
             periodSeconds: 10
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { cpu: 500m, memory: 512Mi }
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              cpu: 1000m
+              memory: 768Mi
       volumes:
         - name: data
           emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: maintenance-service, namespace: sidis }
+metadata:
+  name: maintenance-service
+  namespace: sidis
 spec:
   type: ClusterIP
-  selector: { app: maintenance-service }
+  selector:
+    app: maintenance-service
   ports:
-    - { name: http, port: 8121, targetPort: 8121 }
+    - name: http
+      port: 8121
+      targetPort: 8121

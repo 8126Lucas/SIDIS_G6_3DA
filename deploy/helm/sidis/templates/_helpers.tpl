@@ -16,3 +16,19 @@
 {{- end -}}
 {{- join "," $list -}}
 {{- end -}}
+
+{{/*
+Retorna as Sentinels para os Redis.
+*/}}
+{{- define "sidis.redisSentinelNodes" -}}
+{{- $namespace := .root.Release.Namespace -}}
+{{- $name := .name -}}
+{{- $sentinelName := printf "redis-ha-%s-sentinel" $name -}}
+{{- $headlessName := printf "%s-headless" $sentinelName -}}
+{{- $replicas := int (default 3 .root.Values.redis.sentinel.replicas) -}}
+{{- $nodes := list -}}
+{{- range $i := until $replicas -}}
+  {{- $nodes = append $nodes (printf "%s-%d.%s.%s.svc.cluster.local:26379" $sentinelName $i $headlessName $namespace) -}}
+{{- end -}}
+{{- join "," $nodes -}}
+{{- end -}}

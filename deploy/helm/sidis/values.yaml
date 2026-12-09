@@ -62,12 +62,22 @@ services:
     db: flight_db
     redis: flight
     secretKey: FLIGHT_SERVICE_CLIENT_SECRET
-  maintenance-service:
+  maintenance-service: # hpa vai ser no maintenance
     port: 8121
     grpc: true
     db: maintenance_db
     redis: maintenance
     secretKey: MAINTENANCE_SERVICE_CLIENT_SECRET
+    resources:
+      requests:
+        cpu: 200m
+        memory: 384Mi
+      limits:
+        cpu: 1000m
+        memory: 768Mi
+
+    autoscaling:
+      enabled: true
   route-service:
     port: 8131
     grpc: true
@@ -115,16 +125,25 @@ postgresql:
 
 redis:
   image: redis:7-alpine
-  instances: [aircraft, airport, flight, maintenance, route]
-  nodes: 3
-  storage: 256Mi
+  instances:
+    - aircraft
+    - airport
+    - flight
+    - maintenance
+    - route
+  replicas: 3
+  enforceReplicaCount: true
+  sentinel:
+    replicas: 3
+    quorum: 2
+  storage: 1Gi
   resources:
     requests:
-      cpu: 25m
-      memory: 48Mi
-    limits:
-      cpu: 200m
+      cpu: 50m
       memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 rabbitmq:
   image: rabbitmq:3.12-management-alpine

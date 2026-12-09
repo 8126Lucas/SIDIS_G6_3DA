@@ -1,0 +1,141 @@
+
+{{- $sentinels := int .Values.redis.sentinel.replicas }}
+{{- if ne $sentinels 3 }}
+{{- fail "Redis Sentinel requires exactly 3 Sentinel instances" }}
+{{- end }}
+
+{{- range $name := .Values.redis.instances }}
+{{- $sentinelName := printf "redis-ha-%s-sentinel" $name }}
+{{- $headlessName := printf "%s-headless" $sentinelName }}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $headlessName }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: {{ $sentinelName }}
+  ports:
+    - name: sentinel
+      port: 26379
+      targetPort: sentinel
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $sentinelName }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  selector:
+    app: {{ $sentinelName }}
+  ports:
+    - name: sentinel
+      port: 26379
+      targetPort: sentinel
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $sentinelName }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  serviceName: {{ $headlessName }}
+  replicas: {{ $sentinels }}
+  podManagementPolicy: Parallel
+
+  selector:
+    matchLabels:
+      app: {{ $sentinelName }}
+
+  template:
+    metadata:
+      labels:
+        app: {{ $sentinelName }}
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: sentinel
+          image: {{ $.Values.redis.image }}
+          imagePullPolicy: IfNotPresent
+
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              mkdir -p /data
+
+              if [ ! -s /data/sentinel.conf ]; then
+                cat > /data/sentinel.conf <<'EOF'
+              port 26379
+              dir /data
+              protected-mode no
+              sentinel resolve-hostnames yes
+              sentinel announce-hostnames yes
+              sentinel monitor {{ $name }}-primary redis-ha-{{ $name }}-0.redis-ha-{{ $name }}-headless.{{ $.Release.Namespace }}.svc.cluster.local 6379 {{ $.Values.redis.sentinel.quorum }}
+              sentinel down-after-milliseconds {{ $name }}-primary 5000
+              sentinel failover-timeout {{ $name }}-primary 60000
+              sentinel parallel-syncs {{ $name }}-primary 1
+              EOF
+              fi
+
+              exec redis-server /data/sentinel.conf --sentinel
+
+          ports:
+            - name: sentinel
+              containerPort: 26379
+              protocol: TCP
+
+          volumeMounts:
+            - name: sentinel-data
+              mountPath: /data
+
+          startupProbe:
+            tcpSocket:
+              port: sentinel
+            periodSeconds: 5
+            failureThreshold: 30
+
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli -p 26379 ping | grep -q PONG
+            periodSeconds: 10
+            timeoutSeconds: 3
+
+          livenessProbe:
+            exec:
+              command:
+                - redis-cli
+                - -p
+                - "26379"
+                - ping
+            periodSeconds: 20
+            timeoutSeconds: 3
+
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+
+  volumeClaimTemplates:
+    - metadata:
+        name: sentinel-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ $.Values.redis.sentinel.storage | default "256Mi" }}
+
+{{- end }}
