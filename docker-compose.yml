@@ -260,8 +260,13 @@ services:
     image: rabbitmq:3.12-management-alpine
     container_name: rabbitmq-1
     profiles: ["pc5"]
+    volumes:
+      - ./rabbitmq/20-tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./pki/out/ca/ca.crt:/etc/rabbitmq/pki/ca.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.crt:/etc/rabbitmq/pki/rabbitmq.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.key:/etc/rabbitmq/pki/rabbitmq.key:ro
     ports:
-      - "5672:5672"   # AMQP Port
+      - "5671:5671"   # AMQPS (TLS); 5672 em claro desativada
       - "15672:15672" # Web Interface
     environment:
       RABBITMQ_DEFAULT_USER: guest
@@ -274,8 +279,13 @@ services:
     image: rabbitmq:3.12-management-alpine
     container_name: rabbitmq-2
     profiles: ["pc5"]
+    volumes:
+      - ./rabbitmq/20-tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./pki/out/ca/ca.crt:/etc/rabbitmq/pki/ca.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.crt:/etc/rabbitmq/pki/rabbitmq.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.key:/etc/rabbitmq/pki/rabbitmq.key:ro
     ports:
-      - "5673:5672"
+      - "5675:5671"
       - "15673:15672"
     environment:
       RABBITMQ_DEFAULT_USER: guest
@@ -288,8 +298,13 @@ services:
     image: rabbitmq:3.12-management-alpine
     container_name: rabbitmq-3
     profiles: ["pc3"]
+    volumes:
+      - ./rabbitmq/20-tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./pki/out/ca/ca.crt:/etc/rabbitmq/pki/ca.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.crt:/etc/rabbitmq/pki/rabbitmq.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.key:/etc/rabbitmq/pki/rabbitmq.key:ro
     ports:
-      - "5674:5672"
+      - "5676:5671"
       - "15674:15672"
     environment:
       RABBITMQ_DEFAULT_USER: guest
@@ -386,7 +401,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC2}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC2}:aircraft-service:8081
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/aircraft_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6379,${IP_PC2}:6380,${IP_PC3}:6381
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -414,7 +429,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:aircraft-service:8082
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/aircraft_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6379,${IP_PC2}:6380,${IP_PC3}:6381
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -443,7 +458,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC3}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC3}:airport-service:8091
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/airport_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6385,${IP_PC5}:6386,${IP_PC5}:6387
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -471,7 +486,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:airport-service:8092
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/airport_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6385,${IP_PC5}:6386,${IP_PC5}:6387
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -500,7 +515,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:flight-service:8111
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/flight_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6388,${IP_PC5}:6389,${IP_PC5}:6390
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -528,7 +543,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:flight-service:8112
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/flight_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6388,${IP_PC5}:6389,${IP_PC5}:6390
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -557,7 +572,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC2}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC2}:maintenance-service:8121
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/maintenance_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6382,${IP_PC2}:6383,${IP_PC3}:6384
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -585,7 +600,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC3}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC3}:maintenance-service:8122
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/maintenance_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6382,${IP_PC2}:6383,${IP_PC3}:6384
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -614,7 +629,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:route-service:8131
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/route_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6391,${IP_PC5}:6392,${IP_PC5}:6393
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
@@ -642,7 +657,7 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:route-service:8132
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/route_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6391,${IP_PC5}:6392,${IP_PC5}:6393
       - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:

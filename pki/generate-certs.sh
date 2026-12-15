@@ -151,6 +151,9 @@ for entry in "${COMPONENTS[@]}"; do
       -passout "pass:$PKI_STORE_PASSWORD" -out "$dir/keystore.p12"
   fi
 
+  # RabbitMQ e Prometheus correm com outro utilizador dentro do contentor e leem a chave PEM montada
+  [[ "$role" != "both" ]] && chmod 644 "$dir/$name.key"
+
   rm -f "$dir/$name.csr" "$ext_file"
 done
 
