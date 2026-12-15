@@ -10,7 +10,7 @@ Content-Type: application/json
 
 ###
 
-@token = eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIwMjQ5ZDY2Zi0xNGJjLTRiZjMtYWViZi04M2VkOTZlMmVkMGIiLCJyb2xlcyI6WyJNQUlOVEVOQU5DRV9URUNITklDSUFOIl0sImlhdCI6MTc4MjA3Mzc2MCwiZXhwIjoxNzgyMDc3MzYwfQ.laETEwwva6K-YTJTaXxjN98NBaF4strtsHNGiS2T2r0
+@token = COLAR_AQUI_UM_ACCESS_TOKEN_DO_KEYCLOAK
 
 
 GET https://localhost:7979/api/maintenance/records?aircraft=CS-TUA&attribute=AIRFRAME&initialDate=2026-06-10

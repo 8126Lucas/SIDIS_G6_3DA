@@ -1,0 +1,25 @@
+# Configuração do gitleaks (secret scanning no CI, job "secret-scan" em .github/workflows/ci.yml)
+# Regras por defeito do gitleaks + regras do projeto para credenciais em claro na configuração.
+
+title = "SIDIS G6 3DA"
+
+[extend]
+useDefault = true
+
+# Password/segredo/cookie com valor literal num .properties (o valor tem de vir de ${VARIAVEL})
+[[rules]]
+id = "plaintext-credential-properties"
+description = "Credencial em claro num ficheiro .properties: usar ${VARIAVEL} sem valor por defeito"
+regex = '''(?im)^[a-z0-9._-]*(?:password|secret|cookie)[a-z0-9._-]*[ \t]*=[ \t]*([^$\s][^\r\n]*)$'''
+secretGroup = 1
+path = '''\.properties$'''
+keywords = ["password", "secret", "cookie"]
+
+# O mesmo para o docker-compose e o .env.example (valores têm de vir do .env, que não está no Git)
+[[rules]]
+id = "plaintext-credential-compose"
+description = "Credencial em claro no docker-compose/.env.example: usar ${VARIAVEL} definida no .env"
+regex = '''(?im)^[ \t]*-?[ \t]*[a-z0-9_]*(?:password|pass|secret|cookie)[a-z0-9_]*[ \t]*[:=][ \t]*([^$\s#][^\r\n]*)$'''
+secretGroup = 1
+path = '''(?:docker-compose[^/]*\.ya?ml|\.env\.example)$'''
+keywords = ["password", "pass", "secret", "cookie"]

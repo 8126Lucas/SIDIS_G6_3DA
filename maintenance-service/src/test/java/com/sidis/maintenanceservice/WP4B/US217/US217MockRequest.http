@@ -10,7 +10,7 @@ Content-Type: application/json
 
 ###
 @id=1
-@token = eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIwMjQ5ZDY2Zi0xNGJjLTRiZjMtYWViZi04M2VkOTZlMmVkMGIiLCJyb2xlcyI6WyJNQUlOVEVOQU5DRV9URUNITklDSUFOIl0sImlhdCI6MTc4MjA3MzY5NCwiZXhwIjoxNzgyMDc3Mjk0fQ.K9F0sMs56XFKHW7VwaL6NqsEe-1AU6s42NHNqzV9H8M
+@token = COLAR_AQUI_UM_ACCESS_TOKEN_DO_KEYCLOAK
 
 GET https://localhost:7979/api/maintenance/records/{{id}}
 Content-Type: application/json

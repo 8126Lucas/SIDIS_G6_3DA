@@ -7,6 +7,27 @@ on:
     branches: [ "main" ]
 
 jobs:
+  # 0. SECRET SCANNING (gitleaks): falha se houver um segredo novo em qualquer commit
+  secret-scan:
+    name: Secret Scanning (gitleaks)
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - name: Checkout do código (histórico completo)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Instalar gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - name: Analisar o histórico (regras em .gitleaks.toml, achados antigos já tratados em .gitleaksignore)
+        run: gitleaks git . --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner
+
   # 1. VERIFICAÇÃO DE COMPILAÇÃO (Fail-Fast)
   compile:
     name: Compilação Preliminar

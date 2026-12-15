@@ -1,0 +1,59 @@
+# Achados HISTÓRICOS do gitleaks (commit:ficheiro:regra:linha), aceites conscientemente.
+# São segredos que existiram em commits antigos e já foram retirados do código no ticket #59:
+#   - tokens JWT do auth-service antigo (substituído pelo Keycloak, ADR-005) nos ficheiros .http;
+#   - password do sidis-keystore.p12 (ficheiro removido), security.jwt.secret do auth-service;
+#   - passwords sidis/guest e o Erlang cookie (agora vêm do .env, com valores novos).
+# O histórico não foi reescrito (repositório partilhado); os valores antigos foram trocados e deixaram de servir.
+# Só se acrescentam linhas a este ficheiro para achados antigos já tratados, NUNCA para esconder um segredo novo.
+00431060f89bb53d12978e82c9aca1754da804ca:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US206/US206MockRequest.http:jwt:12
+1692206b84aa27df4d0ca985297a11c8c5130330:aircraft-service/src/main/resources/application-test.properties:plaintext-credential-properties:5
+1692206b84aa27df4d0ca985297a11c8c5130330:maintenance-service/src/main/resources/application-test.properties:plaintext-credential-properties:5
+350c02188ef0cb0a88029517aa38ff2febf29fc0:aircraft-service/src/main/resources/application.properties:plaintext-credential-properties:3
+350c02188ef0cb0a88029517aa38ff2febf29fc0:maintenance-service/src/main/resources/application.properties:plaintext-credential-properties:3
+52f5d277cc09ae4854f39a7139ca537bb97f6b11:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US206/US206MockRequest.http:jwt:12
+8f4ebc5fbc67073af925c487360f90f9e60ac8d4:airport-service/src/main/resources/application.properties:plaintext-credential-properties:3
+8f4ebc5fbc67073af925c487360f90f9e60ac8d4:flight-service/src/main/resources/application.properties:plaintext-credential-properties:3
+8f4ebc5fbc67073af925c487360f90f9e60ac8d4:route-service/src/main/resources/application.properties:plaintext-credential-properties:14
+8f4ebc5fbc67073af925c487360f90f9e60ac8d4:route-service/src/main/resources/application.properties:plaintext-credential-properties:22
+8f4ebc5fbc67073af925c487360f90f9e60ac8d4:route-service/src/main/resources/application.properties:plaintext-credential-properties:3
+978678d6a3f89381c410ceb9405112721d4081c2:APIgateway/src/main/resources/application.properties:plaintext-credential-properties:4
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/US227/US227MockRequest-1201107.http:jwt:11
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1A/US101/US101MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1A/US102/U102MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1A/US103/US103MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1A/US104/US104MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1A/US105/US105MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US201/US201MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US202/US101MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US203/US203MockRequest.http:jwt:14
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US204/US204MockRequest.http:jwt:13
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US205/US205MockRequest.http:jwt:12
+a75b94837e848d8e00fa2da2cd6b110d09ab9f33:aircraft-service/src/test/java/com/sidis/aircraftservice/WP1B/US206/US206MockRequest.http:jwt:13
+a8d094da54c607c18390721ee10d81e87da3e8f7:APIgateway/src/main/resources/application.properties:plaintext-credential-properties:7
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:aircraft-service/src/main/resources/application.properties:plaintext-credential-properties:13
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:aircraft-service/src/main/resources/application.properties:plaintext-credential-properties:25
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:docker-compose.yml:plaintext-credential-compose:219
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:docker-compose.yml:plaintext-credential-compose:220
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:docker-compose.yml:plaintext-credential-compose:233
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:docker-compose.yml:plaintext-credential-compose:234
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:docker-compose.yml:plaintext-credential-compose:247
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:docker-compose.yml:plaintext-credential-compose:248
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:docker-compose.yml:plaintext-credential-compose:264
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:maintenance-service/src/main/resources/application.properties:plaintext-credential-properties:13
+ae3bbd574b0ec6a00b1646ed18636a9bb5ee9d03:maintenance-service/src/main/resources/application.properties:plaintext-credential-properties:25
+b41beb2cb6b681f9bbce81bdceac044f6a6f692b:aircraft-service/src/main/resources/application.properties:plaintext-credential-properties:3
+b41beb2cb6b681f9bbce81bdceac044f6a6f692b:auth-service/src/main/resources/application.properties:plaintext-credential-properties:3
+b41beb2cb6b681f9bbce81bdceac044f6a6f692b:maintenance-service/src/main/resources/application.properties:plaintext-credential-properties:3
+dc8c5a246851426e78d4dcd5522bf7ea0574b1de:aircraft-service/src/test/java/com/sidis/aircraftservice/support/GatewayHttpTest.java:generic-api-key:53
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:aircraft-service/src/main/resources/application.properties:plaintext-credential-properties:3
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:auth-service/src/main/resources/application.properties:plaintext-credential-properties:3
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:maintenance-service/src/main/resources/application.properties:plaintext-credential-properties:3
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:maintenance-service/src/test/java/com/sidis/maintenanceservice/WP4A/US115/US115a/request.http:jwt:10
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:maintenance-service/src/test/java/com/sidis/maintenanceservice/WP4A/US115/US115b/US115bMockRequest.http:jwt:10
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:maintenance-service/src/test/java/com/sidis/maintenanceservice/WP4A/US116/US116MockRequest.http:jwt:10
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:maintenance-service/src/test/java/com/sidis/maintenanceservice/WP4B/US217/US217MockRequest.http:jwt:13
+de336b6922f85ce9f9d7684f708ea7615ae51fc8:maintenance-service/src/test/java/com/sidis/maintenanceservice/WP4B/US218/US218MockRequest.http:jwt:13
+df55495837fe69a67ad65c77486d421e0257ddec:airport-service/src/main/resources/application-test.properties:plaintext-credential-properties:5
+df55495837fe69a67ad65c77486d421e0257ddec:flight-service/src/main/resources/application-test.properties:plaintext-credential-properties:5
+df55495837fe69a67ad65c77486d421e0257ddec:route-service/src/main/resources/application-test.properties:plaintext-credential-properties:5
+ff0633aff194b6bb437e6322fd42a246184d1188:APIgateway/src/main/java/com/sidis/APIgateway/JwtAuthenticationGatewayFilterFactory.java:generic-api-key:13
