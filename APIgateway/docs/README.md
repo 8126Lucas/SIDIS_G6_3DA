@@ -32,15 +32,16 @@ Important implementation notes:
 | :--- | :--- | :--- |
 | Application Name | `APIgateway` | Registered in Eureka as `APIGATEWAY` |
 | Port | `7979` (HTTPS); `7980` for instance 2 | `server.port`, overridden by `SERVER_PORT` |
-| TLS Keystore | `classpath:sidis-keystore.p12` | PKCS12, alias `sidis-key` (self-signed, local use) |
+| TLS (SSL bundle `internal`) | `PKI_KEYSTORE_LOCATION` (default `file:/pki/keystore.p12`), `PKI_TRUSTSTORE_LOCATION` (default `file:/pki/truststore.p12`), `PKI_STORE_PASSWORD` | Gateway certificate signed by the group's private CA (`pki/generate-certs.sh`), used in every profile. Clients are not asked for a certificate (`server.ssl.client-auth=none` in `mtls`) |
+| mTLS to the services (profile `mtls`) | `spring.cloud.gateway.server.webflux.httpclient.ssl.ssl-bundle=internal` | The gateway presents its certificate to the services and trusts only the private CA; registers in Eureka as secure |
 | Token issuer | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI` | Default `http://localhost:8180/realms/aisafe`; Docker: `http://${IP_PC1}:8180/realms/aisafe` |
 | JWKS | `aisafe.security.jwk-set-uri` ← `KEYCLOAK_JWK_SET_URI` | Default `<issuer>/protocol/openid-connect/certs` |
 | Service Registry | `${EUREKA_URL_1},${EUREKA_URL_2}` | Both discovery nodes |
 | Actuator | `/actuator/health`, `/actuator/info`, `/actuator/prometheus` | Scraped by Prometheus over HTTPS |
 
-Docker (`docker-compose.yml`): `api-gateway-1` (profile `pc1`, `7979:7979`, registers with `${IP_PC1}`) and `api-gateway-2` (profile `pc4`, `7980:7980`, registers with `${IP_PC4}`). Both share the same image and keystore and trust the same Keycloak issuer, so a token works on either.
+Docker (`docker-compose.yml`): `api-gateway-1` (profile `pc1`, `7979:7979`, registers with `${IP_PC1}`) and `api-gateway-2` (profile `pc4`, `7980:7980`, registers with `${IP_PC4}`). Both run with `SPRING_PROFILES_ACTIVE=mtls`, mount `pki/out/api-gateway/keystore.p12` and `pki/out/truststore.p12` read-only, and trust the same Keycloak issuer, so a token works on either.
 
-In front of them, `haproxy` (profile `pc1`, `haproxy.cfg`) listens on `443` in TCP mode and balances between `${IP_PC1}:7979` and `${IP_PC4}:7980`. TLS is not terminated by HAProxy, so clients still see the gateway's self-signed certificate. Live stats: `http://192.168.137.1:8404/stats`. Details: [`../../docs/global-network-and-ports.md`](../../docs/global-network-and-ports.md), section 2.
+In front of them, `haproxy` (profile `pc1`, `haproxy.cfg`) listens on `443` in TCP mode and balances between `${IP_PC1}:7979` and `${IP_PC4}:7980`. TLS is not terminated by HAProxy, so clients see the gateway's certificate, signed by the private CA. Live stats: `http://192.168.137.1:8404/stats`. Details: [`../../docs/global-network-and-ports.md`](../../docs/global-network-and-ports.md), section 2.
 
 ---
 
@@ -73,7 +74,7 @@ curl -X POST http://<IP_PC1>:8180/realms/aisafe/protocol/openid-connect/token \
 curl -k -H "Authorization: Bearer <token>" https://192.168.137.1/api/hangar/analytics/status-summary
 ```
 
-`-k` is needed because the certificate is self-signed. Without HAProxy (one machine), use `https://localhost:7979` instead.
+`-k` is needed unless the client trusts the private CA (`curl --cacert pki/out/ca/ca.crt ...`). Without HAProxy (one machine), use `https://localhost:7979` instead. The gateway needs `PKI_STORE_PASSWORD` and the files from `pki/generate-certs.sh` to start, also locally.
 
 ---
 

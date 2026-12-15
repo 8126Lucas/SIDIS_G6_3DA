@@ -23,7 +23,8 @@ In iteration 2 the system runs on **five PCs**, with **two instances of every co
 * **Maintenance Service (`8121 - 8130`):** Manages checklists, maintenance logs, and scheduled aircraft overhauls. CQRS: PostgreSQL + Redis + RabbitMQ.
 * **Route Service (`8131 - 8140`):** Manages flight routes, network distances, and waypoint histories. CQRS: PostgreSQL + Redis + RabbitMQ.
 * **Flight Operations Service (`8111 - 8120`):** Handles flight schedules, route assignments, real-time status transitions, and utilization metrics. CQRS: PostgreSQL + Redis + RabbitMQ.
-* **Data and messaging:** PostgreSQL 15 (PC5) as write store, one Redis cluster per business service as read store, RabbitMQ 3.12 for the synchronisation events.
+* **Data and messaging:** PostgreSQL 15 (PC5) as write store, one Redis cluster per business service as read store, RabbitMQ 3.12 for the synchronisation events (AMQPS only, port `5671` in the containers).
+* **Transport security (WP4 #59):** REST and gRPC between the gateway and the services and between services, the RabbitMQ connections and the Prometheus scrape use **mutual TLS** with certificates of the group's private CA (`pki/generate-certs.sh`, Spring profile `mtls`). Passwords and keys come from `.env`, never from Git, and CI scans every commit with gitleaks ([security-mtls-and-secrets.md](security-mtls-and-secrets.md)).
 * **Monitoring:** Prometheus (`9090`, PC1) scrapes the Spring Boot Actuator metrics of the instances registered in Eureka.
 
 ---
@@ -44,8 +45,9 @@ docs/
 ├── security-access-matrix.md              # Keycloak roles and the role x endpoint matrix (generated from @PreAuthorize)
 ├── data-architecture-cqrs.md              # PostgreSQL, CQRS with Redis, RabbitMQ synchronisation, known gaps
 ├── cqrs-data-flow.puml                    # Sequence: command -> PostgreSQL -> RabbitMQ -> Redis -> query
-├── ci-cd-pipelines.md                     # GitHub Actions CI (tests on the running system) and CD (Docker images)
-├── architecture/decisions/                # ADRs (003-004 event store / event sourcing, 005-006 Keycloak and tokens)
+├── security-mtls-and-secrets.md           # Private CA, certificate management, mTLS, RabbitMQ TLS, secrets, gitleaks, tests
+├── ci-cd-pipelines.md                     # GitHub Actions CI (secret scan, E2E and mTLS tests) and CD (Docker images)
+├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 Saga, 008 gRPC, 009 mTLS, 010 secrets)
 └── postman/
     ├── README.md                                     # How to run the collection and how it is organised
     ├── AISafe-Global-System.postman_collection.json  # Global Postman integration collection
@@ -84,7 +86,11 @@ docs/
 
 ### 3.7. CI/CD
 * **File:** `ci-cd-pipelines.md`
-* **Scope:** The CI workflow compiles first (fail-fast), then starts the system on the runner for the Java end-to-end tests and the Postman tests; the CD workflow publishes Docker images to the GitHub Container Registry after a successful CI run.
+* **Scope:** The CI workflow scans the whole history for secrets (gitleaks), compiles (fail-fast), then starts the system on the runner for the Java end-to-end tests and the Postman tests, and runs the mTLS tests against a TLS-only RabbitMQ; the CD workflow publishes Docker images to the GitHub Container Registry after a successful CI run.
+
+### 3.8. mTLS, Certificates and Secrets
+* **File:** `security-mtls-and-secrets.md` (decisions in ADR-009 and ADR-010)
+* **Scope:** Which connections use mTLS, the private CA and the certificates (validity, SANs, roles), how to generate them and share them between the five PCs, renewal and rotation, the RabbitMQ TLS configuration, the rule that secrets only come from `.env`, the gitleaks scan and the `Mtls*Test` tests.
 
 ---
 
@@ -95,16 +101,16 @@ All microservices run within designated port ranges to facilitate cloning and sc
 | Service / Infrastructure Component | Ports (instance 1 / instance 2) | Protocol / Technology |
 | :--- | :--- | :--- |
 | **HAProxy** | `443` (PC1), stats `8404` | TCP (TLS pass-through) / HTTP |
-| **API Gateway** | `7979` (PC1) / `7980` (PC4) | HTTPS / WebFlux |
+| **API Gateway** | `7979` (PC1) / `7980` (PC4) | HTTPS (private CA) / WebFlux |
 | **Eureka Discovery Service** | `8761` (PC1) / `8762` (PC3) | HTTP / Eureka Server |
-| **Aircraft Service** | `8081` / `8082` (range `8081 - 8090`) | HTTP / Spring Web / JPA / Redis / AMQP |
-| **Airport Service** | `8091` / `8092` (range `8091 - 8100`) | HTTP / Spring Web / OpenCSV |
+| **Aircraft Service** | `8081` / `8082` (range `8081 - 8090`) | HTTPS + mTLS / Spring Web / JPA / Redis / AMQP |
+| **Airport Service** | `8091` / `8092` (range `8091 - 8100`) | HTTPS + mTLS / Spring Web / OpenCSV |
 | **Keycloak** | `8180` (PC1, single instance) | HTTP / OAuth2 / OIDC |
-| **Flight Operations Service** | `8111` / `8112` (range `8111 - 8120`) | HTTP / Spring Web / JPA |
-| **Maintenance Service** | `8121` / `8122` (range `8121 - 8130`) | HTTP / Spring Web / JPA / Redis / AMQP |
-| **Route Service** | `8131` / `8132` (range `8131 - 8140`) | HTTP / Spring Web / JPA |
+| **Flight Operations Service** | `8111` / `8112` (range `8111 - 8120`) | HTTPS + mTLS / Spring Web / JPA |
+| **Maintenance Service** | `8121` / `8122` (range `8121 - 8130`) | HTTPS + mTLS / Spring Web / JPA / Redis / AMQP |
+| **Route Service** | `8131` / `8132` (range `8131 - 8140`) | HTTPS + mTLS / Spring Web / JPA |
 | **PostgreSQL** | `5432` (PC5) | JDBC |
-| **RabbitMQ** | `5672`, `5673` (PC5), `5674` (PC3) | AMQP |
+| **RabbitMQ** | `5671`, `5675` (PC5), `5676` (PC3) | AMQPS (TLS + client certificate; plain `5672` disabled) |
 | **Redis** | `6379 - 6393` (3 nodes per service) | Redis cluster |
 | **Prometheus** | `9090` (PC1) | HTTP |
 
@@ -137,4 +143,5 @@ To ensure a complete and successful project submission, the root `/docs/` folder
 - [x] **Data Architecture — CQRS** (`data-architecture-cqrs.md` + `cqrs-data-flow.puml`) with the PostgreSQL decision, the Redis read model and the RabbitMQ synchronisation.
 - [x] **Domain Model (DDD) — UML Class Diagram** (`.puml`) with aggregates, entities and value objects per bounded context.
 - [x] **Master Network & Security Topology Document** (`global-network-and-ports.md`) detailing the HAProxy entry point, PC distribution, JWT authentication flow, Eureka load balancing, and port allocations.
+- [x] **mTLS, Certificate Management and Secrets** (`security-mtls-and-secrets.md`) with ADR-009 (mTLS in the application vs service mesh) and ADR-010 (Kubernetes Secrets vs Vault).
 - [x] **Global Postman Integration Test Collection** (`postman/AISafe-Global-System.postman_collection.json`) featuring end-to-end user journeys across all microservices.

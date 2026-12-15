@@ -39,17 +39,18 @@ Important implementation notes:
 | :--- | :--- | :--- |
 | Service Port | `8131` (instance 1, PC4), `8132` (instance 2, PC5) | `server.port`, overridden by `SERVER_PORT` in `docker-compose.yml` |
 | API Prefix | `/api/routes` | Base mapping in `RouteController` |
-| Write database | PostgreSQL `jdbc:postgresql://${IP_PC5}:5432/route_db` | User `sidis`; tables created by Hibernate (`ddl-auto=update`) |
+| Write database | PostgreSQL `jdbc:postgresql://${IP_PC5}:5432/route_db` | User and password from `DB_USERNAME` / `DB_PASSWORD` (no default); tables created by Hibernate (`ddl-auto=update`) |
 | Read database | Redis cluster `${SPRING_REDIS_CLUSTER_NODES}` (profile `docker`) | Default `localhost:6391,localhost:6392,localhost:6393`; in the lab `redis-route-1..3`; hash `Route`. Without the `docker` profile: standalone Redis on `localhost:6379` (`6391` with the `test` profile) |
-| Message broker | RabbitMQ `${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674` | Overridden by `SPRING_RABBITMQ_ADDRESSES` in `docker-compose.yml`; user and password fixed to `guest` (no longer read from `RABBITMQ_USERNAME`/`RABBITMQ_PASSWORD`); exchange `route.exchange` |
-| Profiles | `docker` (set in `docker-compose.yml`), `test` (CI) | `application-docker.properties`: Redis cluster. `application-test.properties`: PostgreSQL (`route_db`), Eureka, RabbitMQ and Redis on `localhost` |
+| Message broker | RabbitMQ `${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674` (plain AMQP, without `mtls`); with `mtls`: `${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676` over AMQPS | User from `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` (no default); Overridden by `SPRING_RABBITMQ_ADDRESSES` in `docker-compose.yml`; exchange `route.exchange` |
+| Profiles | `docker,mtls` (set in `docker-compose.yml`), `test` (CI) | `application-mtls.properties`: HTTPS with client certificate, mTLS clients, AMQPS. `application-docker.properties`: Redis cluster. `application-test.properties`: PostgreSQL (`route_db`), Eureka, RabbitMQ and Redis on `localhost` |
 | Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; public (no token) |
-| Schema Strategy | `update` | `spring.jpa.hibernate.ddl-auto`; database user and password fixed to `sidis` (no longer read from `DB_USERNAME`/`DB_PASSWORD`) |
+| Schema Strategy | `update` | `spring.jpa.hibernate.ddl-auto` |
 | Service Registry | `${EUREKA_URL_1},${EUREKA_URL_2}` | Both discovery nodes (`prefer-ip-address=true`); registers with `${IP_PC<n>}` as its address |
 | Token issuer / JWKS | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI`, `aisafe.security.jwk-set-uri` | Default `http://localhost:8180/realms/aisafe`; Docker `http://${IP_PC1}:8180/realms/aisafe` |
 | Audience | `aisafe.security.audience=route-service` | Tokens without it in `aud` get `401` |
 | Client Credentials | `aisafe.security.client-id=route-service`, `client-secret` ← `ROUTE_SERVICE_CLIENT_SECRET` | Token endpoint `aisafe.security.token-uri` (default `<issuer>/protocol/openid-connect/token`) |
 | Outgoing Call Timeouts | `2000` ms connect / `2000` ms read | `GlobalRestClientConfig` |
+| mTLS (profile `mtls`) | SSL bundle `internal`: `PKI_KEYSTORE_LOCATION` (default `file:/pki/keystore.p12`), `PKI_TRUSTSTORE_LOCATION` (default `file:/pki/truststore.p12`), `PKI_STORE_PASSWORD` | `server.ssl.client-auth=need`; the load-balanced `RestClient` presents the service certificate; gRPC server on `10131` (TLS, client certificate required); registers in Eureka as secure (`https`). Certificates from `pki/generate-certs.sh`, see [`docs/security-mtls-and-secrets.md`](../../docs/security-mtls-and-secrets.md) |
 
 ### 2.1. Roles per Endpoint (enforced)
 
@@ -112,7 +113,7 @@ Call the API through the gateway (requires a token from Keycloak, realm `aisafe`
 curl -k -H "Authorization: Bearer <token>" https://192.168.137.1/api/routes/active
 ```
 
-Calling `http://localhost:8131/api/...` directly without a valid token returns `401`; with a valid token it behaves as through the gateway.
+Calling the service port directly: with the `mtls` profile (Docker) only `https://localhost:8131/api/...` with a client certificate of the group's CA is accepted (no certificate: TLS handshake refused; plain `http://`: `400`), and then without a valid token it returns `401`; with both it behaves as through the gateway. Without `mtls` (`test` profile) the port is plain `http://` and only the token is checked.
 
 
 There is no Swagger UI: `springdoc-openapi` is not a dependency of this service. `application.properties` now sets `springdoc.api-docs.path` and `springdoc.swagger-ui.path`, but without the dependency these properties have no effect.

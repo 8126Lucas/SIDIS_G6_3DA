@@ -42,15 +42,16 @@ Important implementation notes:
 | :--- | :--- | :--- |
 | Service Port | `8081` (instance 1, PC2), `8082` (instance 2, PC5) | `server.port`, overridden by `SERVER_PORT` in `docker-compose.yml` |
 | API Prefixes | `/api/hangar`, `/api/catalog` | Base mappings in `HangarController` and `ModelCatalogController` |
-| Write database | PostgreSQL `jdbc:postgresql://${IP_PC5}:5432/aircraft_db` | User `sidis`; stores `aircraft_events` (Event Store) and `aircraft_models_catalog` |
+| Write database | PostgreSQL `jdbc:postgresql://${IP_PC5}:5432/aircraft_db` | User and password from `DB_USERNAME` / `DB_PASSWORD` (no default); stores `aircraft_events` (Event Store) and `aircraft_models_catalog` |
 | Read database | Redis cluster `${SPRING_REDIS_CLUSTER_NODES}` (profile `docker`) | Default `localhost:6379,6380,6381`; hashes `Aircraft` and `AircraftModel`. Without the `docker` profile: standalone Redis on `localhost:6379` |
-| Profiles | `docker` (set in `docker-compose.yml`), `test` (CI) | `application-docker.properties`: Redis cluster. `application-test.properties`: PostgreSQL, Eureka, RabbitMQ and Redis on `localhost` |
-| Message broker | RabbitMQ `${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674` | Exchanges `aircraft.exchange`, `aircraftmodel.exchange` |
+| Profiles | `docker,mtls` (set in `docker-compose.yml`), `test` (CI) | `application-mtls.properties`: HTTPS with client certificate, mTLS clients, AMQPS. `application-docker.properties`: Redis cluster. `application-test.properties`: PostgreSQL, Eureka, RabbitMQ and Redis on `localhost` |
+| Message broker | RabbitMQ `${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674` (plain AMQP, without `mtls`); with `mtls`: `${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676` over AMQPS | User from `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` (no default); Exchanges `aircraft.exchange`, `aircraftmodel.exchange` |
 | Metrics | `/actuator/prometheus`, `/actuator/health` | Scraped by Prometheus; public (no token) |
 | OpenAPI Docs | `/api/docs` | springdoc API docs path |
 | Swagger UI | `/api/swagger-ui` | springdoc Swagger UI path |
 | Service Registry | `${EUREKA_URL_1},${EUREKA_URL_2}` | Both discovery nodes; registers with `${IP_PC<n>}` as its address |
 | Outgoing Call Timeouts | `2000` ms connect / `2000` ms read | `GlobalRestClientConfig` |
+| mTLS (profile `mtls`) | SSL bundle `internal`: `PKI_KEYSTORE_LOCATION` (default `file:/pki/keystore.p12`), `PKI_TRUSTSTORE_LOCATION` (default `file:/pki/truststore.p12`), `PKI_STORE_PASSWORD` | `server.ssl.client-auth=need`; the load-balanced `RestClient` presents the service certificate; gRPC server on `10081` (TLS, client certificate required) and gRPC client to `route-service`; registers in Eureka as secure (`https`). Certificates from `pki/generate-certs.sh`, see [`docs/security-mtls-and-secrets.md`](../../docs/security-mtls-and-secrets.md) |
 | Token issuer / JWKS | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI`, `aisafe.security.jwk-set-uri` | Default `http://localhost:8180/realms/aisafe`; Docker `http://${IP_PC1}:8180/realms/aisafe` |
 | Audience | `aisafe.security.audience=aircraft-service` | Tokens without it in `aud` get `401` |
 | Client Credentials | `aisafe.security.client-id=aircraft-service`, `client-secret` ← `AIRCRAFT_SERVICE_CLIENT_SECRET` | Token endpoint `aisafe.security.token-uri` (default `<issuer>/protocol/openid-connect/token`) |
@@ -125,9 +126,9 @@ Call the API through HAProxy (requires a token from Keycloak, realm `aisafe`, cl
 curl -k -H "Authorization: Bearer <token>" https://192.168.137.1/api/hangar/aircraft/D-ABXA
 ```
 
-Calling `http://<IP_PC2>:8081/api/...` directly without a valid token returns `401`; with a valid token it behaves as through the gateway.
+Calling the service port directly: with the `mtls` profile (Docker) only `https://<IP_PC2>:8081/api/...` with a client certificate of the group's CA is accepted (no certificate: TLS handshake refused; plain `http://`: `400`), and then without a valid token it returns `401`; with both it behaves as through the gateway. Without `mtls` (`test` profile) the port is plain `http://` and only the token is checked.
 
-Inspect the read model: `redis-cli -c -p 6379 HGETALL Aircraft:D-ABXA`. Inspect the queues: RabbitMQ management on `http://<IP_PC5>:15672` (`guest` / `guest`).
+Inspect the read model: `redis-cli -c -p 6379 HGETALL Aircraft:D-ABXA`. Inspect the queues: RabbitMQ management on `http://<IP_PC5>:15672` (account from `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD`; the management UI is plain HTTP).
 
 Open Swagger UI:
 - URL: `http://localhost:8081/api/swagger-ui`

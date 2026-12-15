@@ -10,16 +10,18 @@ The repository has two GitHub Actions workflows in `.github/workflows/`: **CI** 
 
 * `push` to `main` or to branch `1241008`.
 * `pull_request` targeting `main`.
-* A pull request with the label `documentation` skips `compile`, and therefore every job that depends on it.
+* A pull request with the label `documentation` skips `compile`, and therefore every job that depends on it. `secret-scan` still runs.
 
 ### 1.2. Jobs
 
-The workflow has three jobs on `ubuntu-latest` with JDK 21 (Temurin, Maven cache).
+The workflow has five jobs on `ubuntu-latest`; the Java ones use JDK 21 (Temurin, Maven cache).
 
 | Job | What it does |
 | :--- | :--- |
+| `secret-scan` — Secret Scanning (gitleaks) | Independent of the others. Checks out the **whole history** (`fetch-depth: 0`), downloads gitleaks 8.30.1 and runs `gitleaks git . --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner`. Fails if any commit adds a secret (see 1.6). |
 | `compile` — Compilação Preliminar | `./mvnw clean package -DskipTests`. If any module does not compile, the workflow stops here (fail-fast) and the slower jobs never start. |
 | `java-tests` — Build e Testes Java E2E | Needs `compile`. Runs the system on the runner and then `./mvnw verify` (see 1.3). Prints the last 100 lines of every service log if a step fails. |
+| `mtls-tests` — Testes mTLS (REST, gRPC e AMQPS) | Needs `compile`, runs in parallel with the other test jobs. Generates a throwaway CA (`bash pki/generate-certs.sh`), starts a RabbitMQ that only accepts TLS (`rabbitmq/20-tls.conf` and the generated certificates mounted, ports `5671` and `5672`), waits for `Server startup complete` and runs `./mvnw -B test -pl aircraft-service,airport-service,flight-service,maintenance-service,route-service -Dtest='Mtls*Test' -Dsurefire.failIfNoSpecifiedTests=false`. Prints the broker log on failure (see 1.7). |
 | `postman-tests` — Testes de Integração Postman | Needs `compile`, runs in parallel with `java-tests`. Same service containers and databases; builds the jars and starts them with `java -Xmx256m -Dspring.profiles.active=test -jar ...` (discovery with `test,node1`), waits 120 s, installs Newman and runs `newman run "./docs/postman/SIDIS HTTP Tests.postman_collection.json" --insecure` with the seed user passwords passed as `--env-var` (`adminPassword`, `plannerPassword`, `engineerPassword`, `auditorPassword`). The global collection (`AISafe-Global-System`) is not run in CI. |
 
 Both test jobs start the same service containers:
@@ -27,11 +29,13 @@ Both test jobs start the same service containers:
 | Container | Host port | Used by |
 | :--- | :--- | :--- |
 | `postgres:15-alpine` (user `sidis`, health check) | `5432` | All five business services; the job creates the five databases with `psql` |
-| `rabbitmq:3.12-management-alpine` | `5672` (and `15672` in `java-tests`) | All five business services |
+| `rabbitmq:3.12-management-alpine` (plain AMQP, user from `RABBITMQ_USERNAME`) | `5672` (and `15672` in `java-tests`) | All five business services |
 | `redis:7-alpine` × 5 (`redis-aircraft`, `-maintenance`, `-airport`, `-flight`, `-route`, with health checks) | `6379`, `6382`, `6385`, `6388`, `6391` | One standalone Redis per service |
 | `quay.io/keycloak/keycloak:26.0.7` (step `Iniciar Keycloak`, `docker run … start-dev --import-realm`, `keycloak/` mounted as the import folder) | `8180` | Gateway and services (JWKS, Client Credentials), E2E tests and Newman (password grant). Started with `docker run` because service containers cannot take a command. |
 
-Both test jobs set job-level `env` with throwaway values for the five `<SERVICE>_SERVICE_CLIENT_SECRET` and the four `AISAFE_<USER>_PASSWORD`; Keycloak, the services, the E2E tests and Newman read them from there. They only protect the temporary Keycloak of the job.
+Both test jobs set job-level `env` with throwaway values for the five `<SERVICE>_SERVICE_CLIENT_SECRET`, the four `AISAFE_<USER>_PASSWORD`, `DB_USERNAME`/`DB_PASSWORD`, `RABBITMQ_USERNAME`/`RABBITMQ_PASSWORD` and `PKI_STORE_PASSWORD`; Keycloak, the containers, the services, the E2E tests and Newman read them from there. They only protect containers that live for the duration of the job. The code has no default for any of them, so a job without them fails.
+
+Before starting Eureka and the gateway, both jobs run `bash pki/generate-certs.sh` (step `Gerar CA privada e certificados descartáveis`): the gateway always serves HTTPS with its certificate from the private CA (`PKI_KEYSTORE_LOCATION` and `PKI_TRUSTSTORE_LOCATION` point to `pki/out/`), since its old self-signed keystore was removed from the repository.
 
 ### 1.3. The `test` profile
 
@@ -42,6 +46,8 @@ Every module started in CI uses the Spring profile `test` (`application-test.pro
 | `discovery-service` | Has no `test` file; it runs with `node1` (`spring-boot:run -Dspring-boot.run.profiles=node1` in `java-tests`, `test,node1` in `postman-tests`). |
 | `APIgateway` | Eureka on `http://localhost:8761/eureka/` and the five routes again. |
 | Business services | PostgreSQL `localhost:5432/<service>_db`, Eureka on `localhost`, one RabbitMQ on `localhost:5672`, and a standalone Redis on the service's port (above). |
+
+The `mtls` profile is **not** active in these jobs: the services listen on plain HTTP, the gateway reaches them with `http://` and RabbitMQ is used without TLS. mTLS is covered by the `mtls-tests` job (1.7).
 
 Security is the same as in Docker: every module validates tokens from the job's Keycloak (`KEYCLOAK_ISSUER_URI` defaults to `http://localhost:8180/realms/aisafe`); the `test` profile does not relax any check.
 
@@ -72,6 +78,29 @@ The system was started locally the same way as `postman-tests` (same containers 
 Remaining points:
 
 * **Branch trigger.** The `push` trigger includes a personal branch (`1241008`).
+* **New jobs not yet run on GitHub.** `secret-scan` and `mtls-tests` were run locally with the same commands on 2026-12-15 (gitleaks: no leaks; `Mtls*Test`: 40 tests, 0 failures) but not by GitHub Actions yet.
+
+### 1.6. Secret scanning (`secret-scan`)
+
+* `.gitleaks.toml` extends the default gitleaks rules with `plaintext-credential-properties` (a `password`/`secret`/`cookie` key with a literal value in a `.properties` file) and `plaintext-credential-compose` (the same in `docker-compose*.yml` and `.env.example`). A value is accepted only if it starts with `$` (`${VAR}`).
+* `.gitleaksignore` lists the historical findings (`commit:file:rule:line`) already removed in #59; the history was not rewritten. Only already-removed findings may be added there.
+* `--redact` hides the values in the log.
+* Run it locally before pushing: `gitleaks git . --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact`.
+
+Details: [`security-mtls-and-secrets.md`](security-mtls-and-secrets.md), section 6.
+
+### 1.7. mTLS tests (`mtls-tests`)
+
+The `Mtls*Test` classes create their own CAs and certificates in memory (BouncyCastle, test scope), so only `MtlsAmqpTest` needs the broker started by the job; it is skipped when `MTLS_AMQP_HOST` is not set. The job sets `MTLS_AMQP_HOST=localhost`, `MTLS_AMQP_TLS_PORT=5671`, `MTLS_AMQP_PLAIN_PORT=5672`, throwaway `RABBITMQ_USERNAME`/`RABBITMQ_PASSWORD` and `PKI_KEYSTORE_LOCATION` pointing to the generated `aircraft-service` keystore.
+
+| Module | Test classes |
+| :--- | :--- |
+| `aircraft-service` | `MtlsRestTest`, `MtlsGrpcTest` (server and client), `MtlsAmqpTest` |
+| `airport-service`, `flight-service` | `MtlsRestTest` |
+| `maintenance-service` | `MtlsRestTest`, `MtlsGrpcClientTest` |
+| `route-service` | `MtlsRestTest`, `MtlsGrpcServerTest` |
+
+What each class checks: [`security-mtls-and-secrets.md`](security-mtls-and-secrets.md), section 7. The same tests also run in `java-tests` as part of `./mvnw verify`, except `MtlsAmqpTest`, which is skipped there.
 
 ---
 

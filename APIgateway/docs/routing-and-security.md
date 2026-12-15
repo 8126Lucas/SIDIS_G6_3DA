@@ -19,7 +19,7 @@ Routes are defined in `application.properties` (`spring.cloud.gateway.server.web
 * Paths are forwarded unchanged (no `StripPrefix` / `RewritePath`), and so is the `Authorization` header.
 * With a valid token, a path under `/api/` that matches no route returns `404 Not Found`; without a token it returns `401` first.
 * `lb://` names are resolved through the Eureka registry; if no instance is registered, the gateway returns `503 Service Unavailable`.
-* The gateway talks to the services over plain HTTP; HTTPS only applies between the client and the gateway.
+* With the `mtls` profile (Docker) the gateway talks to the services over **HTTPS with its own client certificate** (mTLS, private CA) and only accepts service certificates of that CA; the services refuse any caller without such a certificate. Without `mtls` (`test` profile, CI) it uses plain HTTP to the services. Details: [`docs/security-mtls-and-secrets.md`](../../docs/security-mtls-and-secrets.md).
 * There is no `/api/auth/**` route any more: tokens come from Keycloak (`http://<IP_PC1>:8180`), which clients call directly.
 
 ---
@@ -54,4 +54,4 @@ Decision: [`ADR-005`](../../docs/architecture/decisions/ADR-005-keycloak-replace
 
 * **Two validations per request.** The gateway and the service both check the token (defence in depth); the cost is low because both use the cached JWKS.
 * **No error body.** `401` responses have no JSON payload, unlike the `ErrorDetails` returned by the services.
-* **Keystore password in source.** The TLS keystore password is still stored in `application.properties` (to move to Kubernetes Secrets with WP4 #59).
+* **Client certificate not required from clients.** The public side keeps `client-auth=none`, so the gateway authenticates clients only by their token.
