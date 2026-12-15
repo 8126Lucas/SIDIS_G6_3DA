@@ -1,12 +1,19 @@
 package com.sidis.maintenanceservice.infrastructure.grpc;
 
 import io.grpc.Channel;
+import io.grpc.ChannelCredentials;
+import io.grpc.Grpc;
+import io.grpc.InsecureChannelCredentials;
 import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
+import io.grpc.TlsChannelCredentials;
 import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ssl.SslBundle;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Map;
@@ -20,10 +27,25 @@ public class EurekaGrpcChannelManager {
     private final BearerTokenClientInterceptor bearerTokenInterceptor;
     private final Map<String, ManagedChannel> channels = new ConcurrentHashMap<>();
     private final AtomicInteger roundRobinCounter = new AtomicInteger(0);
+    private final ChannelCredentials credentials;
 
-    public EurekaGrpcChannelManager(DiscoveryClient discoveryClient, BearerTokenClientInterceptor bearerTokenInterceptor) {
+    public EurekaGrpcChannelManager(DiscoveryClient discoveryClient,
+                                    BearerTokenClientInterceptor bearerTokenInterceptor,
+                                    SslBundles sslBundles,
+                                    @Value("${aisafe.mtls.bundle:}") String mtlsBundle) {
         this.discoveryClient = discoveryClient;
         this.bearerTokenInterceptor = bearerTokenInterceptor;
+        // Perfil "mtls": o cliente apresenta o certificado do serviço e só confia na CA privada
+        this.credentials = StringUtils.hasText(mtlsBundle)
+                ? mtlsCredentials(sslBundles.getBundle(mtlsBundle))
+                : InsecureChannelCredentials.create();
+    }
+
+    private static ChannelCredentials mtlsCredentials(SslBundle bundle) {
+        return TlsChannelCredentials.newBuilder()
+                .keyManager(bundle.getManagers().getKeyManagers())
+                .trustManager(bundle.getManagers().getTrustManagers())
+                .build();
     }
 
     public Channel getChannel(String serviceId) {
@@ -47,9 +69,7 @@ public class EurekaGrpcChannelManager {
             if (existing != null && !existing.isShutdown() && !existing.isTerminated()) {
                 return existing;
             }
-            return ManagedChannelBuilder
-                    .forAddress(instance.getHost(), grpcPort)
-                    .usePlaintext()
+            return Grpc.newChannelBuilderForAddress(instance.getHost(), grpcPort, credentials)
                     .intercept(bearerTokenInterceptor)
                     .build();
         });

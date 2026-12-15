@@ -17,7 +17,7 @@ import java.time.Duration;
 @Configuration
 public class GlobalRestClientConfig {
     /**
-     * Com o perfil "mtls" ativo, aisafe.mtls.client-bundle aponta para o SSL bundle "internal":
+     * Com o perfil "mtls" ativo, aisafe.mtls.bundle aponta para o SSL bundle "internal":
      * o cliente apresenta o certificado do serviço (emitido pela CA privada) e só confia nessa CA.
      * Sem o perfil (ex.: perfil test), as chamadas continuam em HTTP simples.
      */
@@ -25,7 +25,7 @@ public class GlobalRestClientConfig {
     @LoadBalanced
     public RestClient.Builder globalLoadBalancedBuilder(ServiceTokenProvider serviceTokens,
                                                         SslBundles sslBundles,
-                                                        @Value("${aisafe.mtls.client-bundle:}") String clientBundle) {
+                                                        @Value("${aisafe.mtls.bundle:}") String clientBundle) {
         ClientHttpRequestFactorySettings settings = ClientHttpRequestFactorySettings.defaults()
                 .withConnectTimeout(Duration.ofSeconds(2))
                 .withReadTimeout(Duration.ofSeconds(2));
