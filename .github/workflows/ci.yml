@@ -45,6 +45,15 @@ jobs:
       AISAFE_PLANNER_PASSWORD: ci-planner
       AISAFE_ENGINEER_PASSWORD: ci-engineer
       AISAFE_AUDITOR_PASSWORD: ci-auditor
+      # Credenciais descartáveis dos contentores de serviço deste job (Postgres e RabbitMQ acima)
+      DB_USERNAME: sidis
+      DB_PASSWORD: sidis
+      RABBITMQ_USERNAME: guest
+      RABBITMQ_PASSWORD: guest
+      # CA e certificados gerados no próprio job (o gateway já não tem keystore no repositório)
+      PKI_STORE_PASSWORD: ci-pki-password
+      PKI_KEYSTORE_LOCATION: file:${{ github.workspace }}/pki/out/api-gateway/keystore.p12
+      PKI_TRUSTSTORE_LOCATION: file:${{ github.workspace }}/pki/out/truststore.p12
     services:
       postgres:
         image: postgres:15-alpine
@@ -159,6 +168,9 @@ jobs:
           done
           docker logs keycloak; exit 1
 
+      - name: Gerar CA privada e certificados descartáveis
+        run: bash pki/generate-certs.sh
+
       - name: Iniciar Eureka e Gateway em modo test
         run: |
           (cd discovery-service && SPRING_PROFILES_ACTIVE=test ./mvnw spring-boot:run -Dspring-boot.run.profiles=node1) > eureka.log 2>&1 &
@@ -202,6 +214,15 @@ jobs:
       AISAFE_PLANNER_PASSWORD: ci-planner
       AISAFE_ENGINEER_PASSWORD: ci-engineer
       AISAFE_AUDITOR_PASSWORD: ci-auditor
+      # Credenciais descartáveis dos contentores de serviço deste job (Postgres e RabbitMQ acima)
+      DB_USERNAME: sidis
+      DB_PASSWORD: sidis
+      RABBITMQ_USERNAME: guest
+      RABBITMQ_PASSWORD: guest
+      # CA e certificados gerados no próprio job (o gateway já não tem keystore no repositório)
+      PKI_STORE_PASSWORD: ci-pki-password
+      PKI_KEYSTORE_LOCATION: file:${{ github.workspace }}/pki/out/api-gateway/keystore.p12
+      PKI_TRUSTSTORE_LOCATION: file:${{ github.workspace }}/pki/out/truststore.p12
     services:
       postgres:
         image: postgres:15-alpine
@@ -308,6 +329,9 @@ jobs:
             sleep 3
           done
           docker logs keycloak; exit 1
+
+      - name: Gerar CA privada e certificados descartáveis
+        run: bash pki/generate-certs.sh
 
       - name: Iniciar Eureka e Gateway
         run: |
