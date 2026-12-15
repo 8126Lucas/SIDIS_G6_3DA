@@ -219,6 +219,63 @@ jobs:
         run: |
           tail -n 100 eureka.log gateway.log aircraft.log maintenance.log flight.log route.log airport.log || true
 
+  # 2b. TESTES DE mTLS (REST, gRPC e RabbitMQ com TLS): ticket #59
+  mtls-tests:
+    name: Testes mTLS (REST, gRPC e AMQPS)
+    needs: compile
+    runs-on: ubuntu-latest
+    env:
+      # Valores descartáveis, só para o broker temporário deste job
+      PKI_STORE_PASSWORD: ci-pki-password
+      PKI_KEYSTORE_LOCATION: file:${{ github.workspace }}/pki/out/aircraft-service/keystore.p12
+      PKI_TRUSTSTORE_LOCATION: file:${{ github.workspace }}/pki/out/truststore.p12
+      RABBITMQ_USERNAME: ci-rabbit
+      RABBITMQ_PASSWORD: ci-rabbit-password
+      MTLS_AMQP_HOST: localhost
+      MTLS_AMQP_TLS_PORT: 5671
+      MTLS_AMQP_PLAIN_PORT: 5672
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Dar permissões de execução
+        run: chmod +x mvnw
+
+      - name: Gerar CA privada e certificados descartáveis
+        run: bash pki/generate-certs.sh
+
+      - name: Iniciar RabbitMQ só com TLS (rabbitmq/20-tls.conf)
+        run: |
+          docker run -d --name rabbitmq-tls -p 5671:5671 -p 5672:5672 \
+            -e RABBITMQ_DEFAULT_USER="$RABBITMQ_USERNAME" -e RABBITMQ_DEFAULT_PASS="$RABBITMQ_PASSWORD" \
+            -v "$PWD/rabbitmq/20-tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro" \
+            -v "$PWD/pki/out/ca/ca.crt:/etc/rabbitmq/pki/ca.crt:ro" \
+            -v "$PWD/pki/out/rabbitmq/rabbitmq.crt:/etc/rabbitmq/pki/rabbitmq.crt:ro" \
+            -v "$PWD/pki/out/rabbitmq/rabbitmq.key:/etc/rabbitmq/pki/rabbitmq.key:ro" \
+            rabbitmq:3.12-management-alpine
+          for _ in $(seq 1 60); do
+            docker logs rabbitmq-tls 2>&1 | grep -q 'Server startup complete' && exit 0
+            sleep 2
+          done
+          docker logs rabbitmq-tls; exit 1
+
+      - name: Executar testes mTLS
+        run: >-
+          ./mvnw -B test
+          -pl aircraft-service,airport-service,flight-service,maintenance-service,route-service
+          -Dtest='Mtls*Test' -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Mostrar logs do RabbitMQ em caso de falha
+        if: failure()
+        run: docker logs rabbitmq-tls || true
+
   # 3. TESTES POSTMAN
   postman-tests:
     name: Testes de Integração Postman

@@ -119,6 +119,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- Testes de mTLS: gera uma CA e certificados descartáveis durante os testes -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>1.80</version>
+            <scope>test</scope>
+        </dependency>
+
         <!-- gRPC & Protocol Buffers -->
         <dependency>
             <groupId>io.grpc</groupId>
