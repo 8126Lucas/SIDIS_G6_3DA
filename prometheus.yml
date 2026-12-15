@@ -4,8 +4,11 @@ global:
 scrape_configs:
   - job_name: 'spring-boot-microservices'
     metrics_path: '/actuator/prometheus'
+    # mTLS: o Prometheus apresenta o seu certificado (CA privada) e valida o dos serviços
     tls_config:
-      insecure_skip_verify: true
+      ca_file: /etc/prometheus/pki/ca.crt
+      cert_file: /etc/prometheus/pki/prometheus.crt
+      key_file: /etc/prometheus/pki/prometheus.key
     eureka_sd_configs:
       - server: 'http://discovery-node1:8761/eureka'
     relabel_configs:
@@ -19,6 +22,11 @@ scrape_configs:
         regex: (.+)
       - source_labels: [__meta_eureka_app_name]
         regex: '(?i).*gateway.*'
+        target_label: __scheme__
+        replacement: https
+      # Instâncias registadas como seguras no Eureka (perfil mtls) são lidas por https
+      - source_labels: [__meta_eureka_app_instance_secure_port_enabled]
+        regex: 'true'
         target_label: __scheme__
         replacement: https
       - source_labels: [__address__, __meta_eureka_instance_hostname]

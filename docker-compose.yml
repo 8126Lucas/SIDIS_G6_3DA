@@ -44,9 +44,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/apigateway:latest
     container_name: api-gateway-1
     profiles: ["pc1"]
+    volumes:
+      - ./pki/out/api-gateway/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
     ports:
       - "7979:7979"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - SPRING_PROFILES_ACTIVE=mtls
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7979
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
@@ -63,9 +68,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/apigateway:latest
     container_name: api-gateway-2
     profiles: ["pc4"]
+    volumes:
+      - ./pki/out/api-gateway/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
     ports:
       - "7980:7980"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - SPRING_PROFILES_ACTIVE=mtls
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7980
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
@@ -327,6 +337,9 @@ services:
       - IP_PC5=${IP_PC5}
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./pki/out/ca/ca.crt:/etc/prometheus/pki/ca.crt:ro
+      - ./pki/out/prometheus/prometheus.crt:/etc/prometheus/pki/prometheus.crt:ro
+      - ./pki/out/prometheus/prometheus.key:/etc/prometheus/pki/prometheus.key:ro
     deploy:
       resources: { limits: { memory: 300M } }
 
@@ -357,11 +370,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/aircraft-service:latest
     container_name: aircraft-service-1
     volumes:
+      - ./pki/out/aircraft-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/aircraft-service-1:/data
     profiles: ["pc2"]
     ports:
       - "8081:8081"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRCRAFT_SERVICE_CLIENT_SECRET=${AIRCRAFT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8081
@@ -372,7 +388,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/aircraft_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6379,${IP_PC2}:6380,${IP_PC3}:6381
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -382,11 +398,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/aircraft-service:latest
     container_name: aircraft-service-2
     volumes:
+      - ./pki/out/aircraft-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/aircraft-service-2:/data
     profiles: ["pc5"]
     ports:
       - "8082:8082"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRCRAFT_SERVICE_CLIENT_SECRET=${AIRCRAFT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8082
@@ -397,7 +416,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/aircraft_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6379,${IP_PC2}:6380,${IP_PC3}:6381
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -408,11 +427,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/airport-service:latest
     container_name: airport-service-1
     volumes:
+      - ./pki/out/airport-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/airport-service-1:/data
     profiles: ["pc3"]
     ports:
       - "8091:8091"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8091
@@ -423,7 +445,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/airport_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6385,${IP_PC5}:6386,${IP_PC5}:6387
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -433,11 +455,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/airport-service:latest
     container_name: airport-service-2
     volumes:
+      - ./pki/out/airport-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/airport-service-2:/data
     profiles: ["pc4"]
     ports:
       - "8092:8092"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8092
@@ -448,7 +473,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/airport_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6385,${IP_PC5}:6386,${IP_PC5}:6387
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -459,11 +484,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/flight-service:latest
     container_name: flight-service-1
     volumes:
+      - ./pki/out/flight-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/flight-service-1:/data
     profiles: ["pc4"]
     ports:
       - "8111:8111"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8111
@@ -474,7 +502,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/flight_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6388,${IP_PC5}:6389,${IP_PC5}:6390
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -484,11 +512,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/flight-service:latest
     container_name: flight-service-2
     volumes:
+      - ./pki/out/flight-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/flight-service-2:/data
     profiles: ["pc5"]
     ports:
       - "8112:8112"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8112
@@ -499,7 +530,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/flight_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6388,${IP_PC5}:6389,${IP_PC5}:6390
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -510,11 +541,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/maintenance-service:latest
     container_name: maintenance-service-1
     volumes:
+      - ./pki/out/maintenance-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/maintenance-service-1:/data
     profiles: ["pc2"]
     ports:
       - "8121:8121"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8121
@@ -525,7 +559,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/maintenance_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6382,${IP_PC2}:6383,${IP_PC3}:6384
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -535,11 +569,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/maintenance-service:latest
     container_name: maintenance-service-2
     volumes:
+      - ./pki/out/maintenance-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/maintenance-service-2:/data
     profiles: ["pc3"]
     ports:
       - "8122:8122"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8122
@@ -550,7 +587,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/maintenance_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6382,${IP_PC2}:6383,${IP_PC3}:6384
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -561,11 +598,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/route-service:latest
     container_name: route-service-1
     volumes:
+      - ./pki/out/route-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/route-service-1:/data
     profiles: ["pc4"]
     ports:
       - "8131:8131"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - ROUTE_SERVICE_CLIENT_SECRET=${ROUTE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8131
@@ -576,7 +616,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/route_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6391,${IP_PC5}:6392,${IP_PC5}:6393
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -586,11 +626,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/route-service:latest
     container_name: route-service-2
     volumes:
+      - ./pki/out/route-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/route-service-2:/data
     profiles: ["pc5"]
     ports:
       - "8132:8132"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - ROUTE_SERVICE_CLIENT_SECRET=${ROUTE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8132
@@ -601,7 +644,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/route_db
       - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6391,${IP_PC5}:6392,${IP_PC5}:6393
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
