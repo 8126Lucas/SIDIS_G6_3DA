@@ -52,7 +52,7 @@ else Bearer token present
         alt no instance registered
             load_balancer --[#red]> client : 503 Service Unavailable
         else instance available (round robin)
-            load_balancer -> service : GET http://<instance>/api/hangar/analytics/status-summary\nAuthorization: Bearer <token> (unchanged)
+            load_balancer -> service : GET https://<instance>/api/hangar/analytics/status-summary\n(mTLS: gateway certificate, private CA)\nAuthorization: Bearer <token> (unchanged)
             activate service
             service -> service : validate token again\n(signature, iss, aud = aircraft-service, exp)\n@PreAuthorize role check
             service --> load_balancer : 200 OK (JSON) / 401 / 403

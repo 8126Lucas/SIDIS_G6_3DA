@@ -20,7 +20,7 @@ The gateway has two classes; the rest of its behavior comes from Spring Cloud an
 * **Eureka Client**
    * Registers the gateway and fetches the registry from `discovery-service`.
 * **Netty HTTPS server**
-   * TLS termination with `sidis-keystore.p12`.
+   * TLS termination with the gateway certificate of the private CA (SSL bundle `internal`, files from `pki/generate-certs.sh`); with the `mtls` profile the same bundle is the client certificate towards the services.
 
 External dependencies:
 

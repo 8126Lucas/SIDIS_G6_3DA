@@ -14,12 +14,14 @@ Microservices architecture monorepo for the _Sistemas Distribuídos_ (SIDIS) cou
 | **`maintenance-service`**      | `8121 - 8130`                                      |                 |
 | **`route-service`**            | `8131 - 8140`                                      | `10131 - 10140` |
 | **`postgresql`**               | `5432`                                             |                 |
-| **`rabbitmq`**                 | `5672 - 5674` (AMQP), `15672 - 15674` (management) |                 |
+| **`rabbitmq`**                 | `5671`, `5675`, `5676` (AMQPS), `15672 - 15674` (management) |       |
 | **`redis`**                    | `6379 - 6393` (3 nodes per service)                |                 |
 | **`keycloak`** (OAuth2 / OIDC) | `8180`                                             |                 |
 | **`prometheus`**               | `9090`                                             |                 |
 
 Every service runs two instances (first two ports of its range); Keycloak runs once, on PC1. Full matrix: [docs/global-network-and-ports.md](docs/global-network-and-ports.md).
+
+With the `mtls` profile (used by every container in `docker-compose.yml`) the gateway and the business services talk over **HTTPS/gRPC with mutual TLS** and connect to RabbitMQ over **AMQPS**; the plain AMQP port `5672` is disabled. Certificates come from the group's private CA: [docs/security-mtls-and-secrets.md](docs/security-mtls-and-secrets.md).
 
 ## Database Choices
 - `aircraft-service`: PostgreSQL (Write) + Redis (Read)
@@ -44,9 +46,10 @@ Taken from the profiles in `docker-compose.yml` (each PC starts its own profile)
 | **PC5 (Martim)**  | `aircraft-service-2`, `flight-service-2`, `route-service-2`, `postgresql-1`, `rabbitmq-1`, `rabbitmq-2`, `redis-airport-2`, `redis-airport-3`, `redis-flight-2`, `redis-flight-3`, `redis-route-2`, `redis-route-3` |
 
 ## Instructions
-- **Configure each PC:** copy `.env.example` to `.env` (never commit it) and fill in the IPs, Eureka URLs, the Keycloak admin account, the five client secrets (same values on PC1 and on the service's PC) and the seed user passwords.
+- **Configure each PC:** copy `.env.example` to `.env` (never commit it) and fill in the IPs, Eureka URLs, `PKI_STORE_PASSWORD`, the PostgreSQL and RabbitMQ credentials (`DB_*`, `RABBITMQ_*`), the Keycloak admin account, the five client secrets (same values on PC1 and on the service's PC) and the seed user passwords. No password has a default in the code: a missing variable makes the service fail when it connects.
+- **Generate the certificates (once, on one PC):** with the five final IPs in `.env`, run `bash pki/generate-certs.sh`, then copy the `pki/out/` folder to the other four PCs (without `pki/out/ca/ca.key`) and use the same `PKI_STORE_PASSWORD` everywhere. Each PC generating its own certificates creates different CAs and every call between PCs fails. Renewal and rotation: [docs/security-mtls-and-secrets.md](docs/security-mtls-and-secrets.md).
 - **Start a PC:** `docker compose --profile pc<n> up -d` (for example `--profile pc1` on PC1). Local images need `./mvnw clean package -DskipTests` first.
-- **Access the API:** through HAProxy at https://192.168.137.1 (self-signed certificate of the gateway; get a token from Keycloak at `http://<IP_PC1>:8180/realms/aisafe/protocol/openid-connect/token` with client `aisafe-web` and send it as `Authorization: Bearer <token>`). Each gateway can also be reached directly on `7979` / `7980`.
+- **Access the API:** through HAProxy at https://192.168.137.1 (the gateway's certificate is signed by the private CA: trust `pki/out/ca/ca.crt` or use `-k`; get a token from Keycloak at `http://<IP_PC1>:8180/realms/aisafe/protocol/openid-connect/token` with client `aisafe-web` and send it as `Authorization: Bearer <token>`). Each gateway can also be reached directly on `7979` / `7980`.
 - **Keycloak admin console:** `http://<IP_PC1>:8180` (account from `KEYCLOAK_ADMIN_USER`/`KEYCLOAK_ADMIN_PASSWORD`).
 - **Access Eureka (Discovery):** `http://<IP_PC1>:8761` or `http://<IP_PC3>:8762`
 - **HAProxy dashboard:** http://192.168.137.1:8404/stats
@@ -70,13 +73,17 @@ Role × endpoint: [docs/security-access-matrix.md](docs/security-access-matrix.m
 
 ## CI/CD Architecture
 This repository implements automated workflows via GitHub Actions:
-- **CI (`ci.yml`):** Compiles all modules, then starts the whole system on the runner (Spring profile `test`, with PostgreSQL, RabbitMQ and Redis as service containers and a Keycloak container with the `aisafe` realm) and runs the Java E2E tests (`./mvnw verify`) and the Postman collection (`SIDIS HTTP Tests`) with Newman.
+- **CI (`ci.yml`):** Scans every commit for secrets with **gitleaks** (`secret-scan`, rules in `.gitleaks.toml`), compiles all modules, then starts the whole system on the runner (Spring profile `test`, with PostgreSQL, RabbitMQ and Redis as service containers and a Keycloak container with the `aisafe` realm) and runs the Java E2E tests (`./mvnw verify`) and the Postman collection (`SIDIS HTTP Tests`) with Newman. A separate job (`mtls-tests`) generates a throwaway CA, starts a TLS-only RabbitMQ and runs the `Mtls*Test` tests of the five services.
 - **CD (`cd.yml`):** Triggers on CI success, builds individual Docker images via a matrix strategy, and pushes them to the GitHub Container Registry (GHCR).
 
 *Note: The `docker-compose.yml` adopts a hybrid approach, capable of pulling from GHCR while falling back to local builds if registry credentials are not present.*
 
 ## Known Limitations
-- **Keycloak in dev mode:** single instance, embedded store, HTTP; changes made in the admin console are lost on restart (TLS comes with WP4 #59).
+- **Keycloak in dev mode:** single instance, embedded store, HTTP; changes made in the admin console are lost on restart.
+- **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape.
+- **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services would register by pod IP, which is not in the certificates.
+- **gRPC between PCs:** `docker-compose.yml` does not publish the gRPC ports (`10081`, `10131`), so gRPC calls to an instance on another PC cannot connect.
+- **Old secrets in the Git history:** removed from the code in #59 but not from old commits; never reuse those values.
 - **Projection errors:** a RabbitMQ event that cannot be projected into Redis is redelivered forever (no dead-letter queue).
 - **Clustering:** the Redis containers are not started in cluster mode and the three RabbitMQ nodes are independent brokers.
 
@@ -104,7 +111,12 @@ SIDIS_G6_3DA/
 ├── flight-service/
 ├── maintenance-service/
 ├── route-service/
-├── data/                  # volumes mounted by docker-compose
+├── data/                  # volumes mounted by docker-compose (not tracked)
+├── pki/
+│   ├── generate-certs.sh  # private CA + one certificate per component (output in pki/out/, not tracked)
+│   └── out/               # generated locally, never committed
+├── rabbitmq/
+│   └── 20-tls.conf        # RabbitMQ: AMQPS only, client certificate required
 ├── keycloak/
 │   └── realm-aisafe.json  # realm, roles, clients and seed users (secrets as ${ENV} placeholders)
 ├── docs/
@@ -113,6 +125,8 @@ SIDIS_G6_3DA/
 ├── .env                   # local only (see .env.example)
 ├── .env.example
 ├── .gitignore
+├── .gitleaks.toml         # gitleaks rules (CI secret scan)
+├── .gitleaksignore        # historical findings already removed
 ├── docker-compose.yml
 ├── haproxy.cfg
 ├── postgres-init.sql

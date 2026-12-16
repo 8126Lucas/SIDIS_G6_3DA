@@ -2,13 +2,18 @@ package com.sidis.aircraftservice.infrastructure.grpc;
 
 import io.grpc.BindableService;
 import io.grpc.Server;
+import io.grpc.ServerCredentials;
+import io.grpc.TlsServerCredentials;
 import io.grpc.ServerInterceptors;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ssl.SslBundle;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.util.List;
@@ -21,28 +26,43 @@ public class GrpcServerLifecycle implements SmartLifecycle {
     private final int port;
     private final List<BindableService> grpcServices;
     private final JwtGrpcServerInterceptor jwtInterceptor;
+    private final SslBundle tlsBundle;
     private Server server;
     private volatile boolean running = false;
 
     public GrpcServerLifecycle(
             @Value("${grpc.server.port}") int port,
             List<BindableService> grpcServices,
-            JwtGrpcServerInterceptor jwtInterceptor) {
+            JwtGrpcServerInterceptor jwtInterceptor,
+            SslBundles sslBundles,
+            @Value("${aisafe.mtls.bundle:}") String mtlsBundle) {
         this.port = port;
         this.grpcServices = grpcServices;
         this.jwtInterceptor = jwtInterceptor;
+        // Perfil "mtls": TLS com certificado de cliente obrigatório (CA privada); sem ele, texto simples
+        this.tlsBundle = StringUtils.hasText(mtlsBundle) ? sslBundles.getBundle(mtlsBundle) : null;
+    }
+
+    private ServerCredentials mtlsCredentials() {
+        return TlsServerCredentials.newBuilder()
+                .keyManager(tlsBundle.getManagers().getKeyManagers())
+                .trustManager(tlsBundle.getManagers().getTrustManagers())
+                .clientAuth(TlsServerCredentials.ClientAuth.REQUIRE)
+                .build();
     }
 
     @Override
     public void start() {
         try {
-            NettyServerBuilder builder = NettyServerBuilder.forPort(port);
+            NettyServerBuilder builder = tlsBundle != null
+                    ? NettyServerBuilder.forPort(port, mtlsCredentials())
+                    : NettyServerBuilder.forPort(port);
             for (BindableService service : grpcServices) {
                 builder.addService(ServerInterceptors.intercept(service, jwtInterceptor));
             }
             server = builder.build().start();
             running = true;
-            log.info("gRPC server started on port {}", server.getPort());
+            log.info("gRPC server started on port {} ({})", server.getPort(), tlsBundle != null ? "mTLS" : "plaintext");
         } catch (IOException e) {
             throw new IllegalStateException("Failed to start gRPC server on port " + port, e);
         }

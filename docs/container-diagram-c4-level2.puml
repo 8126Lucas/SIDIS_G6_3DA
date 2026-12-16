@@ -40,11 +40,11 @@ Rel_D(postman, haproxy, "REST requests, Bearer JWT", "HTTPS :443")
 Rel_D(haproxy, api_gateway, "Forwards the TLS connection", "TCP, round robin")
 
 ' Routing (user token forwarded; every service validates it again with its own audience)
-Rel_D(api_gateway, aircraft_service, "/api/hangar/~**, /api/catalog/~**", "HTTP + Bearer JWT")
-Rel_D(api_gateway, maintenance_service, "/api/maintenance/**", "HTTP + Bearer JWT")
-Rel_D(api_gateway, airport_service, "/api/airports/**", "HTTP + Bearer JWT")
-Rel_D(api_gateway, route_service, "/api/routes/**", "HTTP + Bearer JWT")
-Rel_D(api_gateway, flight_service, "/api/flights/**", "HTTP + Bearer JWT")
+Rel_D(api_gateway, aircraft_service, "/api/hangar/~**, /api/catalog/~**", "HTTPS + mTLS, Bearer JWT")
+Rel_D(api_gateway, maintenance_service, "/api/maintenance/**", "HTTPS + mTLS, Bearer JWT")
+Rel_D(api_gateway, airport_service, "/api/airports/**", "HTTPS + mTLS, Bearer JWT")
+Rel_D(api_gateway, route_service, "/api/routes/**", "HTTPS + mTLS, Bearer JWT")
+Rel_D(api_gateway, flight_service, "/api/flights/**", "HTTPS + mTLS, Bearer JWT")
 Rel_L(api_gateway, discovery_service, "Registers & discovers", "Eureka")
 Rel_R(api_gateway, keycloak, "Public keys", "JWKS")
 Rel_U(flight_service, keycloak, "JWKS; service token\n(Client Credentials)", "OIDC")
@@ -55,11 +55,11 @@ Rel_D(maintenance_service, postgres, "Commands", "JDBC")
 Rel_D(airport_service, postgres, "Commands", "JDBC")
 Rel_D(route_service, postgres, "Commands", "JDBC")
 Rel_D(flight_service, postgres, "Commands", "JDBC")
-Rel_D(aircraft_service, rabbitmq, "Sync events", "AMQP")
-Rel_D(maintenance_service, rabbitmq, "Sync events", "AMQP")
-Rel_D(airport_service, rabbitmq, "Sync events", "AMQP")
-Rel_D(route_service, rabbitmq, "Sync events", "AMQP")
-Rel_D(flight_service, rabbitmq, "Sync events", "AMQP")
+Rel_D(aircraft_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
+Rel_D(maintenance_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
+Rel_D(airport_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
+Rel_D(route_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
+Rel_D(flight_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
 Rel_D(aircraft_service, redis, "Queries", "Redis")
 Rel_D(maintenance_service, redis, "Queries", "Redis")
 Rel_D(airport_service, redis, "Queries", "Redis")
@@ -68,18 +68,24 @@ Rel_D(flight_service, redis, "Queries", "Redis")
 
 ' Monitoring
 Rel_U(prometheus, discovery_service, "Finds targets", "Eureka SD")
+' Prometheus then scrapes every instance over HTTPS with its own client certificate (mTLS)
 
 SHOW_LEGEND()
 
 note as N1
   Every service registers in Eureka, and the services call each other over
-  HTTP through Eureka (see global-network-and-ports.md, section 8).
+  HTTPS and gRPC through Eureka (see global-network-and-ports.md, section 8).
   Those arrows are left out to keep the diagram readable.
 
   Security (ADR-005, ADR-006): every business service is an OAuth2
   resource server and talks to Keycloak like flight_service does
   (JWKS + its own confidential client). Calls between services carry a
   service token (role SERVICE); calls to a peer instance relay the user's token.
+
+  Transport (ADR-009, profile mtls): gateway -> services, service -> service
+  (REST and gRPC), services -> RabbitMQ and Prometheus -> services use mutual
+  TLS with certificates of the group's private CA (pki/generate-certs.sh).
+  Eureka, Keycloak, PostgreSQL and Redis are still plain text.
 end note
 
 @enduml

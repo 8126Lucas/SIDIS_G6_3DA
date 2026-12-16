@@ -9,7 +9,7 @@ Content-Type: application/json
 ### calculate the total operational hours for each aircraft - 1201107
 
 ###
-@token = eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiI4NjgzYTlkNi03OTk0LTQzNDItOGI0My0wY2Q1NWMwMjFhYjUiLCJyb2xlcyI6WyJCQUNLT0ZGSUNFIl0sImlhdCI6MTc5NDU5MjI3MSwiZXhwIjoxNzk0NTk1ODcxfQ.jRRjRCVGrX1he5HEXsSsEGevuXuZj1JVWE_f74_jzqnAaw2iSuGm-fIJY0KbZlBk
+@token = COLAR_AQUI_UM_ACCESS_TOKEN_DO_KEYCLOAK
 
 GET https://localhost:7979/api/hangar/analytics/operational-hours
 Content-Type: application/json

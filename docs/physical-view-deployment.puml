@@ -28,7 +28,7 @@ node "PC3\n--profile pc3" as PC3 {
     node "discovery-node2\n:8762" as DN2
     node "airport-service-1 :8091" as AP1
     node "maintenance-service-2 :8122" as MT2
-    queue "rabbitmq-3 :5674" as MQ3
+    queue "rabbitmq-3 :5676\nAMQPS only" as MQ3
     database "redis-aircraft-3 :6381\nredis-maintenance-3 :6384" as R3
 }
 
@@ -45,7 +45,7 @@ node "PC5\n--profile pc5" as PC5 {
     node "flight-service-2 :8112" as FL2
     node "route-service-2 :8132" as RT2
     database "postgresql-1 :5432\naircraft_db, maintenance_db,\nairport_db, flight_db, route_db" as PG
-    queue "rabbitmq-1 :5672\nrabbitmq-2 :5673" as MQ12
+    queue "rabbitmq-1 :5671\nrabbitmq-2 :5675\nAMQPS only" as MQ12
     database "redis-airport-2/3 :6386/:6387\nredis-flight-2/3 :6389/:6390\nredis-route-2/3 :6392/:6393" as R5
 }
 
@@ -61,7 +61,7 @@ DN1 <--> DN2 : peer replication
 AC1 --> PG : JDBC (write)
 MT2 --> PG : JDBC (write)
 RT1 --> PG : JDBC (write)
-AC1 --> MQ12 : AMQP events
+AC1 --> MQ12 : AMQPS events (mTLS)
 R1 .. R2 : Redis cluster
 R2 .. R3 : Redis cluster
 
@@ -70,7 +70,10 @@ note bottom of PC1
   (EUREKA_INSTANCE_IP_ADDRESS=${IP_PC<n>}), so the gateways
   reach every instance across PCs with lb://<service>.
   Each PC fills .env from .env.example (IPs, Eureka URLs,
-  Keycloak client secrets, seed user passwords).
+  PKI, PostgreSQL and RabbitMQ credentials, Keycloak client
+  secrets, seed user passwords) and gets the same pki/out/
+  (private CA + certificates, generated once and copied).
+  Gateway, services, RabbitMQ and Prometheus use mTLS.
 end note
 
 note bottom of PC5

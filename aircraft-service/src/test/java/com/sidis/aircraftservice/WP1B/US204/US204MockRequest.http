@@ -10,7 +10,7 @@ Content-Type: application/json
 
 ###
 
-@token =eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjOWVjMDQ0Mi02NjZjLTRiOTEtOTVkNS04ZjNkMTNmYTVhYzEiLCJyb2xlcyI6WyJCQUNLT0ZGSUNFIl0sImlhdCI6MTc4MjA3MzUwMywiZXhwIjoxNzgyMDc3MTAzfQ.OmqNKaGgdsf7fxSr_73vfHk48tWSvyK4UsG4rwnbG38
+@token = COLAR_AQUI_UM_ACCESS_TOKEN_DO_KEYCLOAK
 
 
 GET https://localhost:7979/api/catalog/rankings?mode=assignments

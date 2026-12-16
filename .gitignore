@@ -28,3 +28,10 @@ replay_pid*
 out/
 target/
 .env
+
+# PKI: CA privada, chaves e keystores gerados por pki/generate-certs.sh (nunca no Git)
+pki/out/
+
+# Bases de dados locais e volumes do docker-compose (nunca no Git)
+*.db
+/data/

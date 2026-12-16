@@ -44,9 +44,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/apigateway:latest
     container_name: api-gateway-1
     profiles: ["pc1"]
+    volumes:
+      - ./pki/out/api-gateway/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
     ports:
       - "7979:7979"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - SPRING_PROFILES_ACTIVE=mtls
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7979
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
@@ -63,9 +68,14 @@ services:
     image: ghcr.io/${REPO_OWNER}/apigateway:latest
     container_name: api-gateway-2
     profiles: ["pc4"]
+    volumes:
+      - ./pki/out/api-gateway/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
     ports:
       - "7980:7980"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - SPRING_PROFILES_ACTIVE=mtls
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7980
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
@@ -250,13 +260,18 @@ services:
     image: rabbitmq:3.12-management-alpine
     container_name: rabbitmq-1
     profiles: ["pc5"]
+    volumes:
+      - ./rabbitmq/20-tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./pki/out/ca/ca.crt:/etc/rabbitmq/pki/ca.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.crt:/etc/rabbitmq/pki/rabbitmq.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.key:/etc/rabbitmq/pki/rabbitmq.key:ro
     ports:
-      - "5672:5672"   # AMQP Port
+      - "5671:5671"   # AMQPS (TLS); 5672 em claro desativada
       - "15672:15672" # Web Interface
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-      RABBITMQ_ERLANG_COOKIE: sidis_cluster_secret
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
       RABBITMQ_NODENAME: rabbit1@rabbitmq-1
     deploy:
       resources: { limits: { memory: 300M } }
@@ -264,13 +279,18 @@ services:
     image: rabbitmq:3.12-management-alpine
     container_name: rabbitmq-2
     profiles: ["pc5"]
+    volumes:
+      - ./rabbitmq/20-tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./pki/out/ca/ca.crt:/etc/rabbitmq/pki/ca.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.crt:/etc/rabbitmq/pki/rabbitmq.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.key:/etc/rabbitmq/pki/rabbitmq.key:ro
     ports:
-      - "5673:5672"
+      - "5675:5671"
       - "15673:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-      RABBITMQ_ERLANG_COOKIE: sidis_cluster_secret
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
       RABBITMQ_NODENAME: rabbit2@rabbitmq-2
     deploy:
       resources: { limits: { memory: 300M } }
@@ -278,13 +298,18 @@ services:
     image: rabbitmq:3.12-management-alpine
     container_name: rabbitmq-3
     profiles: ["pc3"]
+    volumes:
+      - ./rabbitmq/20-tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./pki/out/ca/ca.crt:/etc/rabbitmq/pki/ca.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.crt:/etc/rabbitmq/pki/rabbitmq.crt:ro
+      - ./pki/out/rabbitmq/rabbitmq.key:/etc/rabbitmq/pki/rabbitmq.key:ro
     ports:
-      - "5674:5672"
+      - "5676:5671"
       - "15674:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-      RABBITMQ_ERLANG_COOKIE: sidis_cluster_secret
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
       RABBITMQ_NODENAME: rabbit3@rabbitmq-3
     deploy:
       resources: { limits: { memory: 300M } }
@@ -299,8 +324,8 @@ services:
     ports:
       - "5432:5432"
     environment:
-      POSTGRES_USER: sidis
-      POSTGRES_PASSWORD: sidis
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - ./postgres-init.sql:/docker-entrypoint-initdb.d/init.sql
       - ./data/postgres:/var/lib/postgresql/data
@@ -327,6 +352,9 @@ services:
       - IP_PC5=${IP_PC5}
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./pki/out/ca/ca.crt:/etc/prometheus/pki/ca.crt:ro
+      - ./pki/out/prometheus/prometheus.crt:/etc/prometheus/pki/prometheus.crt:ro
+      - ./pki/out/prometheus/prometheus.key:/etc/prometheus/pki/prometheus.key:ro
     deploy:
       resources: { limits: { memory: 300M } }
 
@@ -357,11 +385,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/aircraft-service:latest
     container_name: aircraft-service-1
     volumes:
+      - ./pki/out/aircraft-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/aircraft-service-1:/data
     profiles: ["pc2"]
     ports:
       - "8081:8081"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRCRAFT_SERVICE_CLIENT_SECRET=${AIRCRAFT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8081
@@ -370,9 +405,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC2}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC2}:aircraft-service:8081
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/aircraft_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6379,${IP_PC2}:6380,${IP_PC3}:6381
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -382,11 +417,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/aircraft-service:latest
     container_name: aircraft-service-2
     volumes:
+      - ./pki/out/aircraft-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/aircraft-service-2:/data
     profiles: ["pc5"]
     ports:
       - "8082:8082"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRCRAFT_SERVICE_CLIENT_SECRET=${AIRCRAFT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8082
@@ -395,9 +437,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:aircraft-service:8082
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/aircraft_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6379,${IP_PC2}:6380,${IP_PC3}:6381
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -408,11 +450,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/airport-service:latest
     container_name: airport-service-1
     volumes:
+      - ./pki/out/airport-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/airport-service-1:/data
     profiles: ["pc3"]
     ports:
       - "8091:8091"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8091
@@ -421,9 +470,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC3}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC3}:airport-service:8091
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/airport_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6385,${IP_PC5}:6386,${IP_PC5}:6387
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -433,11 +482,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/airport-service:latest
     container_name: airport-service-2
     volumes:
+      - ./pki/out/airport-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/airport-service-2:/data
     profiles: ["pc4"]
     ports:
       - "8092:8092"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8092
@@ -446,9 +502,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:airport-service:8092
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/airport_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6385,${IP_PC5}:6386,${IP_PC5}:6387
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -459,11 +515,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/flight-service:latest
     container_name: flight-service-1
     volumes:
+      - ./pki/out/flight-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/flight-service-1:/data
     profiles: ["pc4"]
     ports:
       - "8111:8111"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8111
@@ -472,9 +535,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:flight-service:8111
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/flight_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6388,${IP_PC5}:6389,${IP_PC5}:6390
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -484,11 +547,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/flight-service:latest
     container_name: flight-service-2
     volumes:
+      - ./pki/out/flight-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/flight-service-2:/data
     profiles: ["pc5"]
     ports:
       - "8112:8112"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8112
@@ -497,9 +567,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:flight-service:8112
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/flight_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6388,${IP_PC5}:6389,${IP_PC5}:6390
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -510,11 +580,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/maintenance-service:latest
     container_name: maintenance-service-1
     volumes:
+      - ./pki/out/maintenance-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/maintenance-service-1:/data
     profiles: ["pc2"]
     ports:
       - "8121:8121"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8121
@@ -523,9 +600,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC2}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC2}:maintenance-service:8121
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/maintenance_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6382,${IP_PC2}:6383,${IP_PC3}:6384
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -535,11 +612,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/maintenance-service:latest
     container_name: maintenance-service-2
     volumes:
+      - ./pki/out/maintenance-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/maintenance-service-2:/data
     profiles: ["pc3"]
     ports:
       - "8122:8122"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8122
@@ -548,9 +632,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC3}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC3}:maintenance-service:8122
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/maintenance_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC1}:6382,${IP_PC2}:6383,${IP_PC3}:6384
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -561,11 +645,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/route-service:latest
     container_name: route-service-1
     volumes:
+      - ./pki/out/route-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/route-service-1:/data
     profiles: ["pc4"]
     ports:
       - "8131:8131"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - ROUTE_SERVICE_CLIENT_SECRET=${ROUTE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8131
@@ -574,9 +665,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:route-service:8131
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/route_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6391,${IP_PC5}:6392,${IP_PC5}:6393
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
@@ -586,11 +677,18 @@ services:
     image: ghcr.io/${REPO_OWNER}/route-service:latest
     container_name: route-service-2
     volumes:
+      - ./pki/out/route-service/keystore.p12:/pki/keystore.p12:ro
+      - ./pki/out/truststore.p12:/pki/truststore.p12:ro
       - ./data/route-service-2:/data
     profiles: ["pc5"]
     ports:
       - "8132:8132"
     environment:
+      - PKI_STORE_PASSWORD=${PKI_STORE_PASSWORD}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - ROUTE_SERVICE_CLIENT_SECRET=${ROUTE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8132
@@ -599,9 +697,9 @@ services:
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:route-service:8132
       - SPRING_DATASOURCE_URL=jdbc:postgresql://${IP_PC5}:5432/route_db
-      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5672,${IP_PC5}:5673,${IP_PC3}:5674
+      - SPRING_RABBITMQ_ADDRESSES=${IP_PC5}:5671,${IP_PC5}:5675,${IP_PC3}:5676
       - SPRING_REDIS_CLUSTER_NODES=${IP_PC4}:6391,${IP_PC5}:6392,${IP_PC5}:6393
-      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_PROFILES_ACTIVE=docker,mtls
     deploy:
       resources:
         limits:
