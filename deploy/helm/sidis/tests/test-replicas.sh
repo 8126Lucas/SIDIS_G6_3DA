@@ -11,10 +11,25 @@ BUSINESS="aircraft-service airport-service flight-service maintenance-service ro
 SERVICES="$BUSINESS api-gateway api-gateway-2"
 SELECTOR="app in ($(echo $SERVICES | tr ' ' ','))"
 
-echo "1) Réplicas prontas (esperado $EXPECTED_REPLICAS por deployment)"
+# flight-service tem mais pods por causa do canary (4 no completo, 3 no local)
+FLIGHT_REPLICAS="${FLIGHT_REPLICAS:-$([ "$EXPECTED_REPLICAS" = "1" ] && echo 3 || echo 4)}"
+
+# expected_for <deployment> -> réplicas esperadas
+expected_for() {
+  case "$1" in
+    flight-service) echo "$FLIGHT_REPLICAS" ;;
+    maintenance-service)            # tem HPA: manda o mínimo do HPA
+      local m
+      m=$(kubectl -n "$NS" get hpa maintenance-service -o jsonpath='{.spec.minReplicas}' 2>/dev/null)
+      echo "${m:-$EXPECTED_REPLICAS}" ;;
+    *) echo "$EXPECTED_REPLICAS" ;;
+  esac
+}
+
+echo "1) Réplicas prontas (esperado $EXPECTED_REPLICAS por deployment; flight-service: $FLIGHT_REPLICAS)"
 for d in $SERVICES; do
   ready=$(kubectl -n "$NS" get deploy "$d" -o jsonpath='{.status.readyReplicas}' 2>/dev/null)
-  check "$d" "$EXPECTED_REPLICAS" "${ready:-0}"
+  check "$d" "$(expected_for "$d")" "${ready:-0}"
 done
 
 echo
@@ -40,7 +55,7 @@ except Exception:
 ')
 for d in $BUSINESS; do
   name=$(echo "$d" | tr '[:lower:]' '[:upper:]')
-  check "$name" "$EXPECTED_REPLICAS" "${COUNT[$name]:-0}"
+  check "$name" "$(expected_for "$d")" "${COUNT[$name]:-0}"
 done
 check "APIGATEWAY (os dois gateways)" "$((EXPECTED_REPLICAS * 2))" "${COUNT[APIGATEWAY]:-0}"
 

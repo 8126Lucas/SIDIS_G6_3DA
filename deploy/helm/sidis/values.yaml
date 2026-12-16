@@ -62,9 +62,10 @@ services:
     db: flight_db
     redis: flight
     secretKey: FLIGHT_SERVICE_CLIENT_SECRET
+    replicas: 4
+    tag: v1
   maintenance-service: # hpa vai ser no maintenance
     port: 8121
-    grpc: true
     db: maintenance_db
     redis: maintenance
     secretKey: MAINTENANCE_SERVICE_CLIENT_SECRET
@@ -198,3 +199,9 @@ ingress:
   hosts:
     gateway1: gateway1.localhost
     gateway2: gateway2.localhost
+
+canary:
+  flight-service:
+    enabled: false
+    tag: ""
+    replicas: 1

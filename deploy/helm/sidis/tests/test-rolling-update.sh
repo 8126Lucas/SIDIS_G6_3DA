@@ -618,6 +618,8 @@ else
     echo "[FAIL] ROLLING UPDATE COM FALHAS OU INCOMPLETO."
 fi
 
+LOG="$(cd "$(dirname "$0")" && pwd)/rolling-update-results-${TIMESTAMP}.txt"
+
 echo
 echo "Ficheiro de resultados: $LOG"
 echo "Fim: $(date)"

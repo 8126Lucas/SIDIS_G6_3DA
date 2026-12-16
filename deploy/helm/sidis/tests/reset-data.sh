@@ -40,12 +40,12 @@ done
 
 echo "3) A limpar os Redis"
 for r in $REDIS; do
-  n=$(kubectl -n "$NS" get sts "redis-$r" -o jsonpath='{.spec.replicas}' 2>/dev/null)
+  n=$(kubectl -n "$NS" get sts "redis-ha-$r" -o jsonpath='{.spec.replicas}' 2>/dev/null)
   for i in $(seq 0 $(( ${n:-1} - 1 ))); do
-    if kubectl -n "$NS" exec "redis-$r-$i" -- redis-cli flushall >/dev/null 2>&1; then
-      echo "   redis-$r-$i limpo"
+    if kubectl -n "$NS" exec "redis-ha-$r-$i" -- redis-cli flushall >/dev/null 2>&1; then
+      echo "   redis-ha-$r-$i limpo"
     else
-      echo "   aviso: não consegui limpar redis-$r-$i"
+      echo "   aviso: não consegui limpar redis-ha-$r-$i"
     fi
   done
 done

@@ -1,6 +1,13 @@
 {{- range $name, $svc := .Values.services }}
 {{- $probePort := default $svc.port $svc.managementPort }}
 {{- $scheme := default "HTTP" $svc.scheme }}
+{{- $canary := index $.Values.canary $name }}
+{{- $variants := list (dict "track" "stable" "suffix" "" "tag" $svc.tag "replicas" (default $.Values.defaults.replicas $svc.replicas)) }}
+{{- if $canary }}
+{{- if $canary.enabled }}
+{{- $variants = append $variants (dict "track" "canary" "suffix" "-canary" "tag" $canary.tag "replicas" $canary.replicas) }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -16,17 +23,21 @@ data:
   SPRING_DATA_REDIS_SENTINEL_MASTER: {{ printf "%s-primary" $svc.redis | quote }}
   SPRING_DATA_REDIS_SENTINEL_NODES: {{ include "sidis.redisSentinelNodes" (dict "root" $ "name" $svc.redis) | quote }}
   {{- end }}
+{{- range $v := $variants }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ $name }}
+  name: {{ $name }}{{ $v.suffix }}
   namespace: {{ $.Release.Namespace }}
   labels:
     app: {{ $name }}
+    {{- if $canary }}
+    track: {{ $v.track }}
+    {{- end }}
 spec:
-  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
-  replicas: {{ default $.Values.defaults.replicas $svc.replicas }}
+  {{- if or (eq $v.track "canary") (not (and $svc.autoscaling $svc.autoscaling.enabled)) }}
+  replicas: {{ $v.replicas }}
   {{- end }}
   strategy:
     type: RollingUpdate
@@ -36,10 +47,16 @@ spec:
   selector:
     matchLabels:
       app: {{ $name }}
+      {{- if $canary }}
+      track: {{ $v.track }}
+      {{- end }}
   template:
     metadata:
       labels:
         app: {{ $name }}
+        {{- if $canary }}
+        track: {{ $v.track }}
+        {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
         prometheus.io/scrape: "true"
@@ -70,7 +87,7 @@ spec:
               memory: 32Mi
       containers:
         - name: {{ $name }}
-          image: {{ include "sidis.image" (dict "root" $ "name" (default $name $svc.image)) }}
+          image: {{ include "sidis.image" (dict "root" $ "name" (default $name $svc.image) "tag" $v.tag) }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           ports:
             - name: http
@@ -103,6 +120,13 @@ spec:
               value: "$(POD_IP)"
             - name: EUREKA_INSTANCE_INSTANCE_ID
               value: "$(POD_IP):{{ $name }}:{{ $svc.port }}"
+            {{- if $canary }}
+            # etiquetas nas métricas Micrometer -> permite comparar stable vs canary no Prometheus
+            - name: MANAGEMENT_METRICS_TAGS_TRACK
+              value: {{ $v.track | quote }}
+            - name: MANAGEMENT_METRICS_TAGS_VERSION
+              value: {{ default $.Values.image.tag $v.tag | quote }}
+            {{- end }}
             {{- if $svc.db }}
             - name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
               value: "4"
@@ -146,6 +170,7 @@ spec:
       volumes:
         - name: data
           emptyDir: {}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
