@@ -106,7 +106,6 @@ SIDIS_G6_3DA/
 │   └── pom.xml
 ├── airport-service/
 ├── APIgateway/
-├── auth-service/          # no longer built or deployed (replaced by Keycloak)
 ├── discovery-service/
 ├── flight-service/
 ├── maintenance-service/
