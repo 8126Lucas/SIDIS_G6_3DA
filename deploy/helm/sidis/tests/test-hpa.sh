@@ -411,6 +411,8 @@ else
     echo "[FAIL] TESTE CONCLUÍDO COM FALHAS."
 fi
 
+LOG="$(cd "$(dirname "$0")" && pwd)/hpa-results-${TIMESTAMP}.txt"
+
 echo
 echo "Ficheiro de resultados: $LOG"
 echo "Fim: $(date)"

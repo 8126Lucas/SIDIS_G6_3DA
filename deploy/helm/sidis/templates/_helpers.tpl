@@ -1,9 +1,10 @@
-{{/* Nome da imagem: <registry>/<nome>:<tag> ou <nome>:<tag> (local) */}}
+{{/* Nome da imagem: se vazia usa image.tag (necessário para o canary) */}}
 {{- define "sidis.image" -}}
+{{- $tag := default .root.Values.image.tag .tag -}}
 {{- if .root.Values.image.registry -}}
-{{ .root.Values.image.registry }}/{{ .name }}:{{ .root.Values.image.tag }}
+{{ .root.Values.image.registry }}/{{ .name }}:{{ $tag }}
 {{- else -}}
-{{ .name }}:{{ .root.Values.image.tag }}
+{{ .name }}:{{ $tag }}
 {{- end -}}
 {{- end -}}
 

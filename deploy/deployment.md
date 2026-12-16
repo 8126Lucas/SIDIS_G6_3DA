@@ -1,8 +1,8 @@
 # Kubernetes Deployment (k3d + Helm)
 
-This document describes how the AISafe Flight Management System (SIDIS) runs on a local Kubernetes cluster. It replaces the five-PC `docker-compose.yml` layout described in [global-network-and-ports.md](global-network-and-ports.md) for local execution: the whole system runs on one machine, and the Kubernetes scheduler decides where each pod runs.
+This document describes how the AISafe Flight Management System (SIDIS) runs on a local Kubernetes cluster. It replaces the five-PC `../docker-compose.yml` layout described in [global-network-and-ports.md](global-network-and-ports.md) for local execution: the whole system runs on one machine, and the Kubernetes scheduler decides where each pod runs.
 
-The deployment is a single Helm chart in `deploy/helm/sidis`. Installing it creates every component below, so the environment is reproducible with one command.
+The deployment is a single Helm chart in `helm/sidis`. Installing it creates every component below, so the environment is reproducible with one command.
 
 ---
 
@@ -99,7 +99,7 @@ deploy/helm/sidis/
     └── NOTES.txt
 ```
 
-`files/realm-aisafe.json` must be kept in sync with `keycloak/realm-aisafe.json` (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
+`files/realm-aisafe.json` must be kept in sync with `../keycloak/realm-aisafe.json` (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
 
 ---
 
@@ -150,6 +150,19 @@ helm upgrade sidis deploy/helm/sidis -n sidis
 helm uninstall sidis -n sidis
 kubectl -n sidis delete pvc --all
 ```
+### Windows
+
+```powershell
+docker build -t sidis-tests deploy/helm/sidis/tests
+
+docker run --rm -it --network k3d-sidis-local `
+  --add-host keycloak:127.0.0.1 `
+-v "${PWD}:/repo" `
+  -v "$env:USERPROFILE\.kube\config:/tmp/kube-host:ro" `
+-v sidis-m2:/root/.m2 `
+  sidis-tests ./run-all.sh
+# Flags can expand be appended in the run-all.sh
+```
 
 All pods start at the same time. An init container (`wait-for-dependencies`) holds each business service until Eureka and Keycloak answer (and PostgreSQL and RabbitMQ, for services with a database), so a full start takes about 3 to 5 minutes. The Redis Clusters are formed by one Helm hook Job per service, so `helm install` and `helm upgrade` take longer than the plain pod start. Check progress with `kubectl -n sidis get pods -w`.
 
@@ -171,7 +184,7 @@ When starting the full environment on a small machine, start in phases: `--set d
 | `grafana-datasources` | Grafana                                  | Provisioned `Prometheus` datasource                                                                                                         |
 
 Each service loads `application-config` and its own `<service>-config` with `envFrom`, so Spring properties are overridden through environment variables, with no change to the application code.
-
+ 
 ### 7.2. Secrets
 
 | Secret               | Content                                                                                                        |
@@ -324,7 +337,113 @@ kubectl top pods -n sidis
 # Watch HPA events
 kubectl get events -n sidis --sort-by='.lastTimestamp'
 ```
+### 7.6. Canary deployment (`flight-service`)
 
+`flight-service` is released with a canary strategy: the new version runs next to the stable one, receives a growing share of the traffic, is validated, and is then promoted or rolled back.
+
+**How it works**
+
+The chart renders two Deployments for `flight-service`, behind the same Service:
+
+| Deployment               | Label          | Image                                  | Replicas                |
+|:-------------------------|:---------------|:---------------------------------------|:------------------------|
+| `flight-service`         | `track=stable` | `flight-service:<services.flight-service.tag>` | `total - canary replicas` |
+| `flight-service-canary`  | `track=canary` | `flight-service:<canary.flight-service.tag>`   | `canary.flight-service.replicas` |
+
+The Service selects only `app: flight-service` (no `track`), so it routes to both versions. Every pod also registers in Eureka with its own IP, so the calls that go through Eureka (`lb://`) are spread over stable and canary pods too. The share of traffic received by the canary is therefore the share of pods it represents:
+
+| Total pods | Canary pods | Canary traffic |
+|:-----------|:------------|:---------------|
+| 4 (full)   | 1           | 25%            |
+| 4 (full)   | 2           | 50%            |
+| 3 (local)  | 1           | 33%            |
+| 3 (local)  | 2           | 66%            |
+
+The granularity is `1 / total pods`; a 10% step would need ten pods. Total pods stay constant during the process: when the canary grows, the stable Deployment shrinks by the same amount.
+
+**Helm configuration**
+
+```yaml
+services:
+  flight-service:
+    replicas: 4          # total pods (3 in values-local.yaml)
+    tag: v1              # stable version (falls back to image.tag)
+
+canary:
+  flight-service:
+    enabled: false       # true creates flight-service-canary
+    tag: ""              # new version
+    replicas: 1          # canary pods
+```
+
+Only the services listed under `canary:` get the `track` label and the second Deployment. The canary pods also receive the Micrometer tags `track` and `version`, so both versions can be compared in Prometheus and Grafana:
+
+```text
+sum by (track) (rate(http_server_requests_seconds_count{app="flight-service"}[1m]))
+sum by (track) (rate(http_server_requests_seconds_count{app="flight-service",status=~"5.."}[1m]))
+```
+
+**Release procedure (`tests/test-canary.sh`)**
+
+```bash
+# images of both versions in the cluster
+docker tag flight-service:latest flight-service:v2
+k3d image import flight-service:v2 -c sidis-local
+
+cd deploy/helm/sidis/tests
+./test-canary.sh auto v2     # gradual canary with validation and automatic rollback
+./test-canary.sh start v2    # or step by step:
+./test-canary.sh step 2      #   increase the canary
+./test-canary.sh promote     #   canary becomes the stable version
+./test-canary.sh rollback    #   remove the canary
+./test-canary.sh status
+```
+
+`auto` goes through every step in `CANARY_STEPS` (default `1 2`), and in each one it:
+
+1. upgrades the release (`helm upgrade --wait`), which already depends on the startup and readiness probes;
+2. waits `SOAK` seconds (60 by default) for Eureka to propagate the new instances;
+3. validates the canary: no container restarts, `/actuator/health/readiness` answers `200` through a port-forward to a canary pod, the smoke paths (`SMOKE_PATHS`) answer `2xx`, `401` or `403`, and Eureka lists the expected number of `FLIGHT-SERVICE` instances.
+
+If every step passes, the canary is **promoted**: the stable Deployment is upgraded to the new tag with a normal rolling update and the canary Deployment is removed. If the upgrade or a validation fails, the **rollback** runs automatically.
+
+**Rollback**
+
+The stable Deployment is never touched while the canary runs, so the rollback only removes the canary: it is scaled to 0 (immediate effect), the release is upgraded with `canary.flight-service.enabled=false` and the Deployment is deleted. Traffic goes back to the stable pods only. After a promotion, use `helm rollback sidis <revision>` to go back to the previous version.
+
+**Parameters of the script**
+
+| Variable        | Default                           | Meaning                                                      |
+|:----------------|:----------------------------------|:-------------------------------------------------------------|
+| `CANARY_TOTAL`  | `3`                               | Total `flight-service` pods (4 with `values.yaml`)           |
+| `CANARY_STEPS`  | `1 2`                             | Canary pods in each step                                     |
+| `SOAK`          | `60`                              | Seconds of observation per step                              |
+| `HELM_TIMEOUT`  | `5m`                              | Timeout of each `helm upgrade --wait`                        |
+| `VALUES_FILE`   | `values-local.yaml`               | Values file (empty = use only `values.yaml`)                 |
+| `STABLE_TAG`    | `v1`                              | Tag expected before the test                                 |
+| `NEW_TAG`       | `v2`                              | Tag released by the test                                     |
+| `SMOKE_PATHS`   | `/actuator/health/liveness`       | Paths called on the canary pod                               |
+
+For the full environment: `VALUES_FILE= CANARY_TOTAL=4 ./test-canary.sh`. With no argument, the script runs the complete test: a successful release (`STABLE_TAG` to `NEW_TAG`) and a failed one (non-existent image) that must end in rollback, and writes the output to `canary-results-<date>.txt`.
+
+**Validation**
+
+| Check                         | Expected                          | Observed                     |
+|:------------------------------|:----------------------------------|:-----------------------------|
+| Canary at 25% and at 50%      | Readiness `200`, 0 restarts       | OK in both steps             |
+| Eureka instances              | 4 (stable + canary)               | 4                            |
+| Promotion                     | Stable tag is the new one         | `v1` to `v2`, 4 pods ready   |
+| Canary after promotion        | Removed                           | Removed                      |
+| Failed release (bad image)    | Refused, automatic rollback       | Refused after the timeout    |
+| Stable after the failure      | Unchanged, 4 pods ready           | `v2`, 4 pods ready           |
+
+**Notes**
+
+- **First installation.** The selector of a Deployment is immutable. The first time the chart is applied over an older release, `flight-service` gains the `track: stable` label and the upgrade fails with `field is immutable`. Delete the Deployment once (`kubectl -n sidis delete deploy flight-service`) and upgrade again.
+- **Images.** Both tags must exist in the cluster (`k3d image import`), otherwise the pods stay in `ImagePullBackOff`. With `image.registry` set, the tags must exist in the registry.
+- **Persisting a promotion.** The script sets the tag with `--set`. After a promotion, update `services.flight-service.tag` in `values.yaml`, otherwise the next plain `helm upgrade` goes back to the old tag.
+- **Failed upgrades.** Helm compares a new upgrade with the last *successful* revision, so a canary created by a failed upgrade is not removed by the next one. The rollback deletes the canary Deployment explicitly for that reason.
+- **Compatibility.** During the process both versions serve requests at the same time (and a client may hit either one), so a new version must stay compatible with the messages and contracts of the stable one.
 ---
 
 ## 8. Probes, resources and health
@@ -400,7 +519,7 @@ The request counters are cumulative since the pod started, so compare two readin
 
 ## 11. Tests
 
-Every deployment test is a script in `deploy/helm/sidis/tests/`. They share `lib.sh` (the checks, the port-forwards, the Keycloak token and the Prometheus queries) and run from any directory. Each one prints `OK` or `FALHA` per check and exits with a non-zero code when a check fails. They use the development values of `values.yaml`; set `AISAFE_*_PASSWORD` or `*_CLIENT_SECRET` in the environment if the values were changed.
+Every deployment test is a script in `helm/sidis/tests`. They share `lib.sh` (the checks, the port-forwards, the Keycloak token and the Prometheus queries) and run from any directory. Each one prints `OK` or `FALHA` per check and exits with a non-zero code when a check fails. They use the development values of `values.yaml`; set `AISAFE_*_PASSWORD` or `*_CLIENT_SECRET` in the environment if the values were changed.
 
 | Script               | What it proves                                                                                                                                          | Expected result                                                  |
 |:---------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------|

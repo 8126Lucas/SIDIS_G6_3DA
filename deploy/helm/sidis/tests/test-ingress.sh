@@ -23,7 +23,7 @@ if [ -z "$TOKEN" ]; then echo "Sem token do Keycloak"; exit 1; fi
 call() {
   local auth=()
   [ -n "${2:-}" ] && auth=(-H "Authorization: Bearer $2")
-  http_code --resolve "$1:$PORT:127.0.0.1" ${auth[@]+"${auth[@]}"} "https://$1:$PORT$API"
+  http_code --resolve "$1:$PORT:${INGRESS_IP:-127.0.0.1}" ${auth[@]+"${auth[@]}"} "https://$1:$PORT$API"
 }
 
 if [ "$(call localhost)" = "000" ]; then

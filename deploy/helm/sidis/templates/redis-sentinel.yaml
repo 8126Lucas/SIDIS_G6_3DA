@@ -1,6 +1,6 @@
 
 {{- $sentinels := int .Values.redis.sentinel.replicas }}
-{{- if ne $sentinels 3 }}
+{{- if and .Values.redis.enforceReplicaCount (ne $sentinels 3)}}
 {{- fail "Redis Sentinel requires exactly 3 Sentinel instances" }}
 {{- end }}
 
