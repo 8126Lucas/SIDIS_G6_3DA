@@ -1,3 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-tls-conf
+  namespace: {{ .Release.Namespace }}
+data:
+  # Cópia de rabbitmq/20-tls.conf (helm usa fiicheiros no seu folder)
+  20-tls.conf: |-
+{{ .Files.Get "files/20-tls.conf" | indent 4 }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,13 +29,32 @@ spec:
         - name: rabbitmq
           image: {{ .Values.rabbitmq.image }}
           ports:
-            - containerPort: 5672
+            - containerPort: 5671
             - containerPort: 15672
           env:
             - name: RABBITMQ_DEFAULT_USER
-              value: {{ .Values.rabbitmq.user | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: RABBITMQ_USERNAME
             - name: RABBITMQ_DEFAULT_PASS
-              value: {{ .Values.rabbitmq.password | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: RABBITMQ_PASSWORD
+            - name: RABBITMQ_ERLANG_COOKIE
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: RABBITMQ_ERLANG_COOKIE
+          volumeMounts:
+            - name: tls-conf
+              mountPath: /etc/rabbitmq/conf.d/20-tls.conf
+              subPath: 20-tls.conf
+              readOnly: true
+            - name: pki
+              mountPath: /etc/rabbitmq/pki
+              readOnly: true
           startupProbe:
             exec:
               command: ["rabbitmq-diagnostics", "-q", "ping"]
@@ -45,6 +74,13 @@ spec:
             failureThreshold: 4
           resources:
             {{- toYaml .Values.rabbitmq.resources | nindent 12 }}
+      volumes:
+        - name: tls-conf
+          configMap:
+            name: rabbitmq-tls-conf
+        - name: pki
+          secret:
+            secretName: rabbitmq-pki
 ---
 apiVersion: v1
 kind: Service
@@ -55,9 +91,9 @@ spec:
   selector:
     app: rabbitmq
   ports:
-    - name: amqp
-      port: 5672
-      targetPort: 5672
+    - name: amqps
+      port: 5671
+      targetPort: 5671
     - name: management
       port: 15672
       targetPort: 15672

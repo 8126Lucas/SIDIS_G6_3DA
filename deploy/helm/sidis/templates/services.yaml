@@ -1,3 +1,15 @@
+{{- define "sidis.probeAction" -}}
+{{- if eq (default "http" .svc.probe) "tcp" -}}
+tcpSocket:
+  port: {{ .port }}
+{{- else -}}
+httpGet:
+  path: {{ .path }}
+  port: {{ .port }}
+  scheme: {{ default "HTTP" .svc.scheme }}
+{{- end -}}
+{{- end -}}
+
 {{- range $name, $svc := .Values.services }}
 {{- $probePort := default $svc.port $svc.managementPort }}
 {{- $scheme := default "HTTP" $svc.scheme }}
@@ -76,7 +88,7 @@ spec:
               {{- end }}
               {{- if $svc.db }}
               until nc -z postgresql 5432; do echo "a aguardar postgresql"; sleep 3; done
-              until nc -z rabbitmq 5672; do echo "a aguardar rabbitmq"; sleep 3; done
+              until nc -z rabbitmq 5671; do echo "a aguardar rabbitmq"; sleep 3; done
               {{- end }}
           resources:
             requests:
@@ -116,12 +128,42 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
+            {{- if eq $name "api-gateway" }}
+            - name: SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_POOL_TYPE
+              value : "DISABLED"
+            {{- end}}
             - name: EUREKA_INSTANCE_IP_ADDRESS
               value: "$(POD_IP)"
             - name: EUREKA_INSTANCE_INSTANCE_ID
               value: "$(POD_IP):{{ $name }}:{{ $svc.port }}"
+            - name: EUREKA_INSTANCE_HOSTNAME
+              value: {{ $name | quote }}
+            - name: EUREKA_INSTANCE_PREFER_IP_ADDRESS
+              value: "false"
+            - name: EUREKA_INSTANCE_SECURE_PORT
+              value: {{ $svc.port | quote }}
+            - name: EUREKA_INSTANCE_SECURE_PORT_ENABLED
+              value: "true"
+            - name: EUREKA_INSTANCE_NON_SECURE_PORT_ENABLED
+              value: "false"
+            - name: PKI_STORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pki-password
+                  key: PKI_STORE_PASSWORD
+            {{- if $svc.db }}
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: RABBITMQ_USERNAME
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: RABBITMQ_PASSWORD
+            {{- end }}
             {{- if $canary }}
-            # etiquetas nas métricas Micrometer -> permite comparar stable vs canary no Prometheus
             - name: MANAGEMENT_METRICS_TAGS_TRACK
               value: {{ $v.track | quote }}
             - name: MANAGEMENT_METRICS_TAGS_VERSION
@@ -143,26 +185,20 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: pki
+              mountPath: /pki
+              readOnly: true
           startupProbe:
-            httpGet:
-              path: /actuator/health/liveness
-              port: {{ $probePort }}
-              scheme: {{ $scheme }}
+            {{- include "sidis.probeAction" (dict "svc" $svc "port" $probePort "path" "/actuator/health/liveness") | nindent 12 }}
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 72
           livenessProbe:
-            httpGet:
-              path: /actuator/health/liveness
-              port: {{ $probePort }}
-              scheme: {{ $scheme }}
+            {{- include "sidis.probeAction" (dict "svc" $svc "port" $probePort "path" "/actuator/health/liveness") | nindent 12 }}
             periodSeconds: 15
             timeoutSeconds: 3
           readinessProbe:
-            httpGet:
-              path: /actuator/health/readiness
-              port: {{ $probePort }}
-              scheme: {{ $scheme }}
+            {{- include "sidis.probeAction" (dict "svc" $svc "port" $probePort "path" "/actuator/health/readiness") | nindent 12 }}
             periodSeconds: 10
             timeoutSeconds: 3
           resources:
@@ -170,6 +206,14 @@ spec:
       volumes:
         - name: data
           emptyDir: {}
+        - name: pki
+          secret:
+            secretName: {{ default (printf "%s-pki" $name) $svc.pkiSecret }}
+            items:
+              - key: keystore.p12
+                path: keystore.p12
+              - key: truststore.p12
+                path: truststore.p12
 {{- end }}
 ---
 apiVersion: v1

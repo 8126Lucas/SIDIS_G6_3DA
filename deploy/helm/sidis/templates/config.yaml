@@ -8,7 +8,6 @@ data:
   EUREKA_URL_1: {{ .Values.config.eurekaUrl1 | quote }}
   EUREKA_URL_2: {{ .Values.config.eurekaUrl2 | quote }}
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: {{ printf "%s,%s" .Values.config.eurekaUrl1 .Values.config.eurekaUrl2 | quote }}
-  EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
   SPRING_RABBITMQ_ADDRESSES: {{ .Values.config.rabbitmqAddresses | quote }}
   KEYCLOAK_ISSUER_URI: {{ .Values.config.keycloakIssuerUri | quote }}
   MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
@@ -19,25 +18,3 @@ data:
   SPRING_DATA_REDIS_LETTUCE_CLUSTER_REFRESH_ADAPTIVE: "true"
   SPRING_DATA_REDIS_LETTUCE_CLUSTER_REFRESH_PERIOD: "30s"
   SPRING_CLOUD_LOADBALANCER_CACHE_TTL: "5s"
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: database-secret
-  namespace: {{ .Release.Namespace }}
-type: Opaque
-stringData:
-  {{- range $k, $v := .Values.secrets.database }}
-  {{ $k }}: {{ $v | quote }}
-  {{- end }}
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: application-secret
-  namespace: {{ .Release.Namespace }}
-type: Opaque
-stringData:
-  {{- range $k, $v := .Values.secrets.application }}
-  {{ $k }}: {{ $v | quote }}
-  {{- end }}
