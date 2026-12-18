@@ -35,12 +35,12 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: database-secret
-                  key: SPRING_DATASOURCE_USERNAME
+                  key: DB_USERNAME
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: database-secret
-                  key: POSTGRES_PASSWORD
+                  key: DB_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           volumeMounts:
@@ -50,11 +50,11 @@ spec:
               mountPath: /docker-entrypoint-initdb.d
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "sidis"]
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\""]
             periodSeconds: 10
           livenessProbe:
             exec:
-              command: ["pg_isready", "-U", "sidis"]
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\""]
             periodSeconds: 20
           resources:
             {{- toYaml .Values.postgresql.resources | nindent 12 }}

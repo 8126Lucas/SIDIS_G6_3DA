@@ -16,9 +16,8 @@ cd "$REPO_ROOT" || exit 1
 MODE="${1:-http}"
 [ $# -gt 0 ] && shift
 
-BASE="keycloak:8180 api-gateway:7979 api-gateway-2:7980 discovery-node1:8761 discovery-node2:8762"
+BASE="keycloak:8180 api-gateway:7979 discovery-node1:8761 discovery-node2:8762"
 BASE="$BASE aircraft-service:8081 airport-service:8091 flight-service:8111 maintenance-service:8121 route-service:8131"
-BASE="$BASE aircraft-service:10081 maintenance-service:10121 route-service:10131"
 
 case "$MODE" in
   http)

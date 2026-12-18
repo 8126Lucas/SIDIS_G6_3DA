@@ -20,7 +20,7 @@ HELM_TIMEOUT="${HELM_TIMEOUT:-5m}"
 STABLE_TAG="${STABLE_TAG:-v1}"
 NEW_TAG="${NEW_TAG:-v2}"
 SMOKE_PATHS="${SMOKE_PATHS:-/actuator/health/liveness}"   # acrescenta endpoints do flight-service
-VALUES_FILE="${VALUES_FILE-$CHART/values-local.yaml}"
+VALUES_FILE="${VALUES_FILE-$CHART/values.yaml}"
 
 log() { echo "[$(date +%T)] $*"; }
 
