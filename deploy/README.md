@@ -3,7 +3,7 @@ The system also runs on a local Kubernetes cluster with one Helm chart (`deploy/
 every service has two replicas, ConfigMaps/Secrets, liveness and readiness probes, and resource
 requests and limits. Prometheus is included.
 
-See the [Kubernetes deployment guide](../docs/kubernetes-deployment.md).
+See the [Kubernetes deployment guide](../deploy/docs/deployment.md).
 
 ### Quick start
 

@@ -1,8 +1,8 @@
 # Kubernetes Deployment (k3d + Helm)
 
-This document describes how the AISafe Flight Management System (SIDIS) runs on a local Kubernetes cluster. It replaces the five-PC `../docker-compose.yml` layout described in [global-network-and-ports.md](global-network-and-ports.md) for local execution: the whole system runs on one machine, and the Kubernetes scheduler decides where each pod runs.
+This document describes how the AISafe Flight Management System (SIDIS) runs on a local Kubernetes cluster. It replaces the five-PC `../../docker-compose.yml` layout described in [global-network-and-ports.md](global-network-and-ports.md) for local execution: the whole system runs on one machine, and the Kubernetes scheduler decides where each pod runs.
 
-The deployment is a single Helm chart in `helm/sidis`. Installing it creates every component below, so the environment is reproducible with a few commands.
+The deployment is a single Helm chart in `../helm/sidis`. Installing it creates every component below, so the environment is reproducible with a few commands.
 
 ---
 
@@ -17,7 +17,7 @@ The deployment is a single Helm chart in `helm/sidis`. Installing it creates eve
 | `api-gateway-1` and `api-gateway-2`          | One Deployment, `api-gateway` (`7979`), with at least two replicas managed by an HPA.                                       |
 | HAProxy on PC1 (TCP mode, TLS pass-through)  | Traefik `IngressRouteTCP` with TLS pass-through (section 9.1).                                                              |
 | `.env` file and certificate files            | `ConfigMap` objects (configuration) and `Secret` objects (passwords, client secrets and PKI), created by a script.          |
-| Three Redis nodes per service                | Per service: one Redis primary, two replicas and three Sentinels (section 7.4).                                             |
+| Three Redis nodes per service (Redis Cluster) | Per service: one Redis primary, two replicas and three Sentinels; the services connect through Sentinel, not Cluster (section 7.4). |
 | Three independent RabbitMQ brokers           | One RabbitMQ broker, with TLS (AMQPS).                                                                                      |
 | mTLS between services                        | Spring profile `docker, mtls`; each pod mounts a keystore and truststore from a Secret in `/pki`.                           |
 
@@ -87,6 +87,7 @@ deploy/
     │   ├── test-replicas.sh       # replicas, Eureka registration, load distribution between pods
     │   ├── test-ingress.sh        # Ingress entry and the balance between gateway replicas
     │   ├── test-resilience.sh     # deletes a pod and checks the service keeps answering
+    │   ├── test-redis-sentinel.sh # Sentinel state, service configuration, app connections and a real Redis failover
     │   ├── test-hpa.sh            # CPU load, scale-up and scale-down of maintenance-service
     │   ├── test-rolling-update.sh # rolling update of maintenance-service with the HPA active
     │   ├── test-canary.sh         # canary release of flight-service
@@ -113,7 +114,7 @@ deploy/
         └── NOTES.txt
 ```
 
-`files/realm-aisafe.json` and `files/20-tls.conf` must be kept in sync with `../keycloak/realm-aisafe.json` and `../rabbitmq/20-tls.conf` (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
+`files/realm-aisafe.json` and `files/20-tls.conf` must be kept in sync with `../../keycloak/realm-aisafe.json` and `../rabbitmq/20-tls.conf` (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
 
 ---
 
@@ -182,6 +183,8 @@ All pods start at the same time. An init container (`wait-for-dependencies`) hol
 
 When starting the full environment on a small machine, start in phases: `--set defaults.replicas=0` brings up only the infrastructure and the services without an HPA; raise it to `1` and then to `2` once the previous step is `1/1`. The Deployments with an HPA (`maintenance-service`, `api-gateway`) have no fixed `replicas` and always follow the HPA minimum.
 
+The Redis and Sentinel volumes survive `helm uninstall` and keep their state between installs (section 7.4). After removing a release, or after restarting the whole cluster (`k3d cluster stop` / `start`, which changes every pod IP), delete the PVCs of the Redis and Sentinel StatefulSets as well if the Sentinels report an address that does not belong to any pod.
+
 ### Running the tests from a container
 
 The tests can run inside a container attached to the k3d network, which needs no local setup beyond Docker. `run-in-container.sh` builds the image, generates a kubeconfig that points to the k3d load balancer and mounts the repository:
@@ -191,6 +194,7 @@ The tests can run inside a container attached to the k3d network, which needs no
 ./deploy/helm/sidis/tests/run-in-container.sh                      # run-all.sh
 ./deploy/helm/sidis/tests/run-in-container.sh ./run-all.sh --resilience
 ./deploy/helm/sidis/tests/run-in-container.sh ./reset-data.sh -y
+./deploy/helm/sidis/tests/run-in-container.sh ./test-redis-sentinel.sh
 ```
 
 ```powershell
@@ -268,13 +272,81 @@ Each business service has its own Redis (`redis-ha-aircraft`, `redis-ha-airport`
 | `redis-ha-<name>`            | 3 (1 in the local environment) | Pod `-0` starts as primary, the others as replicas; each pod has a 1 Gi volume |
 | `redis-ha-<name>-sentinel`   | 3 (1 in the local environment) | Monitors the primary (`<name>-primary`, quorum 2) and promotes a replica on failure |
 
-A Redis pod that restarts asks the Sentinels who the current primary is and follows it, so an old primary comes back as a replica after a failover. The services connect through Sentinel (`SPRING_DATA_REDIS_SENTINEL_MASTER` and `SPRING_DATA_REDIS_SENTINEL_NODES`). With `redis.enforceReplicaCount: true` the chart refuses to render unless `redis.replicas` and `redis.sentinel.replicas` are `3`; `values-local.yaml` relaxes that.
+A Redis pod that restarts asks the Sentinels who the current primary is and follows it, so an old primary comes back as a replica after a failover. Only when no Sentinel answers (about one minute) does the pod fall back to the first-start roles: pod `-0` as primary, the others as its replicas. With `redis.enforceReplicaCount: true` the chart refuses to render unless `redis.replicas` and `redis.sentinel.replicas` are `3`; `values-local.yaml` relaxes that.
+
+**How the services connect.** The services connect through Sentinel, not through Redis Cluster. Each `<service>-config` ConfigMap carries:
+
+```yaml
+SPRING_DATA_REDIS_SENTINEL_MASTER: aircraft-primary
+SPRING_DATA_REDIS_SENTINEL_NODES: redis-ha-aircraft-sentinel-0.redis-ha-aircraft-sentinel-headless.sidis.svc.cluster.local:26379,...-1...:26379,...-2...:26379
+```
+
+The node list is generated by the `sidis.redisSentinelNodes` helper (the three Sentinels through the headless Service, so the names resolve even before the Sentinels are `Ready`). The `application.properties` of each service still has `spring.data.redis.cluster.nodes=${SPRING_REDIS_CLUSTER_NODES:localhost:...}` for running outside Kubernetes. The chart never sets `SPRING_REDIS_CLUSTER_NODES`, and Spring Boot 3 gives priority to Sentinel over Cluster and standalone when `sentinel.master` is set, so those properties are ignored in the cluster.
+
+**Replicas announce their hostname.** Every `redis-server` started by `redis.yaml` (primary and replica, with or without a Sentinel answer: four start commands) carries `--replica-announce-ip "$SELF_FQDN"`, where `SELF_FQDN` is `<pod>.redis-ha-<name>-headless.<namespace>.svc.cluster.local`. By default a replica announces its pod IP to the primary, and the Sentinel registers that IP. Pod IPs change at every restart, so the Sentinel would keep one dead entry (`s_down`, never forgotten) for each restart, and `num-slaves` would grow without bound. The Sentinels run with `resolve-hostnames yes` and `announce-hostnames yes`, so with the flag they store stable hostnames, and `get-master-addr-by-name` also returns a hostname after a failover. The flag must be in every command, including the ones that start a primary, because a primary is demoted at runtime without a restart.
+
+**Sentinel state lives in its volume.** The template writes `/data/sentinel.conf` only if the file is empty. From then on the Sentinel rewrites it itself (current primary, known replicas and Sentinels, its `myid`), which is what keeps a failover across restarts. Two consequences:
+
+- a change in the template (the quorum, the monitored name) does not reach an existing volume. Change it at runtime instead, on each Sentinel (`sentinel set aircraft-primary quorum 2`), or delete the Sentinel StatefulSet and its PVCs;
+- a file left by a previous cluster instance (for example after `k3d cluster stop` / `start`) holds IPs that no longer exist. Pods then follow a primary that is not theirs. Recreate the StatefulSets and their PVCs (this loses the Redis data of the instance; `tests/reset-data.sh` brings the data back to the initial state).
 
 ```bash
-# who is the primary of the aircraft Redis?
+# the primary of the aircraft Redis, as seen by Sentinel (a hostname)
 kubectl -n sidis exec redis-ha-aircraft-sentinel-0 -- \
   redis-cli -p 26379 sentinel get-master-addr-by-name aircraft-primary
+
+# replicas: the healthy ones have flags "slave"; "s_down" entries are stale
+kubectl -n sidis exec redis-ha-aircraft-sentinel-0 -- \
+  redis-cli -p 26379 sentinel replicas aircraft-primary
+
+# quorum
+kubectl -n sidis exec redis-ha-aircraft-sentinel-0 -- \
+  redis-cli -p 26379 sentinel ckquorum aircraft-primary
+
+# forget stale replicas (one Sentinel at a time, with a pause between them)
+for i in 0 1 2; do
+  kubectl -n sidis exec redis-ha-aircraft-sentinel-$i -- \
+    redis-cli -p 26379 sentinel reset aircraft-primary
+  sleep 30
+done
+
+# clean restart of one instance
+kubectl -n sidis delete sts redis-ha-aircraft redis-ha-aircraft-sentinel
+kubectl -n sidis delete pvc -l 'app in (redis-ha-aircraft,redis-ha-aircraft-sentinel)'
+helm upgrade sidis deploy/helm/sidis -n sidis
 ```
+
+**Validation (`tests/test-redis-sentinel.sh`)**
+
+The script runs against one instance (`aircraft` by default) and checks, in order:
+
+1. the Sentinels and the Redis pods are `Ready` (3 and 3), the primary answers `role master`, the quorum is reachable, the Sentinel knows 2 other Sentinels and 2 healthy replicas (`flags` exactly `slave`), and the primary has 2 connected replicas;
+2. the `<service>-config` has the right master name, at least 3 Sentinel addresses and no Redis Cluster variable;
+3. every pod of the service has an open connection to the current primary, read from the `client list` of the primary (the Lettuce client connects lazily, so the script sends requests through the gateway first);
+4. the primary is deleted while the gateway is called every 2 seconds: a replica must be promoted, at least half of the requests must return `200`, the last 10 must all return `200`, and a key written before the failover must exist on the new primary;
+5. the old pod returns `Ready` and as a replica, and the Sentinel again reports 2 healthy replicas and a reachable quorum. The total number of known replicas is printed but is not a check: the Sentinel never forgets an old entry, so it measures history, not health.
+
+| Check                                     | Expected                                | Observed                                      |
+|:------------------------------------------|:----------------------------------------|:----------------------------------------------|
+| Sentinels and Redis pods ready            | 3 and 3                                 | 3 and 3                                       |
+| Quorum and other Sentinels                | Reachable, 2 others                     | OK                                            |
+| Service pods connected to the primary     | Every pod, at least 1 connection        | OK (2 of 2 pods)                              |
+| Promotion after deleting the primary      | A replica becomes primary               | `redis-ha-aircraft-0` to `-2` after 12 s      |
+| Requests during the failover              | At least half `200`; last 10 all `200`  | 30 of 30 `200`                                |
+| Key written before the failover           | Present on the new primary              | Present                                       |
+| Old primary after the restart             | `Ready`, as a replica                   | `Ready`, `slave`                              |
+
+**Parameters of the script**
+
+| Variable         | Default                 | Meaning                                                                      |
+|:-----------------|:------------------------|:-----------------------------------------------------------------------------|
+| `REDIS_INSTANCE` | `aircraft`              | Redis instance to test (`airport`, `flight`, `maintenance`, `route`)         |
+| `API_PATH`       | `/api/hangar/aircraft`  | Endpoint called through the gateway; use one that reads Redis of the service |
+| `REQUESTS`       | `30`                    | Requests during the failover (one every 2 s)                                 |
+| `NO_FAILOVER`    | unset                   | If set, runs only the checks that do not change the cluster (sections 1 to 3) |
+| `NS`             | `sidis`                 | Namespace                                                                    |
+
+The test needs the full environment (3 Redis and 3 Sentinel pods per instance) and deletes the primary pod of the instance it tests. It is not part of `run-all.sh`; run it on its own (section 11.1).
 
 ### 7.5. Horizontal Pod Autoscaling (HPA)
 
@@ -395,15 +467,19 @@ The granularity is `1 / total pods`; a 10% step would need ten pods. Total pods 
 **Helm configuration**
 
 ```yaml
+image:
+  registry: ""
+  tag: v1         # stable version (falls back to image.tag)
+  pullPolicy: IfNotPresent
+
 services:
   flight-service:
     replicas: 4          # total pods (3 in values-local.yaml)
-    tag: v1              # stable version (falls back to image.tag)
 
 canary:
   flight-service:
     enabled: false       # true creates flight-service-canary
-    tag: ""              # new version
+    tag: v2              # new version
     replicas: 1          # canary pods
 ```
 
@@ -530,7 +606,7 @@ Only the gateway is published. Use `kubectl port-forward` for the rest (it block
 | Eureka             | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761` | `http://localhost:8761`                |
 | Prometheus         | `kubectl -n sidis port-forward svc/prometheus 9090:9090`      | `http://localhost:9090/targets`        |
 | Grafana            | `kubectl -n sidis port-forward svc/grafana 3000:3000`         | `http://localhost:3000`                |
-| A gateway directly | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`     | `https://localhost:7979` (self-signed) |
+| A gateway directly | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`     | `https://localhost:7979`               |
 
 A port-forward to a Service connects to a single pod and stays on it, so it does not show the balance between replicas.
 
@@ -567,7 +643,7 @@ Grafana is the dashboard layer on top of Prometheus. It runs as a single Deploym
 
 The credentials are not in `values.yaml`. `create-secrets.sh` creates `grafana-secret` with the keys that Grafana reads directly, and the Deployment takes them with `secretKeyRef`.
 
-The datasource uses plain HTTP: the Prometheus server has no TLS. The `tls_config` of `prometheus.yml` is only the client certificate Prometheus presents to the services it scrapes.
+The datasource uses plain HTTP: the Prometheus server has no TLS. The `tls_config` of `../../prometheus.yml` is only the client certificate Prometheus presents to the services it scrapes.
 
 Grafana reads the admin credentials only when it creates its database. Since there is no volume, changing the password in the `.env` is applied after re-running the script and restarting the pod (the Secret is not part of `checksum/config`):
 
@@ -577,11 +653,12 @@ kubectl -n sidis rollout restart deploy/grafana
 ```
 
 To build a dashboard, open `http://localhost:3000`, log in, and use **Explore** or **Dashboards → New** with the queries from the table above (for example `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})`).
+
 ---
 
 ## 11. Tests
 
-Every deployment test is a script in `helm/sidis/tests`. They share `lib.sh` (the checks, the port-forwards, the Keycloak token and the Prometheus queries) and read the passwords from the `.env` file in the repository root (or from `AISAFE_*_PASSWORD` in the environment). The default namespace is `sidis` (`NS`). Each script prints `OK` or `FALHA` per check and exits with a non-zero code when a check fails.
+Every deployment test is a script in `../helm/sidis/tests`. They share `lib.sh` (the checks, the port-forwards, the Keycloak token and the Prometheus queries) and read the passwords from the `.env` file in the repository root (or from `AISAFE_*_PASSWORD` in the environment). The default namespace is `sidis` (`NS`). Each script prints `OK` or `FALHA` per check and exits with a non-zero code when a check fails.
 
 | Script                   | What it proves                                                                                                                                                  | Expected result                                                  |
 |:-------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------|
@@ -589,13 +666,14 @@ Every deployment test is a script in `helm/sidis/tests`. They share `lib.sh` (th
 | `test-replicas.sh`       | Every service has the expected ready replicas (HPA minimum for `maintenance-service` and `api-gateway`, 4 for `flight-service`), Eureka lists them, and every `aircraft-service` pod receives requests | `13` checks OK; each pod receives at least 5 of 40 requests |
 | `test-ingress.sh`        | The Ingress on port `8443` answers (`401` without token, `200` with it), the gateway has at least 2 ready replicas and the requests reach at least 2 of them     | Traffic on at least two gateway pods                             |
 | `test-resilience.sh`     | Deletes one `aircraft-service` pod; the service keeps answering through the other, the last 10 requests are `200` and the Deployment returns to 2 ready        | Short window of errors, then only `200`                          |
+| `test-redis-sentinel.sh` | The Sentinels and Redis pods are healthy, the services are configured for Sentinel (not Cluster) and connected to the primary, and a real failover (the primary pod is deleted) is survived with the data intact (section 7.4) | Promotion in seconds, the last 10 requests `200`, the old pod back as a replica |
 | `test-hpa.sh`            | Generates CPU load and verifies automatic scale-up and scale-down of `maintenance-service` (about 10 minutes)                                                   | Scales from 2 to 5 replicas and returns to 2; all checks pass    |
 | `test-rolling-update.sh` | Restarts `maintenance-service` with the HPA active; availability and surge limits are respected                                                                 | Rollout completes, no violations                                 |
 | `test-canary.sh`         | Canary release of `flight-service`: successful promotion and failed release with automatic rollback (about 10 minutes)                                          | Promotion and rollback checks pass                               |
 | `run-postman.sh`         | The Postman collection of the CI pipeline passes against the cluster (Newman)                                                                                   | Newman exit code `0`                                             |
 | `run-java-tests.sh`      | The Java tests pass against the cluster (section 11.2)                                                                                                          | Maven `BUILD SUCCESS`                                            |
 | `reset-data.sh`          | Recreates the five databases, flushes the Redis instances and restarts the business services, to return to the initial data                                    | "Dados repostos."                                                |
-| `run-all.sh`             | Runs the scripts above in sequence and prints a summary                                                                                                         | Every script `OK`                                                |
+| `run-all.sh`             | Runs the selected scripts in sequence (the default set plus the flags of section 11.1) and prints a summary; `test-redis-sentinel.sh` and `reset-data.sh` are run on their own | Every script `OK`                                  |
 
 ### 11.1. Running them
 
@@ -605,6 +683,11 @@ cd deploy/helm/sidis/tests
 ./run-all.sh --resilience --postman   # plus the pod deletion and the Postman collection
 ./run-all.sh --hpa --rolling --canary # the tests that change the cluster, always run last
 ./test-ingress.sh                     # one test alone
+
+# Redis Sentinel (not part of run-all.sh; the failover deletes the primary pod of the instance)
+./test-redis-sentinel.sh                          # instance aircraft
+REDIS_INSTANCE=route API_PATH=/api/... ./test-redis-sentinel.sh   # another instance and an endpoint that uses its Redis
+NO_FAILOVER=1 ./test-redis-sentinel.sh            # read-only checks
 
 # Light environment (values-local.yaml, 1 replica per service):
 EXPECTED_REPLICAS=1 ./run-all.sh
@@ -617,6 +700,7 @@ Notes:
 - **Gateway `503` after a rollout.** For up to two minutes after pods are replaced, the gateway can still hold the IP of a pod that no longer exists (Eureka cache). If a check fails with `500` or `503` right after an upgrade, wait and run it again.
 - **Load balance.** `test-replicas.sh` and `test-ingress.sh` measure the increase of the Prometheus counters during the test, and wait for the 15-second scrape (`SCRAPE_WAIT`, 20 s by default). Each takes about a minute.
 - **Resilience.** During the 60 seconds of `test-resilience.sh`, some requests can fail (`500` or `503`) until the gateway refreshes its cache (about 10 seconds with the settings of section 7.3). The test accepts that window.
+- **Redis failover.** `test-redis-sentinel.sh` takes about two minutes (30 requests, one every 2 s, plus the recovery of the old pod). If the endpoint does not read the Redis of the instance, the `200` responses during the failover prove nothing about Redis; the connection check (check 3) does.
 - **Canary and environment.** `test-canary.sh` changes the release with `helm upgrade`; run it with the values of the environment you are testing (section 7.6).
 - **Postman data.** The collection creates data, so a second run against the same databases can fail on duplicates. To start from the initial data:
 
@@ -665,6 +749,9 @@ Limits to keep in mind:
 | All requests reach the same replica                  | The gateway reuses keep-alive connections to the Service. Check that the connection pool is disabled and that the variable name matches the Spring Cloud Gateway version (section 7.3). |
 | `500 Unable to connect to Redis`                     | Check the primary with `kubectl -n sidis exec redis-ha-aircraft-sentinel-0 -- redis-cli -p 26379 sentinel get-master-addr-by-name aircraft-primary` and the logs of `redis-ha-aircraft-0`. |
 | A Redis or Sentinel pod in `CrashLoopBackOff`        | `kubectl -n sidis logs redis-ha-aircraft-0`. If the Sentinel configuration in the volume is stale (for example after changing the replica count), delete the StatefulSets and their PVCs. |
+| The Sentinel answers with an IP that belongs to no pod (`test-redis-sentinel.sh` fails at "o Sentinel devolve o primary") | The `sentinel.conf` in the volume comes from a previous cluster instance (for example after `k3d cluster stop` / `start`) and the Redis pods follow a primary that is not theirs. Recreate the Redis and Sentinel StatefulSets and their PVCs (section 7.4). Compare `kubectl -n sidis get pods -l app=redis-ha-aircraft -o wide` with the address from `sentinel get-master-addr-by-name`. |
+| The Sentinel knows more replicas than exist (`num-slaves` grows, entries in `s_down`) | Replicas announced their pod IP and every restart left a dead entry. Check that every `redis-server` command in `redis.yaml` has `--replica-announce-ip "$SELF_FQDN"` (section 7.4), then run `sentinel reset <name>-primary` on each Sentinel, one at a time. |
+| `sentinel masters` shows `quorum 1` instead of 2     | The volume holds a `sentinel.conf` written before the quorum was changed (the template only writes an empty file). Run `sentinel set <name>-primary quorum 2` on each Sentinel, or recreate the volumes. |
 | `Redis Sentinel requires exactly 3 Sentinel instances` | `redis.enforceReplicaCount` is true and the replica counts are not 3. Use the full values, or `values-local.yaml` for the light environment.                                  |
 | `500` / `503` for 1 to 2 minutes after a rollout     | The gateway still holds the IP of a pod that no longer exists (Eureka cache). Wait, then retry.                                                                                |
 | `409 Airport does not exist` when creating a route   | `route-service` cannot see the airport: check `kubectl -n sidis logs deploy/route-service` and `deploy/airport-service`, and whether the RabbitMQ projection into Redis is up to date. |
@@ -680,13 +767,14 @@ Limits to keep in mind:
 | Grafana login fails after changing the password in `.env` | The Secret is only read at start. Re-run `create-secrets.sh` and `kubectl -n sidis rollout restart deploy/grafana`. |
 | Grafana shows `Bad Gateway` / `Post "https://prometheus:9090/...": http: server gave HTTP response` | The datasource URL must be `http://prometheus:9090`. Prometheus does not serve TLS. |
 | Grafana panels are empty | Check that every target is `UP` in `http://localhost:9090/targets`, and that the time range of the panel covers the last 2 days (retention is `2d`). |
+
 ---
 
 ## 13. Known limitations
 
-- **Ingress.** Only the gateway is published, through Traefik with TLS pass-through on host port `8443`. The other components (Keycloak, Eureka, Prometheus) are reached with `kubectl port-forward`. The gateway keeps its own TLS with a self-signed certificate.
+- **Ingress.** Only the gateway is published, through Traefik with TLS pass-through on host port `8443`. The other components (Keycloak, Eureka, Prometheus) are reached with `kubectl port-forward`. The gateway keeps its own TLS.
 - **Load balancing.** Services are reached through their Kubernetes Service, so the distribution is done by kube-proxy per TCP connection. It depends on the gateway not pooling connections, which costs a new TLS handshake per request. A per-pod distribution by Spring Cloud LoadBalancer would need certificates valid for the pod IPs.
-- **Redis.** One primary and two replicas per service, with Sentinel. Failover is automatic, but a client may see errors for a few seconds while a new primary is elected.
+- **Redis.** One primary and two replicas per service, with Sentinel. Failover is automatic (about 12 seconds in the test of section 7.4), but a client may see errors for a few seconds while a new primary is elected. The Sentinels keep their state in volumes: a change in the template does not reach an existing volume, and a volume left by a previous cluster instance must be recreated (section 7.4). A Sentinel never forgets an old replica on its own, so after incidents the total it reports can exceed the number of healthy replicas until `sentinel reset` is run.
 - **RabbitMQ.** One broker, no clustering, no persistent volume.
 - **PostgreSQL.** One instance with a 1 Gi volume and no replication.
 - **Keycloak.** Dev mode, embedded store, HTTP. The realm is re-imported at every start, and changes made in the admin console are lost on restart.
@@ -696,6 +784,7 @@ Limits to keep in mind:
 - **Java tests.** The repository tests are not meant to run against the live databases of the cluster, and Redis is not reachable from outside (section 11.2).
 - **Single node host.** The k3d cluster runs on one machine, so node-level failures are not covered by the replicas.
 - **Grafana.** One replica with no persistent volume and no provisioned dashboards: anything created in the UI is lost when the pod restarts. It is not published through the Ingress (port-forward only), and the admin password is the one in the `.env`.
+
 ---
 
 ## 14. CI/CD

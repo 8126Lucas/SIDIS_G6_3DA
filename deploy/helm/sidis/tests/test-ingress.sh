@@ -12,7 +12,7 @@
 # e não os valores acumulados.
 #
 # Uso:
-#   bash deploy/scripts/test-ingress.sh
+#   bash deploy/helm/sidis/tests/test-ingress.sh
 # =====================================================================================
 
 set -u
