@@ -41,6 +41,7 @@ The deployment is a single Helm chart in `helm/sidis`. Installing it creates eve
 | `redis-ha-<service>` (×5)          | StatefulSet | 3 each (full) / 1 each (local) | `6379`               | One primary and two replicas (full environment); standalone Redis (local environment)          |
 | `redis-ha-<service>-sentinel` (×5) | StatefulSet | 3 each (full) / 1 each (local) | `26379`              | Sentinel monitors the primary and performs automatic failover                                  |
 | `prometheus`                       | Deployment  | 1                              | `9090`               | Scrapes pods through annotations, over HTTPS with a client certificate                         |
+| `grafana`                          | Deployment  | 1                              | `3000`               | Dashboards; Prometheus datasource provisioned from a ConfigMap; admin credentials from `grafana-secret` |
 
 The two Eureka nodes are the high-availability unit of the discovery service: they replicate each other's registry, exactly as `discovery-node1` and `discovery-node2` did on PC1 and PC3. PostgreSQL, Keycloak and RabbitMQ run with one replica; running them with several would need real replication, which is outside the scope of the local environment.
 
@@ -107,7 +108,7 @@ deploy/
         ├── redis-sentinel.yaml # Sentinel StatefulSets
         ├── rabbitmq.yaml
         ├── keycloak.yaml
-        ├── monitoring.yaml     # Prometheus and its RBAC
+        ├── monitoring.yaml     # Prometheus, Grafana and their RBAC / datasource
         ├── ingress.yaml        # Traefik IngressRouteTCP (TLS pass-through)
         └── NOTES.txt
 ```
@@ -135,7 +136,7 @@ chmod +x mvnw
 for m in discovery-service aircraft-service airport-service flight-service maintenance-service route-service; do
   docker build -t $m:latest ./$m && k3d image import $m:latest -c sidis-local || break
 done
-docker build -t api-gateway:latest ./APIgateway && k3d image import api-gateway:latest -c sidis-local
+docker build -t apigateway:latest ./APIgateway && k3d image import apigateway:latest -c sidis-local
 
 # 4. Tags used by the canary release of flight-service (the stable tag is v1 in values.yaml)
 docker tag flight-service:latest flight-service:v1
@@ -219,6 +220,7 @@ docker run --rm -it --network k3d-sidis-local `
 | `postgres-init`      | PostgreSQL                                | `init.sql` that creates the five databases (runs only on the first start of an empty volume)                                                         |
 | `rabbitmq-tls-conf`  | RabbitMQ                                  | `20-tls.conf`, mounted in `/etc/rabbitmq/conf.d`                                                                                                     |
 | `prometheus-config`  | Prometheus                                | Scrape configuration, one job per service plus the Eureka nodes                                                                                      |
+| `grafana-datasources` | Grafana                                  | `datasources.yaml`, mounted in `/etc/grafana/provisioning/datasources`: Prometheus (`http://prometheus:9090`) as the default datasource |
 
 Each service loads `application-config` and its own `<service>-config` with `envFrom`, so Spring properties are overridden through environment variables, with no change to the application code. The pod template carries a `checksum/config` annotation, so a change in `application-config` restarts the pods on the next `helm upgrade`.
 
@@ -235,6 +237,7 @@ The Secrets are created by `scripts/create-secrets.sh` before the chart is insta
 | `<service>-pki`, `api-gateway-pki`   | `keystore.p12` and `truststore.p12` of each service, mounted read-only in `/pki`              |
 | `rabbitmq-pki`                       | Certificates of the RabbitMQ broker                                                           |
 | `prometheus-pki`                     | `ca.crt`, `prometheus.crt` and `prometheus.key`, the client certificate used to scrape        |
+| `grafana-secret`                     | `GF_SECURITY_ADMIN_USER`, `GF_SECURITY_ADMIN_PASSWORD`, the Grafana administrator account     |
 
 ### 7.3. Eureka registration and load balancing
 
@@ -489,7 +492,7 @@ All Deployments use `strategy: RollingUpdate` with `maxSurge: 25%` and `maxUnava
 | `liveness`  | `/actuator/health/liveness`  | Restarts the container if it stops answering                        |
 | `readiness` | `/actuator/health/readiness` | Removes the pod from the Service until it is ready                  |
 
-The business services require a client certificate (mTLS, `client-auth=need`) and the kubelet has none, so they use **`tcpSocket` probes** on their port (`probe: tcp` in `values.yaml`). The gateway uses `httpGet` probes with `scheme: HTTPS`; the Eureka nodes use plain `httpGet`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` (Redis and Sentinel), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`) and the health endpoints of Prometheus.
+The business services require a client certificate (mTLS, `client-auth=need`) and the kubelet has none, so they use **`tcpSocket` probes** on their port (`probe: tcp` in `values.yaml`). The gateway uses `httpGet` probes with `scheme: HTTPS`; the Eureka nodes use plain `httpGet`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` (Redis and Sentinel), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`), and the health endpoints of Prometheus and Grafana (`/api/health` on port `3000`).
 
 Every container has CPU and memory `requests` and `limits` (`defaults.resources` for the business services and the gateway: request `150m` / `256Mi`, limit `1000m` / `512Mi`; `maintenance-service` has its own values). The JVM runs with `-Xmx256m` (from the Dockerfile), `-XX:TieredStopAtLevel=1` and `-XX:+UseSerialGC` (from `JAVA_TOOL_OPTIONS`) to start faster and use less memory.
 
@@ -521,11 +524,12 @@ Requests need a token from Keycloak like any other call (`401` without one). The
 
 Only the gateway is published. Use `kubectl port-forward` for the rest (it blocks the terminal; open one per terminal or send it to the background with `&`):
 
-| What               | Command                                                       | URL                             |
-|:-------------------|:--------------------------------------------------------------|:--------------------------------|
-| Keycloak           | `kubectl -n sidis port-forward svc/keycloak 8180:8180`        | `http://localhost:8180`         |
-| Eureka             | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761` | `http://localhost:8761`         |
-| Prometheus         | `kubectl -n sidis port-forward svc/prometheus 9090:9090`      | `http://localhost:9090/targets` |
+| What               | Command                                                       | URL                                    |
+|:-------------------|:--------------------------------------------------------------|:---------------------------------------|
+| Keycloak           | `kubectl -n sidis port-forward svc/keycloak 8180:8180`        | `http://localhost:8180`                |
+| Eureka             | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761` | `http://localhost:8761`                |
+| Prometheus         | `kubectl -n sidis port-forward svc/prometheus 9090:9090`      | `http://localhost:9090/targets`        |
+| Grafana            | `kubectl -n sidis port-forward svc/grafana 3000:3000`         | `http://localhost:3000`                |
 | A gateway directly | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`     | `https://localhost:7979` (self-signed) |
 
 A port-forward to a Service connects to a single pod and stays on it, so it does not show the balance between replicas.
@@ -550,6 +554,29 @@ Prometheus discovers the pods of the business services and of the gateway throug
 
 The request counters are cumulative since the pod started, so compare two readings (before and after) to see how much traffic a test produced. The scripts in `tests/` do this.
 
+### 10.1. Grafana
+
+Grafana is the dashboard layer on top of Prometheus. It runs as a single Deployment (`grafana`, port `3000`) and is not published through the Ingress; use the port-forward of section 9.2.
+
+| Item         | Value                                                                                          |
+|:-------------|:-----------------------------------------------------------------------------------------------|
+| Image        | `monitoring.grafana.image` (`grafana/grafana:11.2.0`)                                          |
+| Login        | `GF_SECURITY_USER` / `GF_SECURITY_PASSWORD` from the `.env`, stored in `grafana-secret`        |
+| Datasource   | `Prometheus`, provisioned from the `grafana-datasources` ConfigMap, default, `http://prometheus:9090` |
+| Persistence  | None. Dashboards created in the UI are lost when the pod restarts                              |
+
+The credentials are not in `values.yaml`. `create-secrets.sh` creates `grafana-secret` with the keys that Grafana reads directly, and the Deployment takes them with `secretKeyRef`.
+
+The datasource uses plain HTTP: the Prometheus server has no TLS. The `tls_config` of `prometheus.yml` is only the client certificate Prometheus presents to the services it scrapes.
+
+Grafana reads the admin credentials only when it creates its database. Since there is no volume, changing the password in the `.env` is applied after re-running the script and restarting the pod (the Secret is not part of `checksum/config`):
+
+```bash
+bash deploy/helm/sidis/scripts/create-secrets.sh
+kubectl -n sidis rollout restart deploy/grafana
+```
+
+To build a dashboard, open `http://localhost:3000`, log in, and use **Explore** or **Dashboards → New** with the queries from the table above (for example `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})`).
 ---
 
 ## 11. Tests
@@ -649,7 +676,10 @@ Limits to keep in mind:
 | `database "x_db" does not exist`                     | `init.sql` only runs on an empty volume. Delete the PVC and the pod (`kubectl -n sidis delete pvc --all`), or recreate the databases with `tests/reset-data.sh`.               |
 | Pods `OOMKilled` or the machine swaps heavily        | Not enough memory. Use `values-local.yaml` (1 replica) or increase the swap.                                                                                                   |
 | `address already in use` on a port-forward           | An old port-forward is still running: `pkill -f "kubectl.*port-forward"`.                                                                                                      |
-
+| `secret "grafana-secret" not found` / Grafana in `CreateContainerConfigError` | The Secret was not created. Run `bash deploy/helm/sidis/scripts/create-secrets.sh` and restart the pod. |
+| Grafana login fails after changing the password in `.env` | The Secret is only read at start. Re-run `create-secrets.sh` and `kubectl -n sidis rollout restart deploy/grafana`. |
+| Grafana shows `Bad Gateway` / `Post "https://prometheus:9090/...": http: server gave HTTP response` | The datasource URL must be `http://prometheus:9090`. Prometheus does not serve TLS. |
+| Grafana panels are empty | Check that every target is `UP` in `http://localhost:9090/targets`, and that the time range of the panel covers the last 2 days (retention is `2d`). |
 ---
 
 ## 13. Known limitations
@@ -665,7 +695,7 @@ Limits to keep in mind:
 - **Failure window.** After a pod is lost or replaced, requests routed to its old IP can fail for a few seconds (section 11.1). Removing that window would need retries in the gateway.
 - **Java tests.** The repository tests are not meant to run against the live databases of the cluster, and Redis is not reachable from outside (section 11.2).
 - **Single node host.** The k3d cluster runs on one machine, so node-level failures are not covered by the replicas.
-
+- **Grafana.** One replica with no persistent volume and no provisioned dashboards: anything created in the UI is lost when the pod restarts. It is not published through the Ingress (port-forward only), and the admin password is the one in the `.env`.
 ---
 
 ## 14. CI/CD

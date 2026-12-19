@@ -130,7 +130,7 @@ spec:
                   fieldPath: status.podIP
             {{- if eq $name "api-gateway" }}
             - name: SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_POOL_TYPE
-              value : "DISABLED"
+              value: "DISABLED"
             {{- end}}
             - name: EUREKA_INSTANCE_IP_ADDRESS
               value: "$(POD_IP)"

@@ -30,8 +30,10 @@ kubectl -n "$NS" wait --for=delete pod -l "app in ($(echo $BUSINESS | tr ' ' ','
 
 echo "2) A recriar as bases de dados PostgreSQL"
 for db in $DBS; do
-  if ! kubectl -n "$NS" exec postgresql-0 -- psql -U sidis -d postgres -v ON_ERROR_STOP=1 \
-      -c "DROP DATABASE IF EXISTS $db WITH (FORCE);" -c "CREATE DATABASE $db;" >/dev/null; then
+  if ! kubectl -n "$NS" exec postgresql-0 -- \
+      psql -U "$DB_USERNAME" -d postgres -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS $db WITH (FORCE);" \
+      -c "CREATE DATABASE $db;" >/dev/null; then
     echo "   falhou em $db; os serviços ficam parados (repõe com: helm upgrade sidis deploy/helm/sidis -n $NS)"
     exit 1
   fi
