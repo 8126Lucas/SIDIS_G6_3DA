@@ -6,10 +6,12 @@ import com.sidis.aircraftservice.Aircraft.domain.Aircraft;
 import com.sidis.aircraftservice.Aircraft.domain.AircraftAvailability;
 import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import com.sidis.aircraftservice.exceptions.DomainException;
+import com.sidis.aircraftservice.infrastructure.messaging.AfterCommitRabbitMqPublisher;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import jakarta.transaction.Transactional;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -19,14 +21,14 @@ import java.util.Map;
 public class AircraftLifeCycleUpdaterService {
     private final EventStoreImpl eventStore;
     private final ObjectMapper objectMapper;
-    private final RabbitTemplate rabbitTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AircraftLifeCycleUpdaterService(EventStoreImpl eventStore,
                                            ObjectMapper objectMapper,
-                                           RabbitTemplate rabbitTemplate) {
+                                           ApplicationEventPublisher eventPublisher) {
         this.eventStore = eventStore;
         this.objectMapper = objectMapper;
-        this.rabbitTemplate = rabbitTemplate;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -70,10 +72,10 @@ public class AircraftLifeCycleUpdaterService {
                 aircraft.getMeanRange(),
                 aircraft.getFeatures()
         );
-        rabbitTemplate.convertAndSend(
+        eventPublisher.publishEvent(new AfterCommitRabbitMqPublisher.PendingMessage(
                 RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME,
                 "aircraft.event.updated",
                 event
-        );
+        ));
     }
 }

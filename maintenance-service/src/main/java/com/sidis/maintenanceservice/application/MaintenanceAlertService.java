@@ -6,7 +6,6 @@ import com.sidis.maintenanceservice.domain.MaintenanceStatus;
 import com.sidis.maintenanceservice.infrastructure.MaintenanceRecordQueryRepository;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClientDTO;
-import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;

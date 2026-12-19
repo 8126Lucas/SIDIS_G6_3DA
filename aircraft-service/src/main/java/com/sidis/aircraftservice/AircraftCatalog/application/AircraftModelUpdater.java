@@ -8,11 +8,13 @@ import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecsRedis;
 import com.sidis.aircraftservice.AircraftCatalog.infrastructure.AircraftModelCommandRepository;
 import com.sidis.aircraftservice.AircraftCatalog.infrastructure.AircraftModelQueryRepository;
 import com.sidis.aircraftservice.exceptions.ResourceNotFoundException;
+import com.sidis.aircraftservice.infrastructure.messaging.AfterCommitRabbitMqPublisher;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftModelSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import jakarta.transaction.Transactional;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -20,12 +22,12 @@ import java.util.List;
 @Service
 public class AircraftModelUpdater {
     private final AircraftModelCommandRepository aircraftModelCommandRepository;
-    private final RabbitTemplate rabbitTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AircraftModelUpdater(AircraftModelCommandRepository aircraftModelCommandRepository,
-                                RabbitTemplate rabbitTemplate) {
+                                ApplicationEventPublisher eventPublisher) {
         this.aircraftModelCommandRepository = aircraftModelCommandRepository;
-        this.rabbitTemplate = rabbitTemplate;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -78,10 +80,10 @@ public class AircraftModelUpdater {
                 model.getManufacturer(),
                 specs
         );
-        rabbitTemplate.convertAndSend(
+        eventPublisher.publishEvent(new AfterCommitRabbitMqPublisher.PendingMessage(
                 RabbitMQConfig.MODEL_EXCHANGE_NAME,
                 "aircraftmodel.event.updated",
                 event
-        );
+        ));
     }
 }

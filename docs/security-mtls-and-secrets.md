@@ -8,14 +8,14 @@ Decisions: [ADR-009 (mTLS in the application vs service mesh)](architecture/deci
 
 ## 1. What is encrypted
 
-| Connection | Protocol | Server certificate | Client certificate | Where it is configured |
-| :--- | :--- | :--- | :--- | :--- |
-| Client → HAProxy → gateway | HTTPS `:443` → `:7979/:7980` (TLS pass-through) | gateway (`api-gateway`) | not asked (`server.ssl.client-auth=none`) | `APIgateway/.../application.properties`, `application-mtls.properties` |
-| Gateway → business services | HTTPS | service | gateway (`api-gateway`) | gateway `spring.cloud.gateway.server.webflux.httpclient.ssl.ssl-bundle=internal` |
-| Service → service (REST, `RestClient`) | HTTPS | called service | calling service | `GlobalRestClientConfig` (`aisafe.mtls.bundle`) |
-| Service → service (gRPC `:10081`, `:10084`) | gRPC over TLS (HTTP/2) | `aircraft-service` / `route-service` | calling service, **required** (`ClientAuth.REQUIRE`) | `GrpcServerLifecycle`, `EurekaGrpcChannelManager` |
-| Services → RabbitMQ | AMQPS `:5671` (host ports `5671`, `5675`, `5676`) | `rabbitmq` | calling service (`verify_peer`, `fail_if_no_peer_cert`) | `rabbitmq/20-tls.conf`, `spring.rabbitmq.ssl.*` |
-| Prometheus → gateway and services | HTTPS (`/actuator/prometheus`) | gateway / service | `prometheus` | `prometheus.yml` (`tls_config`) |
+| Connection                                  | Protocol                                          | Server certificate                   | Client certificate                                      | Where it is configured                                                           |
+|:--------------------------------------------|:--------------------------------------------------|:-------------------------------------|:--------------------------------------------------------|:---------------------------------------------------------------------------------|
+| Client → HAProxy → gateway                  | HTTPS `:443` → `:7979/:7980` (TLS pass-through)   | gateway (`api-gateway`)              | not asked (`server.ssl.client-auth=none`)               | `APIgateway/.../application.properties`, `application-mtls.properties`           |
+| Gateway → business services                 | HTTPS                                             | service                              | gateway (`api-gateway`)                                 | gateway `spring.cloud.gateway.server.webflux.httpclient.ssl.ssl-bundle=internal` |
+| Service → service (REST, `RestClient`)      | HTTPS                                             | called service                       | calling service                                         | `GlobalRestClientConfig` (`aisafe.mtls.bundle`)                                  |
+| Service → service (gRPC `:10081`, `:10131`) | gRPC over TLS (HTTP/2)                            | `aircraft-service` / `route-service` | calling service, **required** (`ClientAuth.REQUIRE`)    | `GrpcServerLifecycle`, `EurekaGrpcChannelManager`                                |
+| Services → RabbitMQ                         | AMQPS `:5671` (host ports `5671`, `5675`, `5676`) | `rabbitmq`                           | calling service (`verify_peer`, `fail_if_no_peer_cert`) | `rabbitmq/20-tls.conf`, `spring.rabbitmq.ssl.*`                                  |
+| Prometheus → gateway and services           | HTTPS (`/actuator/prometheus`)                    | gateway / service                    | `prometheus`                                            | `prometheus.yml` (`tls_config`)                                                  |
 
 Every business service runs its HTTP port with `server.ssl.client-auth=need`: a TLS client without a certificate of the group's CA is refused during the handshake, and a plain HTTP request to the port gets `400`. The JWT checks (`401`/`403`) happen afterwards, so a caller needs **both** a group certificate and a valid token.
 

@@ -7,7 +7,6 @@ import com.sidis.maintenanceservice.UseCase;
 import com.sidis.maintenanceservice.infrastructure.MaintenanceHoursRepository;
 import com.sidis.maintenanceservice.infrastructure.MaintenanceRecordQueryRepository;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
-import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
 
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;

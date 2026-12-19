@@ -17,7 +17,7 @@ Current implemented responsibilities:
 * Rank the top 5 aircraft models by flight assignments or flight hours (US204).
 * Provide fleet analytics: availability, status summary, operational hours (US205, US206).
 * Provide fuel efficiency metrics per aircraft and per route (US227).
-* Validate the Keycloak JWT of every request (OAuth2 resource server) and authorise each endpoint by realm role.
+* Validate the Keycloak JWT of every request (OAuth2 resource server) and authorize each endpoint by realm role.
 * Return standardized API errors via `GlobalExceptionHandler`.
 
 Important implementation notes:
@@ -58,26 +58,27 @@ Important implementation notes:
 
 ### 2.1. Roles per Endpoint (enforced)
 
-| Endpoint | `@PreAuthorize` roles |
-| :--- | :--- |
-| `GET /api/catalog/{modelName}` | any valid token |
-| `POST /api/catalog/model` | `ADMIN` |
-| `PATCH /api/catalog/model/{modelName}` | `ADMIN` |
-| `GET /api/catalog/rankings` | any valid token |
-| `POST /api/hangar/aircraft` | `FLIGHT_PLANNER`, `ADMIN` |
-| `GET /api/hangar/aircraft/{registrationNumber}` | `FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR`, `SERVICE` |
-| `GET /api/hangar/aircraft/{registrationNumber}/status` | any valid token |
-| `PATCH /api/hangar/aircraft/{registrationNumber}` | `ADMIN` |
-| `GET /api/hangar/aircraft` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`, `SERVICE` |
-| `GET /api/hangar/aircraft/{registrationNumber}/compatible-routes` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR` |
-| `GET /api/hangar/analytics/aircraft-availability` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR` |
-| `GET /api/hangar/analytics/status-summary` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`, `SERVICE` |
-| `GET /api/hangar/analytics/fuel-efficiency` | `ADMIN`, `AUDITOR` |
-| `GET /api/hangar/analytics/operational-hours` | `ADMIN`, `AUDITOR` |
-| `GET /api/hangar/analytics/fuel-efficiency/aircraft` | `ADMIN`, `AUDITOR` |
-| `GET /api/hangar/analytics/fuel-efficiency/routes` | `ADMIN`, `AUDITOR` |
-| `GET /api/hangar/aircraft-features` | `ADMIN`, `AUDITOR` |
-| `GET /api/hangar/view/utilization` | `ADMIN`, `AUDITOR` |
+| Endpoint                                                          | `@PreAuthorize` roles                                                                                                                 |
+|:------------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------|
+| `GET /api/catalog/{modelName}`                                    | any valid token                                                                                                                       |
+| `POST /api/catalog/model`                                         | `ADMIN`                                                                                                                               |
+| `PATCH /api/catalog/model/{modelName}`                            | `ADMIN`                                                                                                                               |
+| `GET /api/catalog/rankings`                                       | any valid token                                                                                                                       |
+| `POST /api/hangar/aircraft`                                       | `FLIGHT_PLANNER`, `ADMIN`                                                                                                             |
+| `GET /api/hangar/aircraft/{registrationNumber}`                   | `FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `ADMIN`, `AUDITOR`, `SERVICE`                                                               |
+| `GET /api/hangar/aircraft/{registrationNumber}/status`            | any valid token                                                                                                                       |
+| `PATCH /api/hangar/aircraft/{registrationNumber}`                 | `ADMIN`                                                                                                                               |
+| `GET /api/hangar/aircraft`                                        | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`, `SERVICE`                                                                                       |
+| `GET /api/hangar/aircraft/{registrationNumber}/compatible-routes` | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`                                                                                                  |
+| `GET /api/hangar/analytics/aircraft-availability`                 | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`                                                                                                  |
+| `GET /api/hangar/analytics/status-summary`                        | `FLIGHT_PLANNER`, `ADMIN`, `AUDITOR`, `SERVICE`                                                                                       |
+| `GET /api/hangar/analytics/fuel-efficiency`                       | `ADMIN`, `AUDITOR`                                                                                                                    |
+| `GET /api/hangar/analytics/operational-hours`                     | `ADMIN`, `AUDITOR`                                                                                                                    |
+| `GET /api/hangar/analytics/fuel-efficiency/aircraft`              | `ADMIN`, `AUDITOR`                                                                                                                    |
+| `GET /api/hangar/analytics/fuel-efficiency/routes`                | `ADMIN`, `AUDITOR`                                                                                                                    |
+| `GET /api/hangar/aircraft-features`                               | `ADMIN`, `AUDITOR`                                                                                                                    |
+| `GET /api/hangar/view/utilization`                                | `ADMIN`, `AUDITOR`                                                                                                                    |
+| `GET /api/v3/aircraft/{id}/state?at={ISO-8601 timestamp}`         | `ADMIN`, `ATCC`, `BACKOFFICE`, `MAINTENANCE_SUPERVISOR`, `MAINTENANCE_TECHNICIAN`,`FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `AUDITOR` |
 
 `ADMIN` is on every endpoint and `AUDITOR` on every `GET` with a role rule. `SERVICE` marks the endpoints other services call with their service token. A missing or invalid token gets `401`, a role not listed gets `403`. Full matrix: [`../../docs/security-access-matrix.md`](../../docs/security-access-matrix.md).
 
