@@ -1,10 +1,10 @@
 image:
   registry: ""
-  tag: latest
+  tag: v1
   pullPolicy: IfNotPresent
 
 config:
-  springProfile: "docker, mtls"
+  springProfile: "docker,mtls"
   eurekaUrl1: http://discovery-node1:8761/eureka/
   eurekaUrl2: http://discovery-node2:8762/eureka/
   keycloakIssuerUri: http://keycloak:8180/realms/aisafe
@@ -54,7 +54,6 @@ services:
     redis: flight
     secretKey: FLIGHT_SERVICE_CLIENT_SECRET
     replicas: 4
-    tag: v1
   maintenance-service: # hpa vai ser no maintenance - por logica meti no gateway tambem
     port: 8121
     scheme: HTTPS
@@ -81,7 +80,7 @@ services:
     secretKey: ROUTE_SERVICE_CLIENT_SECRET
   api-gateway:
     port: 7979
-    image: api-gateway
+    image: apigateway
     scheme: HTTPS
     autoscaling:
       enabled: true
@@ -168,6 +167,15 @@ monitoring:
       limits:
         cpu: 500m
         memory: 512Mi
+  grafana:
+    image: grafana/grafana:11.2.0
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 384Mi
 
 ingress:
   enabled: true
@@ -180,4 +188,4 @@ canary:
   flight-service:
     enabled: false
     replicas: 1
-    tag: ""
+    tag: v2 #no ci/cd seria pelo sha

@@ -34,8 +34,6 @@ if [[ ! -f "$ENV_FILE" ]]; then
   return 1 2>/dev/null || exit 1
 fi
 
-# Remover CRLF, se existir
-sed -i 's/\r$//' "$ENV_FILE"
 
 # O smoke-test.sh usa set -u; desativá-lo temporariamente
 # para permitir carregar variáveis opcionais do .env.
@@ -45,7 +43,7 @@ case $- in
 esac
 
 set -a
-source "$ENV_FILE"
+source <(sed 's/\r$//' "$ENV_FILE")
 set +a
 
 if [[ "$_ENV_NOUNSET" -eq 1 ]]; then

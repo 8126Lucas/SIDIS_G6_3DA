@@ -42,6 +42,8 @@ set +a
 # ---------------------------------------------------------------------
 
 REQUIRED_VARS=(
+  GF_SECURITY_USER
+  GF_SECURITY_PASSWORD
   PKI_STORE_PASSWORD
   DB_USERNAME
   DB_PASSWORD
@@ -218,6 +220,15 @@ kubectl -n "$NS" create secret generic application-secret \
   --dry-run=client -o yaml | apply
 
 # ---------------------------------------------------------------------
+# Credenciais de administração do Grafana.
+# ---------------------------------------------------------------------
+
+kubectl -n "$NS" create secret generic grafana-secret \
+  --from-literal=GF_SECURITY_ADMIN_USER="$GF_SECURITY_USER" \
+  --from-literal=GF_SECURITY_ADMIN_PASSWORD="$GF_SECURITY_PASSWORD" \
+  --dry-run=client -o yaml | apply
+
+# ---------------------------------------------------------------------
 # Resumo: mostrar apenas os nomes dos Secrets, nunca os seus valores.
 # ---------------------------------------------------------------------
 
@@ -236,7 +247,8 @@ kubectl -n "$NS" get secrets \
   airport-service-pki \
   flight-service-pki \
   maintenance-service-pki \
-  route-service-pki
+  route-service-pki \
+  grafana-secret
 
 echo
 echo ">> Concluído. Os Secrets estão disponíveis para o chart Helm."

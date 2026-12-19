@@ -25,7 +25,7 @@ case "$MODE" in
     MVN_ARGS=(-Dtest='*HttpTest' -Dsurefire.failIfNoSpecifiedTests=false)
     ;;
   all)
-    FORWARDS="$BASE postgresql:5432 rabbitmq:5672"
+    FORWARDS="$BASE postgresql:5432 rabbitmq:5671"
     MVN_ARGS=()
     ;;
   *)
