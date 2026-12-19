@@ -1,4 +1,10 @@
 FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
 VOLUME /tmp
-COPY target/*.jar app.jar
-ENTRYPOINT ["java","-Xmx256m","-jar","/app.jar"]
+
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+COPY --chown=appuser:appgroup target/*.jar /app/app.jar
+USER appuser
+
+EXPOSE 8101
+ENTRYPOINT ["java", "-Xmx256m", "-jar", "/app/app.jar"]

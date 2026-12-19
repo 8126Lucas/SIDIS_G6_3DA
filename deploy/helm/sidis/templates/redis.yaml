@@ -1,0 +1,222 @@
+{{- $nodes := int .Values.redis.replicas }}
+{{- if and .Values.redis.enforceReplicaCount (ne $nodes 3) }}
+{{- fail "redis.replicas tem de ser 3 (1 primary + 2 replicas)" }}
+{{- end }}
+
+{{- range $name := .Values.redis.instances }}
+{{- $redisName := printf "redis-ha-%s" $name }}
+{{- $svc := printf "%s-headless" $redisName }}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $redisName }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: {{ $redisName }}
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $redisName }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  serviceName: {{ $svc }}
+  replicas: {{ $nodes }}
+  podManagementPolicy: Parallel
+
+  selector:
+    matchLabels:
+      app: {{ $redisName }}
+
+  template:
+    metadata:
+      labels:
+        app: {{ $redisName }}
+
+    spec:
+      terminationGracePeriodSeconds: 30
+
+      containers:
+        - name: redis
+          image: {{ $.Values.redis.image }}
+          imagePullPolicy: IfNotPresent
+
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+
+              mkdir -p /data
+
+              ORDINAL="${POD_NAME##*-}"
+              SELF_FQDN="${POD_NAME}.${SVC}.${POD_NAMESPACE}.svc.cluster.local"
+
+              SENTINEL_HOST="redis-ha-${INSTANCE}-sentinel"
+              MASTER_NAME="${INSTANCE}-primary"
+
+              echo "Starting Redis pod: ${POD_NAME}"
+
+              # Try to discover the current primary through Sentinel.
+              # This is important when an old primary restarts after failover.
+              MASTER_HOST=""
+              MASTER_PORT=""
+
+              i=0
+              while [ "$i" -lt 30 ]; do
+
+                RESULT=$(redis-cli \
+                  --raw \
+                  -h "$SENTINEL_HOST" \
+                  -p 26379 \
+                  SENTINEL get-master-addr-by-name "$MASTER_NAME" \
+                  2>/dev/null || true)
+
+                MASTER_HOST=$(printf '%s\n' "$RESULT" | sed -n '1p')
+                MASTER_PORT=$(printf '%s\n' "$RESULT" | sed -n '2p')
+
+                if [ -n "$MASTER_HOST" ] && [ -n "$MASTER_PORT" ]; then
+                  break
+                fi
+
+                i=$((i + 1))
+                sleep 2
+              done
+
+              # If Sentinel is available, follow its current primary.
+              if [ -n "$MASTER_HOST" ] && [ -n "$MASTER_PORT" ]; then
+
+                MASTER_IP=$(getent hosts "$MASTER_HOST" | awk 'NR==1 {print $1}')
+
+                if [ -z "$MASTER_IP" ]; then
+                  MASTER_IP="$MASTER_HOST"
+                fi
+
+                if [ "$MASTER_IP" = "$POD_IP" ]; then
+                  echo "Sentinel identifies this pod as the current primary"
+
+                  exec redis-server \
+                    --port 6379 \
+                    --protected-mode no \
+                    --appendonly yes \
+                    --dir /data \
+                    --replica-announce-ip "$SELF_FQDN"
+
+                else
+                  echo "Following Sentinel primary: ${MASTER_HOST}:${MASTER_PORT}"
+
+                  exec redis-server \
+                    --port 6379 \
+                    --protected-mode no \
+                    --appendonly yes \
+                    --dir /data \
+                    --replica-announce-ip "$SELF_FQDN" \
+                    --replicaof "$MASTER_HOST" "$MASTER_PORT"
+                fi
+              fi
+
+              # Initial bootstrap fallback when Sentinel has not started yet.
+              if [ "$ORDINAL" = "0" ]; then
+
+                echo "Sentinel unavailable: starting initial primary"
+
+                exec redis-server \
+                  --port 6379 \
+                  --protected-mode no \
+                  --appendonly yes \
+                  --dir /data
+
+              else
+
+                PRIMARY_HOST="redis-ha-${INSTANCE}-0.${SVC}.${POD_NAMESPACE}.svc.cluster.local"
+
+                echo "Sentinel unavailable: starting initial replica of ${PRIMARY_HOST}"
+
+                exec redis-server \
+                  --port 6379 \
+                  --protected-mode no \
+                  --appendonly yes \
+                  --dir /data \
+                  --replicaof "$PRIMARY_HOST" 6379
+
+              fi
+
+          env:
+            - name: INSTANCE
+              value: {{ $name | quote }}
+
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+
+            - name: SVC
+              value: {{ $svc | quote }}
+
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+
+          volumeMounts:
+            - name: data
+              mountPath: /data
+
+          startupProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 5
+            failureThreshold: 60
+
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli ping | grep -q PONG
+            periodSeconds: 10
+            timeoutSeconds: 3
+
+          livenessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            periodSeconds: 20
+            timeoutSeconds: 3
+
+          resources:
+            {{- toYaml $.Values.redis.resources | nindent 12 }}
+
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ $.Values.redis.storage }}
+
+{{- end }}
