@@ -110,7 +110,8 @@ spec:
                     --port 6379 \
                     --protected-mode no \
                     --appendonly yes \
-                    --dir /data
+                    --dir /data \
+                    --replica-announce-ip "$SELF_FQDN"
 
                 else
                   echo "Following Sentinel primary: ${MASTER_HOST}:${MASTER_PORT}"
@@ -120,6 +121,7 @@ spec:
                     --protected-mode no \
                     --appendonly yes \
                     --dir /data \
+                    --replica-announce-ip "$SELF_FQDN" \
                     --replicaof "$MASTER_HOST" "$MASTER_PORT"
                 fi
               fi

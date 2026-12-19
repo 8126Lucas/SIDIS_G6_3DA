@@ -5,7 +5,7 @@
 #
 # Uso (na raiz do repositório):
 #   bash pki/generate-certs.sh
-#   bash deploy/scripts/create-secrets.sh
+#   bash deploy/helm/sidis/scripts/create-secrets.sh
 #   helm upgrade --install sidis deploy/helm/sidis -n sidis \
 #     -f deploy/helm/sidis/values-local.yaml
 #

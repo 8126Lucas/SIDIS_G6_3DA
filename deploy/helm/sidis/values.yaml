@@ -1,6 +1,6 @@
 image:
   registry: ""
-  tag: v1
+  tag: latest
   pullPolicy: IfNotPresent
 
 config:
