@@ -9,9 +9,12 @@ import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecs;
 import com.sidis.aircraftservice.AircraftCatalog.infrastructure.AircraftModelCommandRepository;
 import com.sidis.aircraftservice.UseCase;
 import com.sidis.aircraftservice.exceptions.DomainException;
+import com.sidis.aircraftservice.infrastructure.messaging.AfterCommitRabbitMqPublisher;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -33,16 +36,16 @@ public class AddAircraftUseCase {
     private final EventStoreImpl eventStore;
     private final ObjectMapper objectMapper;
     private final AircraftModelCommandRepository aircraftModelCommandRepository;
-    private final RabbitTemplate rabbitTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AddAircraftUseCase(EventStoreImpl eventStore,
                               ObjectMapper objectMapper,
                               AircraftModelCommandRepository aircraftModelCommandRepository,
-                              RabbitTemplate rabbitTemplate) {
+                              ApplicationEventPublisher eventPublisher) {
         this.eventStore = eventStore;
         this.objectMapper = objectMapper;
         this.aircraftModelCommandRepository = aircraftModelCommandRepository;
-        this.rabbitTemplate = rabbitTemplate;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -54,6 +57,7 @@ public class AddAircraftUseCase {
      * @param totalOperationalHours the number of hours that the aircraft has operated since getting out of factory;
      * @param totalFlightHours the number of hours that the aircraft has fled since getting out of factory;
      */
+    @Transactional
     public void execute(String registrationNumber, String modelName, LocalDate manufacturingDate,
                         Double totalOperationalHours, Double totalFlightHours) {
         Optional<AircraftModel> model = aircraftModelCommandRepository.findByModelName(modelName);
@@ -86,11 +90,11 @@ public class AddAircraftUseCase {
                     aircraft.getMeanRange(),
                     aircraft.getFeatures()
             );
-            rabbitTemplate.convertAndSend(
+            eventPublisher.publishEvent(new AfterCommitRabbitMqPublisher.PendingMessage(
                     RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME,
                     "aircraft.event.created",
                     event
-            );
+            ));
         }
         else {
             throw new DomainException("Aircraft Model does not exist!");
@@ -101,6 +105,7 @@ public class AddAircraftUseCase {
      * Adds a model to persist
      * @param aircraft the model object to be persisted
      */
+    @Transactional
     public void execute(Aircraft aircraft) {
         Map<String, Object> eventPayload = new HashMap<>();
         eventPayload.put("model", aircraft.getModel());
@@ -129,10 +134,10 @@ public class AddAircraftUseCase {
                 aircraft.getMeanRange(),
                 aircraft.getFeatures()
         );
-        rabbitTemplate.convertAndSend(
+        eventPublisher.publishEvent(new AfterCommitRabbitMqPublisher.PendingMessage(
                 RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME,
                 "aircraft.event.created",
                 event
-        );
+        ));
     }
 }

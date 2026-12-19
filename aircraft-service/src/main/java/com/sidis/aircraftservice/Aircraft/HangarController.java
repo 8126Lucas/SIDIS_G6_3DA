@@ -4,10 +4,7 @@ import com.sidis.aircraftservice.Aircraft.application.*;
 import com.sidis.aircraftservice.Aircraft.application.FuelEfficiencyService;
 import com.sidis.aircraftservice.Aircraft.domain.*;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModelRedis;
-import com.sidis.aircraftservice.infrastructure.client.FlightRestClientService;
-import com.sidis.aircraftservice.infrastructure.client.PeerForwarder;
-import com.sidis.aircraftservice.infrastructure.client.RouteClientDTO;
-import com.sidis.aircraftservice.infrastructure.client.RouteRestClientService;
+import com.sidis.aircraftservice.infrastructure.client.*;
 import com.sidis.aircraftservice.AircraftCatalog.application.AircraftModelSearchService;
 import com.sidis.aircraftservice.exceptions.DomainException;
 import com.sidis.aircraftservice.exceptions.ResourceNotFoundException;
@@ -36,7 +33,7 @@ public class HangarController {
     private final AircraftModelSearchService aircraftModelSearchService;
     private final AircraftLifeCycleUpdaterService aircraftLifeCycleUpdaterService;
     private final AircraftSearchService aircraftSearchService;
-    private final RouteRestClientService routeClient;
+    private final RouteClient routeClient;
     private final RouteSearchService routeSearchService;
     private final FlightRestClientService flightClient;
     private final FuelEfficiencyService fuelEfficiencyService;
@@ -46,7 +43,7 @@ public class HangarController {
                             AircraftModelSearchService aircraftModelSearchService,
                             AircraftLifeCycleUpdaterService aircraftLifeCycleUpdaterService,
                             AircraftSearchService aircraftSearchService,
-                            RouteRestClientService routeClient,
+                            RouteClient routeClient,
                             RouteSearchService routeSearchService,
                             FlightRestClientService flightClient,
                             FuelEfficiencyService fuelEfficiencyService,

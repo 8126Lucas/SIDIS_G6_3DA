@@ -5,10 +5,7 @@ import com.sidis.aircraftservice.Aircraft.HangarController;
 import com.sidis.aircraftservice.Aircraft.application.*;
 import com.sidis.aircraftservice.Aircraft.domain.*;
 import com.sidis.aircraftservice.AircraftCatalog.application.AircraftModelSearchService;
-import com.sidis.aircraftservice.infrastructure.client.FlightRestClientService;
-import com.sidis.aircraftservice.infrastructure.client.PeerForwarder;
-import com.sidis.aircraftservice.infrastructure.client.RouteClientDTO;
-import com.sidis.aircraftservice.infrastructure.client.RouteRestClientService;
+import com.sidis.aircraftservice.infrastructure.client.*;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,7 +53,7 @@ class HangarControllerTest {
     private AircraftSearchService aircraftSearchService;
 
     @MockBean
-    private RouteRestClientService routeClient;
+    private RouteClient routeClient;
 
     @MockBean
     private RouteSearchService routeSearchService;

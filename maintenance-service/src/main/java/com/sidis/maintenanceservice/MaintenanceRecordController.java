@@ -4,8 +4,8 @@ import com.sidis.maintenanceservice.application.*;
 import com.sidis.maintenanceservice.domain.*;
 import com.sidis.maintenanceservice.exceptions.DomainException;
 import com.sidis.maintenanceservice.exceptions.ResourceNotFoundException;
+import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClientDTO;
-import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
 import com.sidis.maintenanceservice.infrastructure.client.PeerForwarder;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -28,7 +28,7 @@ public class MaintenanceRecordController {
 
     private final AddMaintenanceTemplateUseCase addMaintenanceTemplateUseCase;
     private final AddMaintenanceRecordUseCase addMaintenanceRecordUseCase;
-    private final AircraftRestClientService aircraftClient;
+    private final AircraftClient aircraftClient;
     private final MaintenanceTemplateSearchService maintenanceTemplateSearchService;
     private final MaintenanceRecordProgressService maintenanceRecordProgressService;
     private final MaintenanceReportService maintenanceReportService;
@@ -39,7 +39,7 @@ public class MaintenanceRecordController {
 
     public MaintenanceRecordController(AddMaintenanceTemplateUseCase addMaintenanceTemplateUseCase,
                                        AddMaintenanceRecordUseCase addMaintenanceRecordUseCase,
-                                       AircraftRestClientService aircraftClient,
+                                       AircraftClient aircraftClient,
                                        MaintenanceTemplateSearchService maintenanceTemplateSearchService,
                                        MaintenanceRecordProgressService maintenanceRecordProgressService,
                                        MaintenanceReportService maintenanceReportService,

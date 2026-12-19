@@ -6,10 +6,13 @@ import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecsRedis;
 import com.sidis.aircraftservice.AircraftCatalog.infrastructure.AircraftModelCommandRepository;
 import com.sidis.aircraftservice.UseCase;
 import com.sidis.aircraftservice.exceptions.DomainException;
+import com.sidis.aircraftservice.infrastructure.messaging.AfterCommitRabbitMqPublisher;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftModelSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -26,12 +29,12 @@ import java.util.List;
 @UseCase
 public class AddModelUseCase {
     private final AircraftModelCommandRepository aircraftModelRepository;
-    private final RabbitTemplate rabbitTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AddModelUseCase(AircraftModelCommandRepository aircraftModelRepository,
-                           RabbitTemplate rabbitTemplate) {
+                           ApplicationEventPublisher eventPublisher) {
         this.aircraftModelRepository = aircraftModelRepository;
-        this.rabbitTemplate = rabbitTemplate;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -42,6 +45,7 @@ public class AddModelUseCase {
      * @param modelImage the list of images of the model; can be null;
      * @param aircraftModelSpecs the group of physical characteristics of the model
      */
+    @Transactional
     public void execute(String modelName, String manufacturer, List <String> modelImage, AircraftSpecs aircraftModelSpecs) {
         if (aircraftModelRepository.findByModelName(modelName).isPresent()) {
             throw new DomainException("Aircraft Model already exists!");
@@ -61,17 +65,18 @@ public class AddModelUseCase {
                 model.getManufacturer(),
                 specs
         );
-        rabbitTemplate.convertAndSend(
+        eventPublisher.publishEvent(new AfterCommitRabbitMqPublisher.PendingMessage(
                 RabbitMQConfig.MODEL_EXCHANGE_NAME,
                 "aircraftmodel.event.created",
                 event
-        );
+        ));
     }
 
     /**
      * Adds a model to persist
      * @param aircraftModel the model object to be persisted
      */
+    @Transactional
     public void execute(AircraftModel aircraftModel) {
         if (aircraftModelRepository.findByModelName(aircraftModel.getModelName()).isPresent()) {
             throw new DomainException("Aircraft Model already exists!");
@@ -90,11 +95,11 @@ public class AddModelUseCase {
                 aircraftModel.getManufacturer(),
                 specs
         );
-        rabbitTemplate.convertAndSend(
+        eventPublisher.publishEvent(new AfterCommitRabbitMqPublisher.PendingMessage(
                 RabbitMQConfig.MODEL_EXCHANGE_NAME,
                 "aircraftmodel.event.created",
                 event
-        );
+        ));
     }
 
     public record modelSpecsInput(Double fuelCapacityLiters, Double maximumRangeKm,

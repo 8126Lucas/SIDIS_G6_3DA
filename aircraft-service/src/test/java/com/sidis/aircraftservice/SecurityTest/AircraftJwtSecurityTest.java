@@ -1,6 +1,7 @@
 package com.sidis.aircraftservice.SecurityTest;
 
 import com.sidis.aircraftservice.Aircraft.HangarController;
+import com.sidis.aircraftservice.infrastructure.client.RouteClient;
 import com.sidis.aircraftservice.infrastructure.security.JwtDecoderConfig;
 import com.sidis.aircraftservice.infrastructure.security.AircraftSecurityConfig;
 import com.sidis.aircraftservice.Aircraft.application.AddAircraftUseCase;
@@ -11,7 +12,6 @@ import com.sidis.aircraftservice.Aircraft.application.RouteSearchService;
 import com.sidis.aircraftservice.AircraftCatalog.application.AircraftModelSearchService;
 import com.sidis.aircraftservice.infrastructure.client.FlightRestClientService;
 import com.sidis.aircraftservice.infrastructure.client.PeerForwarder;
-import com.sidis.aircraftservice.infrastructure.client.RouteRestClientService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -59,7 +59,7 @@ class AircraftJwtSecurityTest {
     @MockBean
     private AircraftSearchService aircraftSearchService;
     @MockBean
-    private RouteRestClientService routeRestClientService;
+    private RouteClient routeClient;
     @MockBean
     private RouteSearchService routeSearchService;
     @MockBean
