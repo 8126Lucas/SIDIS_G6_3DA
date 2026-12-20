@@ -73,6 +73,10 @@ jobs:
       PKI_STORE_PASSWORD: ci-pki-password
       PKI_KEYSTORE_LOCATION: file:${{ github.workspace }}/pki/out/api-gateway/keystore.p12
       PKI_TRUSTSTORE_LOCATION: file:${{ github.workspace }}/pki/out/truststore.p12
+      # Stack de observabilidade (ticket #60): os serviços exportam para localhost (valores por omissão)
+      # e o ObservabilityHttpTest consulta estas APIs
+      JAEGER_QUERY_URL: http://localhost:16686
+      LOKI_URL: http://localhost:3100
     services:
       postgres:
         image: postgres:15-alpine
@@ -189,6 +193,18 @@ jobs:
 
       - name: Gerar CA privada e certificados descartáveis
         run: bash pki/generate-certs.sh
+
+      - name: Iniciar Jaeger e Loki (traces e logs, ticket #60)
+        run: |
+          docker run -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:2.13.0
+          docker run -d --name loki -p 3100:3100 \
+            -v "$PWD/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro" \
+            grafana/loki:3.6.3 -config.file=/etc/loki/loki-config.yaml
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:3100/ready > /dev/null && curl -sf http://localhost:16686/ > /dev/null && exit 0
+            sleep 2
+          done
+          docker logs loki; docker logs jaeger; exit 1
 
       - name: Iniciar Eureka e Gateway em modo test
         run: |

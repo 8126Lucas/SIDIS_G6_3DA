@@ -11,6 +11,8 @@ data:
   SPRING_RABBITMQ_ADDRESSES: {{ .Values.config.rabbitmqAddresses | quote }}
   KEYCLOAK_ISSUER_URI: {{ .Values.config.keycloakIssuerUri | quote }}
   OTLP_TRACING_ENDPOINT: "http://jaeger:4318/v1/traces"
+  OTLP_LOGGING_ENDPOINT: "http://loki:3100/otlp/v1/logs"
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: "ecs"
   MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
   MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,prometheus"
   EUREKA_INSTANCE_LEASE_RENEWAL_INTERVAL_IN_SECONDS: "10"

@@ -177,10 +177,38 @@ data:
     apiVersion: 1
     datasources:
       - name: Prometheus
+        uid: prometheus
         type: prometheus
         access: proxy
         url: http://prometheus:9090
         isDefault: true
+      # Ticket #60: logs (Loki) e traces (Jaeger), ligados entre si pelo trace_id
+      # ($$ escapa o $ da interpolação de variáveis de ambiente do Grafana)
+      - name: Loki
+        uid: loki
+        type: loki
+        access: proxy
+        url: http://loki:3100
+        jsonData:
+          derivedFields:
+            - name: TraceID
+              matcherType: label
+              matcherRegex: trace_id
+              datasourceUid: jaeger
+              url: '$${__value.raw}'
+              urlDisplayLabel: Ver trace no Jaeger
+      - name: Jaeger
+        uid: jaeger
+        type: jaeger
+        access: proxy
+        url: http://jaeger:16686
+        jsonData:
+          tracesToLogsV2:
+            datasourceUid: loki
+            spanStartTimeShift: '-5m'
+            spanEndTimeShift: '5m'
+            customQuery: true
+            query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
 ---
 apiVersion: apps/v1
 kind: Deployment

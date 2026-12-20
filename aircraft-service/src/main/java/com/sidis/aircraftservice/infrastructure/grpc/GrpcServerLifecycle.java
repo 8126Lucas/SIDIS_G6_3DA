@@ -30,6 +30,7 @@ public class GrpcServerLifecycle implements SmartLifecycle {
     private final JwtGrpcServerInterceptor jwtInterceptor;
     private final SslBundle tlsBundle;
     private final ObservationGrpcServerInterceptor observationInterceptor;
+    private final GrpcAccessLogInterceptor accessLogInterceptor = new GrpcAccessLogInterceptor();
     private Server server;
     private volatile boolean running = false;
 
@@ -64,8 +65,9 @@ public class GrpcServerLifecycle implements SmartLifecycle {
                     ? NettyServerBuilder.forPort(port, mtlsCredentials())
                     : NettyServerBuilder.forPort(port);
             for (BindableService service : grpcServices) {
-                // o último interceptor corre primeiro: o span cobre também a validação do JWT
-                builder.addService(ServerInterceptors.intercept(service, jwtInterceptor, observationInterceptor));
+                // o último interceptor corre primeiro: o span cobre a linha de acesso e a validação do JWT
+                builder.addService(ServerInterceptors.intercept(service, jwtInterceptor, accessLogInterceptor,
+                        observationInterceptor));
             }
             server = builder.build().start();
             running = true;
