@@ -1,0 +1,41 @@
+defaults:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+rabbitmq:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 768Mi
+
+keycloak:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+redis:
+  replicas: 1
+  enforceReplicaCount: false
+  sentinel:
+    enabled: true
+    replicas: 1
+    quorum: 1
+
+services:
+  maintenance-service:
+    autoscaling:
+      enabled: true
+  flight-service:
+    replicas: 3
