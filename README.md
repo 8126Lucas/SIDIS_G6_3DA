@@ -58,6 +58,7 @@ Taken from the profiles in `docker-compose.yml` (each PC starts its own profile)
 - **HAProxy dashboard:** http://192.168.137.1:8404/stats
 - **Traces and logs (#60):** Jaeger at `http://<IP_PC1>:16686`, Grafana at `http://<IP_PC1>:3000` (account from `GF_SECURITY_USER`/`GF_SECURITY_PASSWORD`; Loki and Jaeger are already configured). Search the logs of one request with `{service_name=~".+"} | trace_id="<traceId>"`. Tokens and passwords are masked before they leave the services, and Loki keeps logs for 7 days: [docs/observability-tracing-and-logs.md](docs/observability-tracing-and-logs.md).
 - **Run on one machine (as CI does):** start PostgreSQL (with the five `*_db` databases), RabbitMQ, one Redis per service and Keycloak (`keycloak/realm-aisafe.json`, port `8180`, the variables of `.env.example`), then run each jar with `-Dspring.profiles.active=test` (discovery with `test,node1`). See [docs/ci-cd-pipelines.md](docs/ci-cd-pipelines.md).
+- **Kubernetes (k3d + Helm):** chart in `deploy/helm/sidis`, with Prometheus, Grafana, Jaeger and Loki included: [deploy/README.md](deploy/README.md).
 - **Postman:** collections and environments in [docs/postman](docs/postman/README.md).
 - **Documentation:** [docs/README.md](docs/README.md) (global) and `docs/` inside each service.
 
@@ -115,6 +116,8 @@ SIDIS_G6_3DA/
 ├── maintenance-service/
 ├── route-service/
 ├── data/                  # volumes mounted by docker-compose (not tracked)
+├── deploy/
+│   └── helm/sidis/        # Kubernetes Helm chart (guide in deploy/docs/deployment.md)
 ├── pki/
 │   ├── generate-certs.sh  # private CA + one certificate per component (output in pki/out/, not tracked)
 │   └── out/               # generated locally, never committed

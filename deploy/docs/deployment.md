@@ -41,7 +41,9 @@ The deployment is a single Helm chart in `../helm/sidis`. Installing it creates 
 | `redis-ha-<service>` (×5)          | StatefulSet | 3 each (full) / 1 each (local) | `6379`               | One primary and two replicas (full environment); standalone Redis (local environment)          |
 | `redis-ha-<service>-sentinel` (×5) | StatefulSet | 3 each (full) / 1 each (local) | `26379`              | Sentinel monitors the primary and performs automatic failover                                  |
 | `prometheus`                       | Deployment  | 1                              | `9090`               | Scrapes pods through annotations, over HTTPS with a client certificate                         |
-| `grafana`                          | Deployment  | 1                              | `3000`               | Dashboards; Prometheus datasource provisioned from a ConfigMap; admin credentials from `grafana-secret` |
+| `grafana`                          | Deployment  | 1                              | `3000`               | Dashboards; Prometheus, Loki and Jaeger datasources provisioned from a ConfigMap; admin credentials from `grafana-secret` |
+| `jaeger`                           | Deployment  | 1                              | `4317`, `4318`, `16686` | Receives the spans of the gateway and the services (OTLP); UI on `16686`; in-memory storage (section 10.2) |
+| `loki`                             | StatefulSet | 1                              | `3100`               | Receives the logs of the gateway and the services (OTLP); 2 Gi volume, 7-day retention (section 10.2) |
 
 The two Eureka nodes are the high-availability unit of the discovery service: they replicate each other's registry, exactly as `discovery-node1` and `discovery-node2` did on PC1 and PC3. PostgreSQL, Keycloak and RabbitMQ run with one replica; running them with several would need real replication, which is outside the scope of the local environment.
 
@@ -62,7 +64,7 @@ Callers use the Service name of a component (for example `aircraft-service:8081`
 
 Docker must be usable without `sudo` (the user must be in the `docker` group, and the session restarted after adding it). Check with `docker ps`.
 
-Memory: the full environment runs 14 application pods (4 of them `flight-service`), two Eureka nodes, Keycloak, RabbitMQ, PostgreSQL, Prometheus and 30 small Redis and Sentinel pods. Expect to need more than 8 GB of RAM plus swap. Use the light variant (section 6) on smaller machines.
+Memory: the full environment runs 14 application pods (4 of them `flight-service`), two Eureka nodes, Keycloak, RabbitMQ, PostgreSQL, Prometheus, Grafana, Jaeger, Loki and 30 small Redis and Sentinel pods. Expect to need more than 8 GB of RAM plus swap. Use the light variant (section 6) on smaller machines.
 
 ---
 
@@ -79,6 +81,7 @@ deploy/
     ├── values-local.yaml      # light environment (1 replica, lower requests)
     ├── files/
     │   ├── 20-tls.conf        # copy of rabbitmq/20-tls.conf
+    │   ├── loki-config.yaml   # copy of loki/loki-config.yaml
     │   └── realm-aisafe.json  # copy of keycloak/realm-aisafe.json
     ├── scripts/
     │   └── create-secrets.sh  # creates the Secrets (credentials and PKI)
@@ -110,12 +113,14 @@ deploy/
         ├── redis-sentinel.yaml # Sentinel StatefulSets
         ├── rabbitmq.yaml
         ├── keycloak.yaml
-        ├── monitoring.yaml     # Prometheus, Grafana and their RBAC / datasource
+        ├── monitoring.yaml     # Prometheus, Grafana and their RBAC / datasources
+        ├── tracing.yaml        # Jaeger (Deployment + Service)
+        ├── logging.yaml        # Loki (ConfigMap, StatefulSet, Service)
         ├── ingress.yaml        # Traefik IngressRouteTCP (TLS pass-through)
         └── NOTES.txt
 ```
 
-The `files/realm-aisafe.json` and the `files/20-tls.conf` must be kept in sync with [keycloak/realm-aisafe.json](../../keycloak/realm-aisafe.json) and [rabbitmq/20-tls.conf](../../rabbitmq/20-tls.conf) (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
+The `files/realm-aisafe.json`, `files/20-tls.conf` and `files/loki-config.yaml` must be kept in sync with [keycloak/realm-aisafe.json](../../keycloak/realm-aisafe.json), [rabbitmq/20-tls.conf](../../rabbitmq/20-tls.conf) and [loki/loki-config.yaml](../../loki/loki-config.yaml) (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
 
 ---
 
@@ -218,13 +223,14 @@ docker run --rm -it --network k3d-sidis-local `
 
 | ConfigMap            | Used by                                   | Content                                                                                                                                              |
 |:---------------------|:------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------|
-| `application-config` | every business service and the gateway    | Spring profiles `docker, mtls`, Eureka URLs, RabbitMQ address (`rabbitmq:5671`), Keycloak issuer URI, actuator probe settings, Eureka and load balancer timings |
+| `application-config` | every business service and the gateway    | Spring profiles `docker, mtls`, Eureka URLs, RabbitMQ address (`rabbitmq:5671`), Keycloak issuer URI, actuator probe settings, Eureka and load balancer timings, `OTLP_TRACING_ENDPOINT` (`http://jaeger:4318/v1/traces`), `OTLP_LOGGING_ENDPOINT` (`http://loki:3100/otlp/v1/logs`), `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` (JSON console logs) |
 | `<service>-config`   | the service itself                        | `SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_SENTINEL_MASTER`, `SPRING_DATA_REDIS_SENTINEL_NODES`                                      |
 | `keycloak-realm`     | Keycloak                                  | The `aisafe` realm, mounted in `/opt/keycloak/data/import`                                                                                           |
 | `postgres-init`      | PostgreSQL                                | `init.sql` that creates the five databases (runs only on the first start of an empty volume)                                                         |
 | `rabbitmq-tls-conf`  | RabbitMQ                                  | `20-tls.conf`, mounted in `/etc/rabbitmq/conf.d`                                                                                                     |
 | `prometheus-config`  | Prometheus                                | Scrape configuration, one job per service plus the Eureka nodes                                                                                      |
-| `grafana-datasources` | Grafana                                  | `datasources.yaml`, mounted in `/etc/grafana/provisioning/datasources`: Prometheus (`http://prometheus:9090`) as the default datasource |
+| `grafana-datasources` | Grafana                                  | `datasources.yaml`, mounted in `/etc/grafana/provisioning/datasources`: Prometheus (`http://prometheus:9090`) as the default datasource, Loki (`http://loki:3100`) and Jaeger (`http://jaeger:16686`), linked by `trace_id` |
+| `loki-config`        | Loki                                      | `loki-config.yaml` (from `files/`): single binary, OTLP ingestion, `retention_period: 168h` |
 
 Each service loads `application-config` and its own `<service>-config` with `envFrom`, so Spring properties are overridden through environment variables, with no change to the application code. The pod template carries a `checksum/config` annotation, so a change in `application-config` restarts the pods on the next `helm upgrade`.
 
@@ -606,6 +612,8 @@ Only the gateway is published. Use `kubectl port-forward` for the rest (it block
 | Eureka             | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761` | `http://localhost:8761`                |
 | Prometheus         | `kubectl -n sidis port-forward svc/prometheus 9090:9090`      | `http://localhost:9090/targets`        |
 | Grafana            | `kubectl -n sidis port-forward svc/grafana 3000:3000`         | `http://localhost:3000`                |
+| Jaeger             | `kubectl -n sidis port-forward svc/jaeger 16686:16686`        | `http://localhost:16686`               |
+| Loki (API only)    | `kubectl -n sidis port-forward svc/loki 3100:3100`            | `http://localhost:3100/ready`          |
 | A gateway directly | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`     | `https://localhost:7979`               |
 
 A port-forward to a Service connects to a single pod and stays on it, so it does not show the balance between replicas.
@@ -638,7 +646,7 @@ Grafana is the dashboard layer on top of Prometheus. It runs as a single Deploym
 |:-------------|:-----------------------------------------------------------------------------------------------|
 | Image        | `monitoring.grafana.image` (`grafana/grafana:11.2.0`)                                          |
 | Login        | `GF_SECURITY_USER` / `GF_SECURITY_PASSWORD` from the `.env`, stored in `grafana-secret`        |
-| Datasource   | `Prometheus`, provisioned from the `grafana-datasources` ConfigMap, default, `http://prometheus:9090` |
+| Datasources  | `Prometheus` (default, `http://prometheus:9090`), `Loki` (`http://loki:3100`) and `Jaeger` (`http://jaeger:16686`), provisioned from the `grafana-datasources` ConfigMap |
 | Persistence  | None. Dashboards created in the UI are lost when the pod restarts                              |
 
 The credentials are not in `values.yaml`. `create-secrets.sh` creates `grafana-secret` with the keys that Grafana reads directly, and the Deployment takes them with `secretKeyRef`.
@@ -653,6 +661,25 @@ kubectl -n sidis rollout restart deploy/grafana
 ```
 
 To build a dashboard, open `http://localhost:3000`, log in, and use **Explore** or **Dashboards → New** with the queries from the table above (for example `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})`).
+
+### 10.2. Traces and logs (Jaeger and Loki)
+
+The gateway and the five business services send their spans to `jaeger` and their logs to `loki` over OTLP HTTP. The endpoints come from `application-config`. A request is one trace across the gateway, the services, gRPC and RabbitMQ, and every log line carries its `trace_id`.
+
+| Item        | Jaeger                                               | Loki                                                             |
+|:------------|:-----------------------------------------------------|:-----------------------------------------------------------------|
+| Image       | `monitoring.jaeger.image` (`jaegertracing/jaeger:2.13.0`) | `monitoring.loki.image` (`grafana/loki:3.6.3`)               |
+| Storage     | In memory: traces are lost when the pod restarts     | PVC `data` of `monitoring.loki.storage` (`2Gi`)                  |
+| Retention   | Until the pod restarts                               | 7 days (`retention_period: 168h` in `files/loki-config.yaml`)    |
+| Resources   | `monitoring.jaeger.resources` (256Mi / 512Mi)        | `monitoring.loki.resources` (256Mi / 512Mi)                      |
+
+To follow a request:
+
+1. Open Grafana (port-forward of section 9.2).
+2. In **Explore → Loki**, run `{service_name=~".+"} | trace_id="<traceId>"` to see the logs of every pod that handled it.
+3. Click the `trace_id` link to open the trace in Jaeger. Or open `http://localhost:16686` and search by trace ID.
+
+Tokens, passwords and client secrets are masked in the services before export. The RGPD rules, LogQL examples and a diagnosis guide are in [observability-tracing-and-logs.md](../../docs/observability-tracing-and-logs.md).
 
 ---
 
@@ -772,7 +799,7 @@ Limits to keep in mind:
 
 ## 13. Known limitations
 
-- **Ingress.** Only the gateway is published, through Traefik with TLS pass-through on host port `8443`. The other components (Keycloak, Eureka, Prometheus) are reached with `kubectl port-forward`. The gateway keeps its own TLS.
+- **Ingress.** Only the gateway is published, through Traefik with TLS pass-through on host port `8443`. The other components (Keycloak, Eureka, Prometheus, Grafana, Jaeger, Loki) are reached with `kubectl port-forward`. The gateway keeps its own TLS.
 - **Load balancing.** Services are reached through their Kubernetes Service, so the distribution is done by kube-proxy per TCP connection. It depends on the gateway not pooling connections, which costs a new TLS handshake per request. A per-pod distribution by Spring Cloud LoadBalancer would need certificates valid for the pod IPs.
 - **Redis.** One primary and two replicas per service, with Sentinel. Failover is automatic (about 12 seconds in the test of section 7.4), but a client may see errors for a few seconds while a new primary is elected. The Sentinels keep their state in volumes: a change in the template does not reach an existing volume, and a volume left by a previous cluster instance must be recreated (section 7.4). A Sentinel never forgets an old replica on its own, so after incidents the total it reports can exceed the number of healthy replicas until `sentinel reset` is run.
 - **RabbitMQ.** One broker, no clustering, no persistent volume.
@@ -784,6 +811,7 @@ Limits to keep in mind:
 - **Java tests.** The repository tests are not meant to run against the live databases of the cluster, and Redis is not reachable from outside (section 11.2).
 - **Single node host.** The k3d cluster runs on one machine, so node-level failures are not covered by the replicas.
 - **Grafana.** One replica with no persistent volume and no provisioned dashboards: anything created in the UI is lost when the pod restarts. It is not published through the Ingress (port-forward only), and the admin password is the one in the `.env`.
+- **Jaeger and Loki.** One replica each. Jaeger keeps the traces in memory, so they are lost when its pod restarts. Loki keeps 7 days of logs in its volume. The OTLP traffic from the services is plain HTTP (credentials are masked before export).
 
 ---
 
