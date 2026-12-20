@@ -89,6 +89,10 @@ data:
               {{- range $node, $port := .Values.discovery.nodes }}
               - {{ printf "discovery-%s:%v" $node $port | quote }}
               {{- end }}
+  web.yml: |
+    tls_server_config:
+      cert_file: /etc/prometheus/pki/prometheus.crt
+      key_file: /etc/prometheus/pki/prometheus.key
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -116,6 +120,7 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - --config.file=/etc/prometheus/prometheus.yml
+            - --web.config.file=/etc/prometheus/web.yml
             - --storage.tsdb.retention.time=2d
           ports:
             - name: web
@@ -132,12 +137,14 @@ spec:
             httpGet:
               path: /-/ready
               port: 9090
+              scheme: HTTPS
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /-/healthy
               port: 9090
+              scheme: HTTPS
             periodSeconds: 20
             timeoutSeconds: 3
           resources:
@@ -179,7 +186,7 @@ data:
       - name: Prometheus
         type: prometheus
         access: proxy
-        url: http://prometheus:9090
+        url: https://prometheus:9090
         isDefault: true
 ---
 apiVersion: apps/v1
@@ -197,6 +204,8 @@ spec:
       labels:
         app: grafana
     spec:
+      securityContext:
+        fsGroup: 472
       containers:
         - name: grafana
           image: {{ .Values.monitoring.grafana.image }}
@@ -213,19 +222,32 @@ spec:
                 secretKeyRef:
                   name: grafana-secret
                   key: GF_SECURITY_ADMIN_PASSWORD
+            - name: GF_SERVER_PROTOCOL
+              value: https
+            - name: GF_SERVER_CERT_FILE
+              value: /etc/grafana/pki/grafana.crt
+            - name: GF_SERVER_CERT_KEY
+              value: /etc/grafana/pki/grafana.key
+            - name: SSL_CERT_FILE
+              value: /etc/grafana/pki/ca.crt
           volumeMounts:
             - name: datasources
               mountPath: /etc/grafana/provisioning/datasources
+            - name: pki
+              mountPath: /etc/grafana/pki
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /api/health
               port: 3000
+              scheme: HTTPS
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /api/health
               port: 3000
+              scheme: HTTPS
             periodSeconds: 20
             timeoutSeconds: 3
           resources:
@@ -234,6 +256,10 @@ spec:
         - name: datasources
           configMap:
             name: grafana-datasources
+        - name: pki
+          secret:
+            secretName: grafana-pki
+            defaultMode: 0440
 ---
 apiVersion: v1
 kind: Service

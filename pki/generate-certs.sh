@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =====================================================================================
-# CA privada do grupo + um certificado por componente (mTLS interno e TLS do RabbitMQ)
+# CA privada do grupo + um certificado por componente
+# (mTLS interno, TLS do RabbitMQ e HTTPS do Prometheus e do Grafana)
 #
 # Uso:   ./pki/generate-certs.sh            (gera só o que ainda não existe)
 #        ./pki/generate-certs.sh --force    (apaga pki/out e gera tudo de novo, CA incluída)
@@ -12,7 +13,7 @@
 # Saída (pki/out/, ignorada pelo Git):
 #   ca/ca.crt, ca/ca.key                         CA privada (a chave da CA nunca sai desta máquina)
 #   truststore.p12                               só o certificado da CA (para todos os componentes Java)
-#   <componente>/<componente>.crt|.key           certificado e chave em PEM (RabbitMQ, Prometheus, ...)
+#   <componente>/<componente>.crt|.key           certificado e chave em PEM (RabbitMQ, Prometheus, Grafana, ...)
 #   <componente>/keystore.p12                    chave + certificado + cadeia (só serviços Java)
 # =====================================================================================
 set -euo pipefail
@@ -26,6 +27,7 @@ LEAF_DAYS=365     # 1 ano
 K8S_NAMESPACE="${K8S_NAMESPACE:-sidis}"
 
 # Componentes: nome | papel (both = servidor e cliente mTLS, server = só servidor TLS, client = só cliente mTLS)
+# O Prometheus é "both": servidor HTTPS (UI/API) e cliente mTLS (scrape dos serviços Java).
 COMPONENTS=(
   "api-gateway|both"
   "aircraft-service|both"
@@ -34,8 +36,12 @@ COMPONENTS=(
   "maintenance-service|both"
   "route-service|both"
   "rabbitmq|server"
-  "prometheus|client"
+  "prometheus|both"
+  "grafana|server"
 )
+
+# Componentes que usam só os PEM (sem keystore.p12), mesmo que o papel seja "both"
+PEM_ONLY=" rabbitmq prometheus grafana "
 
 # Nº de réplicas no docker-compose (nomes dos contentores <nome>-1..N entram nos SANs)
 MAX_REPLICAS=3
@@ -144,15 +150,17 @@ for entry in "${COMPONENTS[@]}"; do
     -in "$dir/$name.csr" -CA "$OUT_DIR/ca/ca.crt" -CAkey "$OUT_DIR/ca/ca.key" \
     -CAcreateserial -extfile "$ext_file" -out "$dir/$name.crt" 2>/dev/null
 
-  # Keystore PKCS12 (chave + certificado + CA) só para os serviços Java (RabbitMQ e Prometheus usam os PEM)
-  if [[ "$role" == "both" ]]; then
+  # Keystore PKCS12 (chave + certificado + CA) só para os serviços Java (RabbitMQ, Prometheus e Grafana usam os PEM)
+  if [[ "$role" == "both" && "$PEM_ONLY" != *" $name "* ]]; then
     openssl pkcs12 -export -name "$name" \
       -inkey "$dir/$name.key" -in "$dir/$name.crt" -certfile "$OUT_DIR/ca/ca.crt" \
       -passout "pass:$PKI_STORE_PASSWORD" -out "$dir/keystore.p12"
   fi
 
-  # RabbitMQ e Prometheus correm com outro utilizador dentro do contentor e leem a chave PEM montada
-  [[ "$role" != "both" ]] && chmod 644 "$dir/$name.key"
+  # RabbitMQ, Prometheus e Grafana correm com outro utilizador dentro do contentor e leem a chave PEM montada
+  if [[ "$PEM_ONLY" == *" $name "* ]]; then
+    chmod 644 "$dir/$name.key"
+  fi
 
   rm -f "$dir/$name.csr" "$ext_file"
 done

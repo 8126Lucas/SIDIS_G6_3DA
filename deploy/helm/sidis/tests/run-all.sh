@@ -14,9 +14,15 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 
 declare -A OPT
 for a in "$@"; do
-  case "$a" in
-    --postman|--java|--resilience|--sentinel|--hpa|--rolling|--canary) OPT[${a#--}]=1 ;;    *) echo "Opção desconhecida: $a"; exit 2 ;;
-  esac
+    case "$a" in
+      --postman|--java|--resilience|--sentinel|--hpa|--rolling|--canary)
+        OPT[${a#--}]=1
+        ;;
+      *)
+        echo "Opção desconhecida: $a"
+        exit 2
+        ;;
+    esac
 done
 
 RUN=(smoke-test.sh test-replicas.sh test-ingress.sh)

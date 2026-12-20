@@ -163,18 +163,46 @@ except Exception:
 }
 
 # prom_snapshot <query> <etiqueta>
+# Imprime "<valor da etiqueta> <valor>" por série. Em caso de erro escreve a causa em stderr
+# e devolve 1, em vez de falhar em silêncio.
 prom_snapshot() {
-  curl -s --max-time 20 \
-    http://localhost:9090/api/v1/query \
-    --data-urlencode "query=$1" 2>/dev/null |
-    python3 -c '
+  local ca="$REPO_ROOT/pki/out/ca/ca.crt" out
+
+  if [ ! -f "$ca" ]; then
+    echo "ERRO prom_snapshot: falta $ca (correr: bash pki/generate-certs.sh)" >&2
+    return 1
+  fi
+
+  out=$(curl -sS --fail --cacert "$ca" --max-time 20 \
+    https://localhost:9090/api/v1/query \
+    --data-urlencode "query=$1") || {
+    echo "ERRO prom_snapshot: pedido a https://localhost:9090 falhou (port-forward ativo? CA/certificado válidos?)" >&2
+    return 1
+  }
+
+  printf '%s' "$out" | python3 -c '
 import sys, json
+
 label = sys.argv[1]
+
+def fail(msg):
+    sys.stderr.write("ERRO prom_snapshot: " + msg + "\n")
+    sys.exit(1)
+
 try:
-    for x in json.load(sys.stdin)["data"]["result"]:
-        print(x["metric"].get(label, "?"), x["value"][1])
-except Exception:
-    pass
+    data = json.load(sys.stdin)
+except Exception as exc:
+    fail("resposta não é JSON válido (" + str(exc) + ")")
+
+if data.get("status") != "success":
+    fail("Prometheus devolveu " + str(data.get("status")) + ": " + str(data.get("error", "?")))
+
+result = data.get("data", {}).get("result", [])
+if not result:
+    fail("a query não devolveu séries (o Prometheus já recolheu métricas destes pods?)")
+
+for x in result:
+    print(x["metric"].get(label, "?"), x["value"][1])
 ' "$2"
 }
 
