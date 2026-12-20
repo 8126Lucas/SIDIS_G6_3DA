@@ -1,5 +1,6 @@
 package com.sidis.aircraftservice.infrastructure.mtls;
 
+import io.micrometer.observation.ObservationRegistry;
 import com.sidis.aircraftservice.infrastructure.grpc.BearerTokenClientInterceptor;
 import com.sidis.aircraftservice.infrastructure.grpc.EurekaGrpcChannelManager;
 import com.sidis.aircraftservice.infrastructure.grpc.GrpcServerLifecycle;
@@ -78,7 +79,7 @@ class MtlsGrpcTest {
 
         port = freePort();
         server = new GrpcServerLifecycle(port, List.of(new FixedAircraftService()),
-                new JwtGrpcServerInterceptor(decoder), sslBundles, BUNDLE);
+                new JwtGrpcServerInterceptor(decoder), sslBundles, BUNDLE, ObservationRegistry.NOOP);
         server.start();
     }
 
@@ -99,7 +100,7 @@ class MtlsGrpcTest {
                 "aircraft-1", SERVICE_ID, "localhost", 8081, true, Map.of("grpc.port", String.valueOf(port)))));
 
         channelManager = new EurekaGrpcChannelManager(discovery, new BearerTokenClientInterceptor(tokens),
-                sslBundles, BUNDLE);
+                sslBundles, BUNDLE, ObservationRegistry.NOOP);
 
         AircraftResponse response = AircraftGrpcServiceGrpc.newBlockingStub(channelManager.getChannel(SERVICE_ID))
                 .withDeadlineAfter(10, TimeUnit.SECONDS)
@@ -121,7 +122,7 @@ class MtlsGrpcTest {
                 "aircraft-1", SERVICE_ID, "localhost", 8081, true, Map.of("grpc.port", String.valueOf(port)))));
 
         channelManager = new EurekaGrpcChannelManager(discovery, new BearerTokenClientInterceptor(tokens),
-                new DefaultSslBundleRegistry(BUNDLE, clientBundle), BUNDLE);
+                new DefaultSslBundleRegistry(BUNDLE, clientBundle), BUNDLE, ObservationRegistry.NOOP);
 
         var stub = AircraftGrpcServiceGrpc.newBlockingStub(channelManager.getChannel(SERVICE_ID))
                 .withDeadlineAfter(10, TimeUnit.SECONDS);

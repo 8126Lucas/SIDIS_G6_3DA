@@ -1,5 +1,6 @@
 package com.sidis.maintenanceservice.infrastructure.mtls;
 
+import io.micrometer.observation.ObservationRegistry;
 import com.sidis.grpc.aircraft.AircraftGrpcServiceGrpc;
 import com.sidis.grpc.aircraft.AircraftResponse;
 import com.sidis.grpc.aircraft.GetAircraftByRegistrationRequest;
@@ -67,7 +68,7 @@ class MtlsGrpcClientTest {
                 "aircraft-1", SERVICE_ID, "localhost", 8081, true, Map.of("grpc.port", String.valueOf(port)))));
 
         channelManager = new EurekaGrpcChannelManager(discovery, new BearerTokenClientInterceptor(tokens),
-                new DefaultSslBundleRegistry(BUNDLE, bundle), BUNDLE);
+                new DefaultSslBundleRegistry(BUNDLE, bundle), BUNDLE, ObservationRegistry.NOOP);
     }
 
     @AfterEach

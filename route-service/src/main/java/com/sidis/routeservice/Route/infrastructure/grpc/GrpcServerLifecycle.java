@@ -6,6 +6,8 @@ import io.grpc.ServerCredentials;
 import io.grpc.TlsServerCredentials;
 import io.grpc.ServerInterceptors;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import io.micrometer.core.instrument.binder.grpc.ObservationGrpcServerInterceptor;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,6 +29,7 @@ public class GrpcServerLifecycle implements SmartLifecycle {
     private final List<BindableService> grpcServices;
     private final JwtGrpcServerInterceptor jwtInterceptor;
     private final SslBundle tlsBundle;
+    private final ObservationGrpcServerInterceptor observationInterceptor;
     private Server server;
     private volatile boolean running = false;
 
@@ -35,8 +38,11 @@ public class GrpcServerLifecycle implements SmartLifecycle {
             List<BindableService> grpcServices,
             JwtGrpcServerInterceptor jwtInterceptor,
             SslBundles sslBundles,
-            @Value("${aisafe.mtls.bundle:}") String mtlsBundle) {
+            @Value("${aisafe.mtls.bundle:}") String mtlsBundle,
+            ObservationRegistry observationRegistry) {
         this.port = port;
+        // Tracing (#60): lê o traceparent dos metadados e abre o span de servidor da chamada
+        this.observationInterceptor = new ObservationGrpcServerInterceptor(observationRegistry);
         this.grpcServices = grpcServices;
         this.jwtInterceptor = jwtInterceptor;
         // Perfil "mtls": TLS com certificado de cliente obrigatório (CA privada); sem ele, texto simples
@@ -58,7 +64,8 @@ public class GrpcServerLifecycle implements SmartLifecycle {
                     ? NettyServerBuilder.forPort(port, mtlsCredentials())
                     : NettyServerBuilder.forPort(port);
             for (BindableService service : grpcServices) {
-                builder.addService(ServerInterceptors.intercept(service, jwtInterceptor));
+                // o último interceptor corre primeiro: o span cobre também a validação do JWT
+                builder.addService(ServerInterceptors.intercept(service, jwtInterceptor, observationInterceptor));
             }
             server = builder.build().start();
             running = true;

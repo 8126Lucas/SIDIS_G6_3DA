@@ -10,6 +10,7 @@ data:
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: {{ printf "%s,%s" .Values.config.eurekaUrl1 .Values.config.eurekaUrl2 | quote }}
   SPRING_RABBITMQ_ADDRESSES: {{ .Values.config.rabbitmqAddresses | quote }}
   KEYCLOAK_ISSUER_URI: {{ .Values.config.keycloakIssuerUri | quote }}
+  OTLP_TRACING_ENDPOINT: "http://jaeger:4318/v1/traces"
   MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
   MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,prometheus"
   EUREKA_INSTANCE_LEASE_RENEWAL_INTERVAL_IN_SECONDS: "10"
