@@ -82,7 +82,6 @@ This repository implements automated workflows via GitHub Actions:
 - **Keycloak in dev mode:** single instance, embedded store, HTTP; changes made in the admin console are lost on restart.
 - **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape.
 - **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services would register by pod IP, which is not in the certificates.
-- **gRPC between PCs:** `docker-compose.yml` does not publish the gRPC ports (`10081`, `10131`), so gRPC calls to an instance on another PC cannot connect.
 - **Old secrets in the Git history:** removed from the code in #59 but not from old commits; never reuse those values.
 - **Projection errors:** a RabbitMQ event that cannot be projected into Redis is redelivered forever (no dead-letter queue).
 - **Clustering:** the Redis containers are not started in cluster mode and the three RabbitMQ nodes are independent brokers.

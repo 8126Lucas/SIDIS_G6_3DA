@@ -1,6 +1,7 @@
 package com.sidis.maintenanceservice.SecurityTest;
 
 import com.sidis.maintenanceservice.MaintenanceRecordController;
+import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.security.JwtDecoderConfig;
 import com.sidis.maintenanceservice.infrastructure.security.MaintenanceSecurityConfig;
 import com.sidis.maintenanceservice.application.AddMaintenanceRecordUseCase;
@@ -56,7 +57,7 @@ class MaintenanceJwtSecurityTest {
     @MockBean
     private AddMaintenanceRecordUseCase addMaintenanceRecordUseCase;
     @MockBean
-    private AircraftRestClientService aircraftRestClientService;
+    private AircraftClient aircraftClient;
     @MockBean
     private MaintenanceTemplateSearchService maintenanceTemplateSearchService;
     @MockBean

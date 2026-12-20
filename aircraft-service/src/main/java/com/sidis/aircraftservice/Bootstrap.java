@@ -4,12 +4,16 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sidis.aircraftservice.Aircraft.domain.*;
 import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftEventJpaRepository;
+import com.sidis.aircraftservice.Aircraft.infrastructure.AircraftQueryRepository;
 import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModel;
+import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftModelRedis;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecs;
 import com.sidis.aircraftservice.AircraftCatalog.domain.AircraftSpecsRedis;
 import com.sidis.aircraftservice.AircraftCatalog.infrastructure.AircraftModelCommandRepository;
+import com.sidis.aircraftservice.AircraftCatalog.infrastructure.AircraftModelQueryRepository;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftModelSyncEvent;
+import com.sidis.aircraftservice.infrastructure.messaging.AircraftRedisProjector;
 import com.sidis.aircraftservice.infrastructure.messaging.AircraftSyncEvent;
 import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import org.slf4j.Logger;
@@ -17,55 +21,164 @@ import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Component
 public class Bootstrap implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(Bootstrap.class);
     private final AircraftModelCommandRepository aircraftModelRepository;
+    private final AircraftModelQueryRepository aircraftModelQueryRepository;
+    private final AircraftQueryRepository aircraftQueryRepository;
+    private final AircraftRedisProjector aircraftRedisProjector;
     private final EventStoreImpl eventStore;
     private final AircraftEventJpaRepository eventRepository;
     private final ObjectMapper objectMapper;
     private final RabbitTemplate rabbitTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     public Bootstrap(AircraftModelCommandRepository aircraftModelRepository,
+                     AircraftModelQueryRepository aircraftModelQueryRepository,
+                     AircraftQueryRepository aircraftQueryRepository,
+                     AircraftRedisProjector aircraftRedisProjector,
                      EventStoreImpl eventStore,
                      AircraftEventJpaRepository eventRepository,
                      ObjectMapper objectMapper,
-                     RabbitTemplate rabbitTemplate) {
+                     RabbitTemplate rabbitTemplate,
+                     JdbcTemplate jdbcTemplate) {
         this.aircraftModelRepository = aircraftModelRepository;
+        this.aircraftModelQueryRepository = aircraftModelQueryRepository;
+        this.aircraftQueryRepository = aircraftQueryRepository;
+        this.aircraftRedisProjector = aircraftRedisProjector;
         this.eventStore = eventStore;
         this.eventRepository = eventRepository;
         this.objectMapper = objectMapper;
         this.rabbitTemplate = rabbitTemplate;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (aircraftModelRepository.count() == 0) seedAircraftModels();
-        if (eventRepository.count() == 0) seedAircraft();
-        republishModels();
-    }
-    
-    private void republishModels() {
-        List<AircraftModel> models = aircraftModelRepository.findAll();
-        for (AircraftModel model : models) {
-            AircraftSpecsRedis specs = new AircraftSpecsRedis(
-                    model.getAircraftModelSpecs().getFuelCapacity(),
-                    model.getAircraftModelSpecs().getMaximumRange(),
-                    model.getAircraftModelSpecs().getCruisingSpeed(),
-                    model.getAircraftModelSpecs().getStandardSeatingCapacity());
-            rabbitTemplate.convertAndSend(RabbitMQConfig.MODEL_EXCHANGE_NAME,
-                    "aircraftmodel.event.created",
-                    new AircraftModelSyncEvent(model.getModelName(), model.getModelImage(),
-                            model.getManufacturer(), specs));
+        jdbcTemplate.execute("SELECT pg_advisory_xact_lock(8081001)");
+
+        boolean seededModels = false;
+        boolean seededAircraft = false;
+
+        if (aircraftModelRepository.count() == 0) {
+            seedAircraftModels();
+            seededModels = true;
         }
-        log.info("Republished {} models", models.size());
+        if (eventRepository.count() == 0) {
+            seedAircraft();
+            seededAircraft = true;
+        }
+
+        List<AircraftModelSyncEvent> allModelEvents = buildModelSyncEvents();
+
+        if (aircraftModelQueryRepository.count() == 0) {
+            syncModelsToLocalRedis(allModelEvents);
+        }
+        if (aircraftQueryRepository.count() == 0) {
+            aircraftRedisProjector.rebuildFromEventStore();
+        }
+
+        List<AircraftModelSyncEvent> modelEventsToPublish = seededModels ? allModelEvents : List.of();
+        List<AircraftSyncEvent> aircraftEventsToPublish = seededAircraft ? buildAircraftSyncEvents() : List.of();
+
+        if (!modelEventsToPublish.isEmpty() || !aircraftEventsToPublish.isEmpty()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publishModels(modelEventsToPublish);
+                    publishAircraft(aircraftEventsToPublish);
+                }
+            });
+        }
+    }
+
+    private List<AircraftModelSyncEvent> buildModelSyncEvents() {
+        return aircraftModelRepository.findAll().stream()
+                .map(model -> {
+                    AircraftSpecsRedis specs = new AircraftSpecsRedis(
+                            model.getAircraftModelSpecs().getFuelCapacity(),
+                            model.getAircraftModelSpecs().getMaximumRange(),
+                            model.getAircraftModelSpecs().getCruisingSpeed(),
+                            model.getAircraftModelSpecs().getStandardSeatingCapacity());
+                    List<String> images = model.getModelImage() == null
+                            ? List.of()
+                            : new ArrayList<>(model.getModelImage());
+                    return new AircraftModelSyncEvent(
+                            model.getModelName(),
+                            images,
+                            model.getManufacturer(),
+                            specs);
+                })
+                .toList();
+    }
+
+    private List<AircraftSyncEvent> buildAircraftSyncEvents() {
+        Map<String, List<AircraftEvent>> streamsByAircraft = eventRepository
+                .findAllByOrderByAggregateIdAscVersionAsc()
+                .stream()
+                .collect(Collectors.groupingBy(AircraftEvent::getAggregateId));
+
+        return streamsByAircraft.values().stream()
+                .map(Aircraft::rehydrate)
+                .map(aircraft -> new AircraftSyncEvent(
+                        aircraft.getRegistrationNumber(),
+                        aircraft.getModel().getModelName(),
+                        aircraft.getStatus().name(),
+                        aircraft.getManufacturingDate(),
+                        aircraft.getTotalOperationalHours(),
+                        aircraft.getTotalFlightHours(),
+                        aircraft.getMeanRange(),
+                        aircraft.getFeatures() == null ? List.of() : new ArrayList<>(aircraft.getFeatures())))
+                .toList();
+    }
+
+    private void syncModelsToLocalRedis(List<AircraftModelSyncEvent> events) {
+        for (AircraftModelSyncEvent event : events) {
+            AircraftModelRedis modelRedis = aircraftModelQueryRepository.findByModelName(event.modelName())
+                    .orElseGet(AircraftModelRedis::new);
+            modelRedis.changeModelName(event.modelName());
+            modelRedis.changeManufacturer(event.manufacturer());
+            modelRedis.changeAircraftModelSpecs(event.aircraftModelSpecs());
+            modelRedis.changeModelImage(event.modelImage());
+            aircraftModelQueryRepository.save(modelRedis);
+        }
+        log.info("Synchronized {} models to local Redis", events.size());
+    }
+
+    private void publishModels(List<AircraftModelSyncEvent> events) {
+        for (AircraftModelSyncEvent event : events) {
+            rabbitTemplate.convertAndSend(
+                    RabbitMQConfig.MODEL_EXCHANGE_NAME,
+                    "aircraftmodel.event.created",
+                    event);
+        }
+        if (!events.isEmpty()) {
+            log.info("Published {} model events after commit", events.size());
+        }
+    }
+
+    private void publishAircraft(List<AircraftSyncEvent> events) {
+        for (AircraftSyncEvent event : events) {
+            rabbitTemplate.convertAndSend(
+                    RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME,
+                    "aircraft.event.created",
+                    event);
+        }
+        if (!events.isEmpty()) {
+            log.info("Published {} aircraft events after commit", events.size());
+        }
     }
 
 
@@ -180,8 +293,7 @@ public class Bootstrap implements ApplicationRunner {
                         LocalDate.of(2023, 6, 1), LocalDate.of(2026, 6, 1)))
                 .installComponent(new InstalledComponent(
                         "CFM56-7B-001", "CFM56-7B", "ACTIVE"))
-                .retireAircraft()
-                .publishSyncEvent();
+                .retireAircraft();
 
         new AircraftHistorySimulator("D-ABXA", b737, LocalDate.of(2016, 2, 18), 18500.0, 14200.0)
                 .configureSeating(new SeatingPack(189, "3-3"))
@@ -191,8 +303,7 @@ public class Bootstrap implements ApplicationRunner {
                         LocalDate.of(2021, 1, 10), LocalDate.of(2024, 1, 10)))
                 .installComponent(new InstalledComponent(
                         "CFM56-7B-002", "CFM56-7B", "ACTIVE"))
-                .activateAircraft()
-                .publishSyncEvent();
+                .activateAircraft();
 
 
         AircraftModel a320 = aircraftModelRepository
@@ -200,8 +311,7 @@ public class Bootstrap implements ApplicationRunner {
                 .orElseThrow();
 
         new AircraftHistorySimulator("TEST-002", a320, LocalDate.of(2022, 1, 1), 1000.0, 800.0)
-                .configureSeating(new SeatingPack(180, "3-3"))
-                .publishSyncEvent();
+                .configureSeating(new SeatingPack(180, "3-3"));
 
         new AircraftHistorySimulator("F-HXKA", a320, LocalDate.of(2020, 9, 5), 8200.0, 6100.0)
                 .configureSeating(new SeatingPack(180, "3-3"))
@@ -213,8 +323,7 @@ public class Bootstrap implements ApplicationRunner {
                         LocalDate.of(2022, 4, 12),
                         LocalDate.of(2025, 4, 12)))
                 .installComponent(new InstalledComponent("LEAP-1A-001", "LEAP-1A", "ACTIVE"))
-                .sendToMaintenance()
-                .publishSyncEvent();
+                .sendToMaintenance();
 
         AircraftModel a321 = aircraftModelRepository
                 .findByModelName("A321neo")
@@ -229,16 +338,14 @@ public class Bootstrap implements ApplicationRunner {
                         "SAFETY",
                         LocalDate.of(2022, 4, 12),
                         LocalDate.of(2025, 4, 12)))
-                .installComponent(new InstalledComponent("PW1100G-001", "PW1100G", "ACTIVE"))
-                .publishSyncEvent();
+                .installComponent(new InstalledComponent("PW1100G-001", "PW1100G", "ACTIVE"));
 
         AircraftModel b787 = aircraftModelRepository
                 .findByModelName("787-9 Dreamliner")
                 .orElseThrow();
 
         new AircraftHistorySimulator("TEST-003", b787, LocalDate.of(2022, 1, 1), 1000.0, 800.0)
-                .configureSeating(new SeatingPack(300, "3-3-3"))
-                .publishSyncEvent();
+                .configureSeating(new SeatingPack(300, "3-3-3"));
 
         new AircraftHistorySimulator("N789DL", b787, LocalDate.of(2019, 7, 30), 6000.0, 4500.0)
                 .configureSeating(new SeatingPack(296, "3-3-3"))
@@ -249,15 +356,13 @@ public class Bootstrap implements ApplicationRunner {
                         "OPERATIONAL",
                         LocalDate.of(2020, 5, 1),
                         LocalDate.of(2025, 5, 1)))
-                .installComponent(new InstalledComponent("GEnx-1B-001", "GEnx-1B", "ACTIVE"))
-                .publishSyncEvent();
+                .installComponent(new InstalledComponent("GEnx-1B-001", "GEnx-1B", "ACTIVE"));
 
         AircraftModel e195 = aircraftModelRepository
                 .findByModelName("E195-E2")
                 .orElseThrow();
 
-        new AircraftHistorySimulator("TEST-001", e195, LocalDate.of(2022, 1, 1), 1000.0, 800.0)
-                .publishSyncEvent();
+        new AircraftHistorySimulator("TEST-001", e195, LocalDate.of(2022, 1, 1), 1000.0, 800.0);
 
         new AircraftHistorySimulator("PR-EMJ", e195, LocalDate.of(2022, 3, 11), 3200.0, 2100.0)
                 .configureSeating(new SeatingPack(132, "2-2"))
@@ -269,8 +374,7 @@ public class Bootstrap implements ApplicationRunner {
                         LocalDate.of(2020, 5, 1),
                         LocalDate.of(2025, 5, 1)))
                 .installComponent(new InstalledComponent("PW1900G-001", "PW1900G", "ACTIVE"))
-                .sendAircraftInFlight()
-                .publishSyncEvent();
+                .sendAircraftInFlight();
 
         log.info("Finished seeding complete Aircraft Event Streams");
     }
@@ -290,7 +394,7 @@ public class Bootstrap implements ApplicationRunner {
             this.mfgDate = mfgDate;
             this.totalOpHours = opHours;
             this.totalFlightHours = flightHours;
-            
+
             Map<String, Object> payload = new HashMap<>();
             payload.put("model", model);
             payload.put("manufacturingDate", mfgDate.toString());
@@ -361,35 +465,6 @@ public class Bootstrap implements ApplicationRunner {
                 return this;
             } catch (JsonProcessingException e) {
                 throw new RuntimeException("Falha ao serializar evento " + eventType + " no Bootstrap", e);
-            }
-        }
-
-        public void publishSyncEvent() {
-            AircraftSyncEvent syncEvent = new AircraftSyncEvent(
-                    registration, model.getModelName(), currentStatus, mfgDate,
-                    totalOpHours, totalFlightHours, 0.0, List.of()
-            );
-            rabbitTemplate.convertAndSend(RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME, "aircraft.event.created", syncEvent);
-        }
-
-        private void appendCreationEvent(String registration, AircraftModel model, LocalDate mfgDate, Double opHours, Double flightHours) {
-            Map<String, Object> eventPayload = new HashMap<>();
-            eventPayload.put("model", model);
-            eventPayload.put("manufacturingDate", mfgDate.toString());
-            eventPayload.put("totalOperationalHours", opHours);
-            eventPayload.put("totalFlightHours", flightHours);
-            eventPayload.put("meanRange", 0.0);
-            eventPayload.put("status", "INACTIVE");
-
-            try {
-                String payloadJson = objectMapper.writeValueAsString(eventPayload);
-                eventStore.append(registration, 1, "AircraftRegistered", payloadJson);
-                AircraftSyncEvent syncEvent = new AircraftSyncEvent(
-                        registration, model.getModelName(), "INACTIVE", mfgDate, opHours, flightHours, 0.0, List.of()
-                );
-                rabbitTemplate.convertAndSend(RabbitMQConfig.AIRCRAFT_EXCHANGE_NAME, "aircraft.event.created", syncEvent);
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to serialize Bootstrap aircraft: " + registration, e);
             }
         }
     }

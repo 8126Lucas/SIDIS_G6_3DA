@@ -70,20 +70,20 @@ Every business container also sets `SPRING_PROFILES_ACTIVE=docker,mtls` (gateway
 
 ### 4.1. Application
 
-| Component               | `spring.application.name` | Instance 1   | Instance 2          | Reserved range  | Protocol               |
-|:------------------------|:--------------------------|:-------------|:--------------------|:----------------|:-----------------------|
-| HAProxy                 | —                         | `443` (PC1)  | —                   | —               | TCP (TLS pass-through) |
-| Discovery Service       | `discovery-service`       | `8761` (PC1) | `8762` (PC3)        | `8761 - 8762`   | HTTP                   |
-| API Gateway             | `APIgateway`              | `7979` (PC1) | `7980` (PC4)        | `7979 - 7980`   | HTTPS (TLS)            |
-| Aircraft Service        | `aircraft-service`        | `8081` (PC2) | `8082` (PC5)        | `8081 - 8090`   | HTTPS + mTLS           |
-| Aircraft Service (gRPC) | `aircraft-service`        | `10081`      | — (via `grpc.port`) | `10081 - 10090` | gRPC over mTLS         |
-| Airport Service         | `airport-service`         | `8091` (PC3) | `8092` (PC4)        | `8091 - 8100`   | HTTPS + mTLS           |
-| Flight Service          | `flight-service`          | `8111` (PC4) | `8112` (PC5)        | `8111 - 8120`   | HTTPS + mTLS           |
-| Maintenance Service     | `maintenance-service`     | `8121` (PC2) | `8122` (PC3)        | `8121 - 8130`   | HTTPS + mTLS           |
-| Route Service           | `route-service`           | `8131` (PC4) | `8132` (PC5)        | `8131 - 8140`   | HTTPS + mTLS           |
-| Route Service (gRPC)    | `route-service`           | `10131`      | — (via `grpc.port`) | `10131 - 10140` | gRPC over mTLS         |
+| Component               | `spring.application.name` | Instance 1   | Instance 2   | Reserved range  | Protocol               |
+|:------------------------|:--------------------------|:-------------|:-------------|:----------------|:-----------------------|
+| HAProxy                 | —                         | `443` (PC1)  | —            | —               | TCP (TLS pass-through) |
+| Discovery Service       | `discovery-service`       | `8761` (PC1) | `8762` (PC3) | `8761 - 8762`   | HTTP                   |
+| API Gateway             | `APIgateway`              | `7979` (PC1) | `7980` (PC4) | `7979 - 7980`   | HTTPS (TLS)            |
+| Aircraft Service        | `aircraft-service`        | `8081` (PC2) | `8082` (PC5) | `8081 - 8090`   | HTTPS + mTLS           |
+| Aircraft Service (gRPC) | `aircraft-service`        | `10081`      | `10082`      | `10081 - 10090` | gRPC over mTLS         |
+| Airport Service         | `airport-service`         | `8091` (PC3) | `8092` (PC4) | `8091 - 8100`   | HTTPS + mTLS           |
+| Flight Service          | `flight-service`          | `8111` (PC4) | `8112` (PC5) | `8111 - 8120`   | HTTPS + mTLS           |
+| Maintenance Service     | `maintenance-service`     | `8121` (PC2) | `8122` (PC3) | `8121 - 8130`   | HTTPS + mTLS           |
+| Route Service           | `route-service`           | `8131` (PC4) | `8132` (PC5) | `8131 - 8140`   | HTTPS + mTLS           |
+| Route Service (gRPC)    | `route-service`           | `10131`      | `10132`      | `10131 - 10140` | gRPC over mTLS         |
 
-The services' HTTP ports are published on their PC, so they can also be reached directly; with the `mtls` profile the caller then needs a client certificate of the group's CA (otherwise the TLS handshake is refused, and plain `http://` gets `400`) and a valid Keycloak token (`401` without one). The standalone Netty gRPC servers listen on `grpc.server.port` (`10081` for `aircraft-service`, `10131` for `route-service`; `maintenance-service` also sets `10121` but only acts as a client) and publish it via `eureka.instance.metadata-map.grpc.port`. `docker-compose.yml` does not publish these gRPC ports nor set `GRPC_SERVER_PORT`, so a gRPC call to an instance on another PC cannot connect until the ports are added to the `ports:` of `aircraft-service-1/2` and `route-service-1/2`. The range `8101 - 8110` (old `auth-service`) is free.
+The services' HTTP ports are published on their PC, so they can also be reached directly; with the `mtls` profile the caller then needs a client certificate of the group's CA (otherwise the TLS handshake is refused, and plain `http://` gets `400`) and a valid Keycloak token (`401` without one). The standalone Netty gRPC servers listen on `grpc.server.port` (`10081` for `aircraft-service`, `10131` for `route-service`; `maintenance-service` also sets `10121` but only acts as a client) and publish it via `eureka.instance.metadata-map.grpc.port`. The range `8101 - 8110` (old `auth-service`) is free.
 
 ### 4.2. Infrastructure
 

@@ -1,0 +1,191 @@
+image:
+  registry: ""
+  tag: latest
+  pullPolicy: IfNotPresent
+
+config:
+  springProfile: "docker,mtls"
+  eurekaUrl1: http://discovery-node1:8761/eureka/
+  eurekaUrl2: http://discovery-node2:8762/eureka/
+  keycloakIssuerUri: http://keycloak:8180/realms/aisafe
+  keycloakHostname: http://keycloak:8180
+  rabbitmqAddresses: rabbitmq:5671
+
+defaults:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 150m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+# Serviços de negócio + gateway
+#   port      : porta HTTP(S) do serviço (a mesma em todas as réplicas)
+#   grpc      : true => expõe também a porta gRPC (port + 2000)
+#   scheme    : HTTP (omissão) ou HTTPS. Usado nas probes httpGet e na anotação de scrape do Prometheus
+#   probe     : tcp => probes tcpSocket. Os serviços de negócio exigem certificado cliente (mTLS,
+#               client-auth=need) e o kubelet não tem um, por isso não podem usar httpGet
+#   db, redis : base de dados PostgreSQL e instância Redis do serviço
+#   secretKey : chave do client secret do Keycloak (em secrets.application)
+#   pkiSecret : Secret com keystore/truststore (omissão: <nome>-pki)
+services:
+  aircraft-service:
+    port: 8081
+    grpc: true
+    scheme: HTTPS
+    probe: tcp
+    db: aircraft_db
+    redis: aircraft
+    secretKey: AIRCRAFT_SERVICE_CLIENT_SECRET
+  airport-service:
+    port: 8091
+    scheme: HTTPS
+    probe: tcp
+    db: airport_db
+    redis: airport
+    secretKey: AIRPORT_SERVICE_CLIENT_SECRET
+  flight-service:
+    port: 8111
+    scheme: HTTPS
+    probe: tcp
+    db: flight_db
+    redis: flight
+    secretKey: FLIGHT_SERVICE_CLIENT_SECRET
+    replicas: 4
+  maintenance-service: # hpa vai ser no maintenance - por logica meti no gateway tambem
+    port: 8121
+    scheme: HTTPS
+    probe: tcp
+    db: maintenance_db
+    redis: maintenance
+    secretKey: MAINTENANCE_SERVICE_CLIENT_SECRET
+    resources:
+      requests:
+        cpu: 200m
+        memory: 384Mi
+      limits:
+        cpu: 1000m
+        memory: 768Mi
+    autoscaling:
+      enabled: true
+  route-service:
+    port: 8131
+    grpc: true
+    scheme: HTTPS
+    probe: tcp
+    db: route_db
+    redis: route
+    secretKey: ROUTE_SERVICE_CLIENT_SECRET
+  api-gateway:
+    port: 7979
+    image: apigateway
+    scheme: HTTPS
+    autoscaling:
+      enabled: true
+    pkiSecret: api-gateway-pki
+
+discovery:
+  nodes:
+    node1: 8761
+    node2: 8762
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+postgresql:
+  image: postgres:15-alpine
+  storage: 1Gi
+  databases:
+    - aircraft_db
+    - airport_db
+    - flight_db
+    - maintenance_db
+    - route_db
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+redis:
+  image: redis:7-alpine
+  instances:
+    - aircraft
+    - airport
+    - flight
+    - maintenance
+    - route
+  replicas: 3
+  enforceReplicaCount: true
+  sentinel:
+    replicas: 3
+    quorum: 2
+  storage: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+rabbitmq:
+  image: rabbitmq:3.12-management-alpine
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+keycloak:
+  image: quay.io/keycloak/keycloak:26.0.7
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+monitoring:
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  grafana:
+    image: grafana/grafana:11.2.0
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 384Mi
+
+ingress:
+  enabled: true
+  apiVersion: traefik.io/v1alpha1
+  entryPoint: websecure
+  hosts:
+    gateway1: gateway.localhost
+
+canary:
+  flight-service:
+    enabled: false
+    replicas: 1
+    tag: v2 #no ci/cd seria pelo sha

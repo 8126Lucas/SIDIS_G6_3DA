@@ -3,8 +3,8 @@ package com.sidis.maintenanceservice.ControllerTest;
 import com.sidis.maintenanceservice.MaintenanceRecordController;
 import com.sidis.maintenanceservice.application.*;
 import com.sidis.maintenanceservice.exceptions.GlobalExceptionHandler;
+import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClientDTO;
-import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
 import com.sidis.maintenanceservice.infrastructure.client.PeerForwarder;
 
 import org.junit.jupiter.api.Test;
@@ -40,7 +40,7 @@ class MaintenanceRecordControllerTest {
     private AddMaintenanceRecordUseCase addMaintenanceRecordUseCase;
 
     @MockBean
-    private AircraftRestClientService aircraftClient;
+    private AircraftClient aircraftClient;
 
     @MockBean
     private MaintenanceTemplateSearchService maintenanceTemplateSearchService;

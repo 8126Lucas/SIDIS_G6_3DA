@@ -5,7 +5,7 @@ import com.sidis.maintenanceservice.exceptions.DomainException;
 import com.sidis.maintenanceservice.infrastructure.MaintenanceRecordCommandRepository;
 import com.sidis.maintenanceservice.UseCase;
 import com.sidis.maintenanceservice.infrastructure.MaintenanceTemplateCommandRepository;
-import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
+import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.messaging.MaintenanceRecordSyncEvent;
 import com.sidis.maintenanceservice.infrastructure.messaging.RabbitMQConfig;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -29,12 +29,12 @@ import java.util.List;
 public class AddMaintenanceRecordUseCase {
     private final MaintenanceRecordCommandRepository maintenanceRecordRepository;
     private final MaintenanceTemplateCommandRepository maintenanceTemplateCommandRepository;
-    private final AircraftRestClientService aircraftClient;
+    private final AircraftClient aircraftClient;
     private final RabbitTemplate rabbitTemplate;
 
     public AddMaintenanceRecordUseCase(MaintenanceRecordCommandRepository maintenanceRecordRepository,
                                        MaintenanceTemplateCommandRepository maintenanceTemplateCommandRepository,
-                                       AircraftRestClientService aircraftClient,
+                                       AircraftClient aircraftClient,
                                        RabbitTemplate rabbitTemplate) {
         this.maintenanceRecordRepository = maintenanceRecordRepository;
         this.maintenanceTemplateCommandRepository = maintenanceTemplateCommandRepository;

@@ -1,13 +1,19 @@
 package com.sidis.aircraftservice.Aircraft.domain;
 
-public class SeatingPack {
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
+public class SeatingPack {
     private Integer seatingCapacity;
     private String seatingOrientation;
 
     protected SeatingPack() {}
 
-    public SeatingPack(Integer seatingCapacity, String seatingOrientation) {
+    @JsonCreator
+    public SeatingPack(
+            @JsonProperty("seatingCapacity") Integer seatingCapacity,
+            @JsonProperty("seatingOrientation") String seatingOrientation
+    ) {
         this.seatingCapacity = seatingCapacity;
         this.seatingOrientation = seatingOrientation;
     }
