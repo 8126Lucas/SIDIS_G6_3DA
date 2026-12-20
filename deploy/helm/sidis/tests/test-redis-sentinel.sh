@@ -48,7 +48,29 @@ master_pod() {
   esac
 }
 
-count_lines() { grep -cx "$1" || true; }
+# Conta as entradas cujo valor de "flags" é exatamente $1 (stdin: output --raw do Sentinel).
+# "slave" / "sentinel" = saudável; "s_down,slave", "o_down,sentinel", etc. não contam.
+# (Não se usa grep em "slave": o valor também aparece em "role-reported" e contaria o dobro.)
+count_flags() {
+  awk -v want="$1" '
+    { sub(/\r$/, "") }
+    $0 == "flags" { getline; sub(/\r$/, ""); if ($0 == want) n++ }
+    END { print n + 0 }'
+}
+
+healthy_replicas()  { sx --raw sentinel replicas "$MASTER"  | count_flags slave; }
+healthy_sentinels() { sx --raw sentinel sentinels "$MASTER" | count_flags sentinel; }
+
+# Espera até $1 (comando) devolver o valor $2, no máximo 20 x 3 s; imprime o último valor.
+wait_for_value() {
+  local cmd="$1" want="$2" val=""
+  for _ in $(seq 1 20); do
+    val=$($cmd)
+    [ "$val" = "$want" ] && break
+    sleep 3
+  done
+  echo "$val"
+}
 
 echo "Teste Redis Sentinel: instância '$INST' (master '$MASTER', serviço '$SVC')"
 
@@ -74,10 +96,8 @@ check "role do primary" master "$(rx "$MPOD" role | head -1)"
 quorum=$(sx sentinel ckquorum "$MASTER")
 case "$quorum" in OK*) ok "quorum alcançável ($quorum)" ;; *) fail "quorum alcançável ($quorum)" ;; esac
 
-check "réplicas conhecidas pelo Sentinel" "$REPLICAS_EXPECTED" \
-  "$(sx --raw sentinel replicas "$MASTER" | count_lines name)"
-check "outros Sentinels conhecidos" "$SENTINELS_OTHERS_EXPECTED" \
-  "$(sx --raw sentinel sentinels "$MASTER" | count_lines name)"
+check "réplicas saudáveis no Sentinel (flags=slave)" "$REPLICAS_EXPECTED" "$(healthy_replicas)"
+check "outros Sentinels saudáveis (flags=sentinel)" "$SENTINELS_OTHERS_EXPECTED" "$(healthy_sentinels)"
 check "réplicas ligadas ao primary" "$REPLICAS_EXPECTED" \
   "$(rx "$MPOD" info replication | tr -d '\r' | awk -F: '$1 == "connected_slaves" { print $2 }')"
 
@@ -194,8 +214,11 @@ for _ in $(seq 1 20); do
 done
 check "$OLD regressou como réplica" slave "$role"
 
-check "réplicas conhecidas pelo Sentinel" "$REPLICAS_EXPECTED" \
-  "$(sx --raw sentinel replicas "$MASTER" | count_lines name)"
+# O Sentinel pode demorar uns segundos a limpar o s_down do pod antigo: espera-se pela convergência.
+check "réplicas saudáveis no Sentinel (flags=slave)" "$REPLICAS_EXPECTED" \
+  "$(wait_for_value healthy_replicas "$REPLICAS_EXPECTED")"
+check "outros Sentinels saudáveis (flags=sentinel)" "$SENTINELS_OTHERS_EXPECTED" \
+  "$(wait_for_value healthy_sentinels "$SENTINELS_OTHERS_EXPECTED")"
 quorum=$(sx sentinel ckquorum "$MASTER")
 case "$quorum" in OK*) ok "quorum alcançável ($quorum)" ;; *) fail "quorum alcançável ($quorum)" ;; esac
 

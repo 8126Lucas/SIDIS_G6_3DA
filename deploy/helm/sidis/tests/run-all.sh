@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Corre os testes do cluster, um a um, e mostra um resumo no fim.
-# Por omissão: smoke-test, test-replicas e test-ingress.
-#
-# Uso: ./run-all.sh [--postman] [--java] [--resilience] [--hpa] [--rolling] [--canary]
+# Uso: ./run-all.sh [--postman] [--java] [--resilience] [--sentinel] [--hpa] [--rolling] [--canary]
 #   --postman     run-postman.sh (cria dados nas bases de dados)
 #   --java        run-java-tests.sh (modo http)
 #   --resilience  test-resilience.sh (apaga um pod do aircraft-service)
+#   --sentinel    test-redis-sentinel.sh (apaga o primary do Redis aircraft; precisa do ambiente completo)
 #   --hpa         test-hpa.sh (carga de CPU; cerca de 10 min)
 #   --rolling     test-rolling-update.sh (reinicia o maintenance-service)
 #   --canary      test-canary.sh (altera a versão do flight-service; cerca de 10 min)
@@ -17,8 +15,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 declare -A OPT
 for a in "$@"; do
   case "$a" in
-    --postman|--java|--resilience|--hpa|--rolling|--canary) OPT[${a#--}]=1 ;;
-    *) echo "Opção desconhecida: $a"; exit 2 ;;
+    --postman|--java|--resilience|--sentinel|--hpa|--rolling|--canary) OPT[${a#--}]=1 ;;    *) echo "Opção desconhecida: $a"; exit 2 ;;
   esac
 done
 
@@ -26,6 +23,7 @@ RUN=(smoke-test.sh test-replicas.sh test-ingress.sh)
 [ -n "${OPT[postman]:-}" ]    && RUN+=(run-postman.sh)
 [ -n "${OPT[java]:-}" ]       && RUN+=(run-java-tests.sh)
 [ -n "${OPT[resilience]:-}" ] && RUN+=(test-resilience.sh)
+[ -n "${OPT[sentinel]:-}" ]   && RUN+=(test-redis-sentinel.sh)
 [ -n "${OPT[hpa]:-}" ]        && RUN+=(test-hpa.sh)
 [ -n "${OPT[rolling]:-}" ]    && RUN+=(test-rolling-update.sh)
 [ -n "${OPT[canary]:-}" ]     && RUN+=(test-canary.sh)

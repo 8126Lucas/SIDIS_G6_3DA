@@ -135,7 +135,8 @@ spec:
                   --port 6379 \
                   --protected-mode no \
                   --appendonly yes \
-                  --dir /data
+                  --dir /data \
+                  --replica-announce-ip "$SELF_FQDN"
 
               else
 
@@ -148,6 +149,7 @@ spec:
                   --protected-mode no \
                   --appendonly yes \
                   --dir /data \
+                  --replica-announce-ip "$SELF_FQDN" \
                   --replicaof "$PRIMARY_HOST" 6379
 
               fi

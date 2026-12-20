@@ -1,6 +1,6 @@
 # Kubernetes Deployment (k3d + Helm)
 
-This document describes how the AISafe Flight Management System (SIDIS) runs on a local Kubernetes cluster. It replaces the five-PC `../../docker-compose.yml` layout described in [global-network-and-ports.md](global-network-and-ports.md) for local execution: the whole system runs on one machine, and the Kubernetes scheduler decides where each pod runs.
+This document describes how the AISafe Flight Management System (SIDIS) runs on a local Kubernetes cluster. It replaces the five-PC `../../docker-compose.yml` layout described in [global-network-and-ports.md](../../docs/global-network-and-ports.md) for local execution: the whole system runs on one machine, and the Kubernetes scheduler decides where each pod runs.
 
 The deployment is a single Helm chart in `../helm/sidis`. Installing it creates every component below, so the environment is reproducible with a few commands.
 
@@ -71,7 +71,8 @@ Memory: the full environment runs 14 application pods (4 of them `flight-service
 ```
 deploy/
 ├── README.md
-├── deployment.md
+├── docs/
+│   └── deployment.md
 └── helm/sidis/
     ├── Chart.yaml
     ├── values.yaml            # full environment (2 replicas)
@@ -114,7 +115,7 @@ deploy/
         └── NOTES.txt
 ```
 
-`files/realm-aisafe.json` and `files/20-tls.conf` must be kept in sync with `../../keycloak/realm-aisafe.json` and `../rabbitmq/20-tls.conf` (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
+The `files/realm-aisafe.json` and the `files/20-tls.conf` must be kept in sync with [keycloak/realm-aisafe.json](../../keycloak/realm-aisafe.json) and [rabbitmq/20-tls.conf](../../rabbitmq/20-tls.conf) (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
 
 ---
 
@@ -139,10 +140,9 @@ for m in discovery-service aircraft-service airport-service flight-service maint
 done
 docker build -t apigateway:latest ./APIgateway && k3d image import apigateway:latest -c sidis-local
 
-# 4. Tags used by the canary release of flight-service (the stable tag is v1 in values.yaml)
-docker tag flight-service:latest flight-service:v1
+# 4. Tag used by the canary release of flight-service (the stable tag is latest in values.yaml)
 docker tag flight-service:latest flight-service:v2
-k3d image import flight-service:v1 flight-service:v2 -c sidis-local
+k3d image import flight-service:v2 -c sidis-local
 
 # 5. Init container image used to wait for dependencies
 docker pull busybox:1.36 && k3d image import busybox:1.36 -c sidis-local
@@ -346,7 +346,7 @@ The script runs against one instance (`aircraft` by default) and checks, in orde
 | `NO_FAILOVER`    | unset                   | If set, runs only the checks that do not change the cluster (sections 1 to 3) |
 | `NS`             | `sidis`                 | Namespace                                                                    |
 
-The test needs the full environment (3 Redis and 3 Sentinel pods per instance) and deletes the primary pod of the instance it tests. It is not part of `run-all.sh`; run it on its own (section 11.1).
+The test needs the full environment (3 Redis and 3 Sentinel pods per instance) and deletes the primary pod of the instance it tests. It is part of `run-all.sh`; run it on its own (section 11.1).
 
 ### 7.5. Horizontal Pod Autoscaling (HPA)
 
@@ -469,7 +469,7 @@ The granularity is `1 / total pods`; a 10% step would need ten pods. Total pods 
 ```yaml
 image:
   registry: ""
-  tag: v1         # stable version (falls back to image.tag)
+  tag: latest         # stable version (falls back to image.tag)
   pullPolicy: IfNotPresent
 
 services:
@@ -528,9 +528,9 @@ The stable Deployment is never touched while the canary runs, so the rollback on
 | `HELM_TIMEOUT` | `5m`                                    | Timeout of each `helm upgrade --wait`                             |
 | `VALUES_FILE`  | `values.yaml` of the chart              | Values file passed with `-f` (empty = none)                       |
 | `STABLE_TAG`   | current tag of the `flight-service` Deployment | Tag expected before the test                               |
-| `NEW_TAG`      | `v2` if the stable tag is `v1`, otherwise `v1` | Tag released by the test                                   |
+| `NEW_TAG`      | none with the stable tag `latest`: set it explicitly | Tag released by the test; without `NEW_TAG` the script asks for it |
 
-For the light environment: `VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOTAL=3 ./test-canary.sh`. With no argument, the script runs the complete test: a successful release (`STABLE_TAG` to `NEW_TAG`) and a failed one (non-existent image) that must end in rollback, and writes the output to `canary-results-<date>.txt`.
+For the light environment: `VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOTAL=3 ./test-canary.sh`. With the stable tag `latest`, pass the new tag: `NEW_TAG=v2 ./test-canary.sh`. For the light environment: `NEW_TAG=v2 VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOTAL=3 ./test-canary.sh`. Without an argument, the script runs the complete test: a successful release (`STABLE_TAG` to `NEW_TAG`) and a failed one (non-existent image) that must end in rollback, and writes the output to `canary-results-<date>.txt`.
 
 **Validation**
 
@@ -538,7 +538,7 @@ For the light environment: `VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOT
 |:---------------------------|:------------------------------|:---------------------------|
 | Canary at 25% and at 50%   | Pods `Ready`, 0 restarts      | OK in both steps           |
 | Eureka instances           | 4 (stable + canary)           | 4                          |
-| Promotion                  | Stable tag is the new one     | `v1` to `v2`, 4 pods ready |
+| Promotion                  | Stable tag is the new one     | `latest` to `v2`, 4 pods ready |
 | Canary after promotion     | Removed                       | Removed                    |
 | Failed release (bad image) | Refused, automatic rollback   | Refused after the timeout  |
 | Stable after the failure   | Unchanged, 4 pods ready       | `v2`, 4 pods ready         |
@@ -546,7 +546,7 @@ For the light environment: `VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOT
 **Notes**
 
 - **First installation.** The selector of a Deployment is immutable. The first time the chart is applied over an older release, `flight-service` gains the `track: stable` label and the upgrade fails with `field is immutable`. Delete the Deployment once (`kubectl -n sidis delete deploy flight-service`) and upgrade again.
-- **Images.** Both tags must exist in the cluster (`k3d image import`), otherwise the pods stay in `ImagePullBackOff`. With `image.registry` set, the tags must exist in the registry.
+- **Images.** The canary tag (`v2`) must exist in the cluster (`k3d image import`), otherwise the pods stay in `ImagePullBackOff`. With `image.registry` set, the tag must exist in the registry.
 - **Persisting a promotion.** The script sets the tag and the replicas with `--set`. After a promotion, update `services.flight-service.tag` in `values.yaml`, otherwise the next plain `helm upgrade` goes back to the old tag.
 - **Replicas after the test.** Run the script with the same environment you want to keep (`CANARY_TOTAL=4` with `values.yaml`, `3` with `values-local.yaml`); otherwise `flight-service` ends with a different number of pods than the values file defines.
 - **Failed upgrades.** Helm compares a new upgrade with the last *successful* revision, so a canary created by a failed upgrade is not removed by the next one. The rollback deletes the canary Deployment explicitly for that reason.
@@ -673,7 +673,7 @@ Every deployment test is a script in `../helm/sidis/tests`. They share `lib.sh` 
 | `run-postman.sh`         | The Postman collection of the CI pipeline passes against the cluster (Newman)                                                                                   | Newman exit code `0`                                             |
 | `run-java-tests.sh`      | The Java tests pass against the cluster (section 11.2)                                                                                                          | Maven `BUILD SUCCESS`                                            |
 | `reset-data.sh`          | Recreates the five databases, flushes the Redis instances and restarts the business services, to return to the initial data                                    | "Dados repostos."                                                |
-| `run-all.sh`             | Runs the selected scripts in sequence (the default set plus the flags of section 11.1) and prints a summary; `test-redis-sentinel.sh` and `reset-data.sh` are run on their own | Every script `OK`                                  |
+| `run-all.sh`             | Runs the selected scripts in sequence (the default set plus the flags of section 11.1) and prints a summary; `reset-data.sh` is run on its own | Every script `OK`                                  |
 
 ### 11.1. Running them
 
@@ -681,10 +681,10 @@ Every deployment test is a script in `../helm/sidis/tests`. They share `lib.sh` 
 cd deploy/helm/sidis/tests
 ./run-all.sh                          # smoke-test, test-replicas, test-ingress
 ./run-all.sh --resilience --postman   # plus the pod deletion and the Postman collection
-./run-all.sh --hpa --rolling --canary # the tests that change the cluster, always run last
+./run-all.sh --hpa --rolling --canary --sentinel # the tests that change the cluster, always run last
 ./test-ingress.sh                     # one test alone
 
-# Redis Sentinel (not part of run-all.sh; the failover deletes the primary pod of the instance)
+# Redis Sentinel (also part of run-all.sh; the failover deletes the primary pod of the instance)
 ./test-redis-sentinel.sh                          # instance aircraft
 REDIS_INSTANCE=route API_PATH=/api/... ./test-redis-sentinel.sh   # another instance and an endpoint that uses its Redis
 NO_FAILOVER=1 ./test-redis-sentinel.sh            # read-only checks
@@ -693,7 +693,7 @@ NO_FAILOVER=1 ./test-redis-sentinel.sh            # read-only checks
 EXPECTED_REPLICAS=1 ./run-all.sh
 ```
 
-`run-all.sh` flags: `--postman`, `--java`, `--resilience`, `--hpa`, `--rolling`, `--canary`. The ones that change the cluster (`--resilience`, `--hpa`, `--rolling`, `--canary`) run after the read-only tests.
+`run-all.sh` flags: `--postman`, `--java`, `--resilience`, `--hpa`, `--rolling`, `--canary`, `--sentinel`. The ones that change the cluster (`--resilience`, `--hpa`, `--rolling`, `--canary`) run after the read-only tests.
 
 Notes:
 
@@ -740,7 +740,7 @@ Limits to keep in mind:
 | Symptom                                              | Cause and fix                                                                                                                                                                  |
 |:-----------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `permission denied ... docker.sock`                  | The user is not in the `docker` group of the current session. Log out and in, or use `newgrp docker`.                                                                          |
-| `ErrImagePull` / `ImagePullBackOff`                  | The image was not imported. Run `k3d image import <image>:latest -c sidis-local` (also for `busybox:1.36` and the `flight-service` tags `v1` and `v2`).                         |
+| `ErrImagePull` / `ImagePullBackOff`                  | The image was not imported. Run `k3d image import <image>:latest -c sidis-local` (also for `busybox:1.36` and the `flight-service` tag `v2`).                         |
 | `secret "..." not found` / pods stay in `ContainerCreating` | The Secrets were not created. Run `bash pki/generate-certs.sh` and `bash deploy/helm/sidis/scripts/create-secrets.sh` before `helm install`.                            |
 | Pods stay in `Init:0/1`                              | A dependency (Eureka, Keycloak, PostgreSQL or RabbitMQ) is not ready. `kubectl -n sidis logs <pod> -c wait-for-dependencies` names it.                                         |
 | `CrashLoopBackOff` right after install               | Services started before their dependencies. Wait for the init containers; check `kubectl -n sidis logs <pod> --previous`.                                                      |

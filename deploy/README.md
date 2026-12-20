@@ -1,9 +1,9 @@
 ## Kubernetes (k3d + Helm)
 The system also runs on a local Kubernetes cluster with one Helm chart (`deploy/helm/sidis`):
 every service has two replicas, ConfigMaps/Secrets, liveness and readiness probes, and resource
-requests and limits. Prometheus is included.
+requests and limits. Prometheus and Grafana are included.
 
-See the [Kubernetes deployment guide](../deploy/docs/deployment.md).
+See the [Kubernetes deployment guide](docs/deployment.md).
 
 ### Quick start
 
@@ -14,7 +14,7 @@ See the [Kubernetes deployment guide](../deploy/docs/deployment.md).
 
 2. Create the Kubernetes Secrets from `.env` and the generated certificates:
    ```bash
-   bash deploy/scripts/create-secrets.sh
+   bash deploy/helm/sidis/scripts/create-secrets.sh
    ```
 
 3. Install the Helm chart:
