@@ -1,0 +1,131 @@
+# AISafe Flight Management System — Observability: Distributed Tracing, Centralized Logs and RGPD
+
+WP2, issue #60. Decision and alternatives: [ADR-011](architecture/decisions/ADR-011-loki-jaeger-vs-elk-zipkin.md).
+
+---
+
+## 1. Overview
+
+| Component | Image | Where | Ports | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| **Jaeger** | `jaegertracing/jaeger:2.13.0` | PC1 (`jaeger`), Helm `tracing.yaml` | `4318` OTLP HTTP (`4317` OTLP gRPC), `16686` UI | Receives the spans of every service; in-memory storage |
+| **Loki** | `grafana/loki:3.6.3` | PC1 (`loki`, volume `loki-data`), Helm `logging.yaml` (StatefulSet, 2Gi PVC) | `3100` (OTLP `/otlp/v1/logs`, query API) | Receives the logs of every service; 7-day retention |
+| **Grafana** | `grafana/grafana:11.2.0` | PC1 (`grafana`), Helm `monitoring.yaml` | `3000` | Prometheus, Loki and Jaeger datasources, linked by `trace_id` |
+
+```
+gateway, aircraft, airport, flight, maintenance, route
+   │  spans  (OTLP HTTP) ── OTLP_TRACING_ENDPOINT = http://<IP_PC1>:4318/v1/traces   ──► Jaeger
+   │  logs   (OTLP HTTP) ── OTLP_LOGGING_ENDPOINT = http://<IP_PC1>:3100/otlp/v1/logs ──► Loki
+   └─ console: one ECS JSON line per log (LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs) with traceId, spanId, sagaId
+                                                                   Grafana ──► Loki ⇄ Jaeger
+```
+
+The Eureka nodes are not instrumented: they have no business requests.
+
+## 2. Distributed tracing
+
+* **Library:** Micrometer Tracing with the OpenTelemetry bridge (`micrometer-tracing-bridge-otel`, `opentelemetry-exporter-otlp`).
+* **Propagation:** W3C `traceparent` header.
+* **Sampling:** `management.tracing.sampling.probability=1.0`.
+
+| Hop | How the trace context travels |
+| :--- | :--- |
+| Client → gateway → service | Spring Cloud Gateway and Spring MVC observations; the gateway forwards `traceparent` to the service |
+| Service → service (REST) | `RestClient` built from Boot's `RestClientBuilderConfigurer` (`GlobalRestClientConfig`), so every call gets the observation customizer |
+| Service → service (gRPC) | `ObservationGrpcClientInterceptor` in `EurekaGrpcChannelManager`, `ObservationGrpcServerInterceptor` in `GrpcServerLifecycle` (aircraft and route) |
+| Service → RabbitMQ → service | `spring.rabbitmq.template.observation-enabled=true` and `spring.rabbitmq.listener.simple.observation-enabled=true` (and `setObservationEnabled(true)` on the RabbitTemplates built by hand in aircraft and maintenance): the publisher writes `traceparent` in the message headers, the listener continues the trace |
+
+**Noise filtered** (`TracingNoiseFilterConfig` and properties):
+* no spans for `/actuator/**` (probes, Prometheus);
+* no spans for the Eureka client (`/eureka/`);
+* no spans for Spring Security filters (`management.observations.enable.spring.security=false`);
+* no spans for `@Scheduled` tasks.
+
+## 3. Centralized logs
+
+* **Appender:** `OtlpLogExportConfig` installs the OpenTelemetry logback appender on the root logger once the context has started. Every log line, of the application or of a library, is sent to Loki. Each line carries:
+  * `trace_id` and `span_id` (structured metadata in Loki);
+  * the label `service_name` (from `spring.application.name`);
+  * the MDC key **`sagaId`**, when present. It is the only MDC key exported (`EXPORTED_MDC_KEYS`), so other MDC values never leave the service.
+* **Access log:** one line per request, written inside the request's span:
+  * HTTP: `AccessLogFilter` in the services, `AccessLogWebFilter` in the gateway. Format: `HTTP GET /api/... -> 200 (12 ms)`. It covers 401/403 too and skips `/actuator`.
+  * gRPC: `GrpcAccessLogInterceptor`. Format: `gRPC <service>/<method> -> OK (3 ms)`.
+
+  It logs the method, path, status and duration only. The query string, headers and body are never logged.
+* **Console:** in Docker Compose and Kubernetes the console is ECS JSON (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`) with the same `traceId`, `spanId` and `sagaId`. Locally and in CI it stays plain text.
+
+### Useful LogQL queries (Grafana → Explore → Loki)
+
+```
+{service_name=~".+"} | trace_id="<traceId>"            # every log of one request, all services
+{service_name=~".+"} | sagaId="<sagaId>"               # every log of one saga
+{service_name="flight-service"} |= "ERROR"             # errors of one service
+{service_name=~".+"} |= "-> 5"                          # requests answered with 5xx
+```
+
+## 4. RGPD
+
+### 4.1. Masking: credentials never leave the service
+
+`TelemetryMaskingConfig` (package `…tracing` of each of the six instrumented modules) wraps every `SpanExporter` and `LogRecordExporter` bean with a BeanPostProcessor. Whatever creates the span or the log (our code, Spring, a library), it passes through `SensitiveDataMasker` before it is exported.
+
+| Pattern | Example in | Exported as |
+| :--- | :--- | :--- |
+| JWT (`eyJ….….…`) | `token eyJhbGciOi…` | `token [REDACTED]` |
+| `Bearer` / `Basic` credentials | `Authorization: Bearer abc` | `Authorization: Bearer [REDACTED]` |
+| `key=value` with `password`, `passwd`, `pwd`, `secret`, `client_secret`, `access_token`, `refresh_token`, `id_token`, `token`, `api_key` | `/token?client_secret=xyz&grant_type=…` | `client_secret=[REDACTED]&grant_type=…` |
+| The same keys as JSON fields | `{"password":"x"}` | `{"password":"[REDACTED]"}` |
+
+The masker is applied to:
+* **Spans:** the string attributes (including arrays), the event attributes (such as exception messages and stack traces) and the status description.
+* **Logs:** the body and the string attributes.
+
+The console output is not wrapped, but the code never logs headers, tokens or passwords (checked in #60; see 4.4).
+
+### 4.2. Pseudonymization
+
+* **Only technical identifiers:** logs and spans identify a user only by a technical id, the Keycloak `preferred_username` (`admin`, `planner`, `service-account-<client>`). That is the same value the services use as principal and send as the AMQP header `x-principal`.
+* **No personal data:** email addresses, first and last names (also in the Keycloak token) are never read into logs or spans.
+* **Where usernames appear:** today no log line contains the username. The access log has no user. It appears only in the event store (database), which is outside the scope of the logs.
+
+### 4.3. Retention
+
+| Store | Retention | Where it is set |
+| :--- | :--- | :--- |
+| Loki | **7 days** (`limits_config.retention_period: 168h`; the compactor deletes older chunks every 10 minutes) | `loki/loki-config.yaml` (Compose) and `deploy/helm/sidis/files/loki-config.yaml` (Kubernetes); keep both files equal |
+| Jaeger | Until Jaeger restarts (in-memory storage, no disk) | `docker-compose.yml`, `deploy/helm/sidis/templates/tracing.yaml` |
+| Console logs | Until the container is removed (Docker) or rotated (Kubernetes) | Docker / kubelet |
+
+### 4.4. How it is tested
+
+* `flight-service` `SensitiveDataMaskingTest`:
+  * the masker on each pattern;
+  * logs and spans exported through the wrappers carry no JWT, `Bearer`, `Basic`, password or client secret in the body, attributes, events or status;
+  * the OTLP exporters created by Spring Boot are the wrapped ones.
+* `aircraft-service` `ObservabilityHttpTest.credentialsInTheRequestNeverReachJaegerOrLoki` (E2E, CI `java-tests`): sends a JWT in the query string of a real request and checks that neither the trace in Jaeger nor the logs in Loki contain it, and that no span has an `Authorization` header.
+
+## 5. How to diagnose a request
+
+1. **Get a `traceId`.**
+   * From a log line: the JSON field `traceId` in `docker logs <container>`.
+   * From Grafana: Explore → Loki, `{service_name="APIgateway"} |= "-> 500"`.
+   * Or send your own: `traceparent: 00-<32 hex>-<16 hex>-01` in the request (Postman), and use those 32 hex characters.
+2. **See the path.** Open `http://<IP_PC1>:16686`, search by trace ID. The waterfall shows each service, the gRPC and RabbitMQ hops and which span failed (red, with the exception as an event).
+3. **See the logs.**
+   * In Grafana (`http://<IP_PC1>:3000`) → Explore → Loki, run `{service_name=~".+"} | trace_id="<traceId>"`.
+   * Or click **Logs for this span** in the Jaeger view inside Grafana.
+   * From a log line, the `trace_id` link opens the trace.
+4. **For a saga:** search `{service_name=~".+"} | sagaId="<sagaId>"`. It shows the steps and compensations of every participant. It needs the participants to put the `sagaId` in the MDC.
+5. **Nothing in Jaeger or Loki?**
+   * Check `OTLP_TRACING_ENDPOINT` and `OTLP_LOGGING_ENDPOINT` in the container (`docker exec <c> env`).
+   * Check that `curl http://<IP_PC1>:3100/ready` answers `ready`.
+   * Spans and logs are sent in batches, so allow up to about 5 seconds.
+
+## 6. Known limitations
+
+* **Single instances:** Jaeger and Loki run once, on PC1. If PC1 is down, spans and logs are lost; the services keep working.
+* **No encryption on OTLP:** OTLP uses plain HTTP, outside mTLS. Credentials are masked before sending, but business data in logs travels unencrypted inside the lab network.
+* **Jaeger loses traces on restart** (in-memory storage).
+* **Saga traces wait for the saga participants:**
+  * the participants in airport, route and aircraft (`route.validate`, `airport.reserve-slot`, …) and the `sagaId` in the MDC are still missing;
+  * until then the saga command spans end at the broker, and a search by `sagaId` returns nothing.

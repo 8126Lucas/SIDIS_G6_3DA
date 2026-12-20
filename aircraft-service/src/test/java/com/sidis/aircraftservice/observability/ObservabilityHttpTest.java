@@ -71,6 +71,31 @@ class ObservabilityHttpTest extends GatewayHttpTest {
         assertTrue(logged.size() >= 3, "serviços com logs do trace " + traceId + ": " + logged);
     }
 
+    /** RGPD: um JWT na query string chega aos serviços, mas nunca aos spans no Jaeger nem aos logs no Loki. */
+    @Test
+    void credentialsInTheRequestNeverReachJaegerOrLoki() throws Exception {
+        // JWT falso montado em runtime, para o gitleaks (secret-scan do CI) não o tomar por um token real
+        String leakedJwt = String.join(".", "eyJhbGciOiJub25lIn0", "eyJzdWIiOiJlMmUtcHJpdmFjeSJ9", "c2lnbmF0dXJlLWUyZQ");
+        String traceId = UUID.randomUUID().toString().replace("-", "");
+        Instant start = Instant.now().minusSeconds(60);
+        authenticate("admin");
+
+        var response = request("GET", "/api/hangar/aircraft?access_token=" + leakedJwt, null,
+                "application/json", Map.of("traceparent", "00-" + traceId + "-00f067aa0ba902b7-01"));
+        assertEquals(200, response.statusCode(), response.body());
+
+        Set<String> traced = waitFor(() -> servicesInJaeger(traceId), s -> s.containsAll(Set.of(GATEWAY, AIRCRAFT)));
+        assertTrue(traced.containsAll(Set.of(GATEWAY, AIRCRAFT)), "serviços no trace " + traceId + ": " + traced);
+        String trace = getJson(jaegerUrl + "/api/traces/" + traceId).toString();
+        assertFalse(trace.contains(leakedJwt), "o JWT da query string ficou num span do Jaeger");
+        assertFalse(trace.toLowerCase().contains("authorization"), "um header Authorization ficou num span do Jaeger");
+
+        waitFor(() -> servicesInLoki(traceId, start), s -> s.containsAll(Set.of(GATEWAY, AIRCRAFT)));
+        String logs = lokiQuery(traceId, start).toString();
+        assertTrue(logs.contains(AIRCRAFT), "o Loki não devolveu os logs do pedido");
+        assertFalse(logs.contains(leakedJwt), "o JWT da query string ficou num log do Loki");
+    }
+
     private String anyAircraft() throws Exception {
         authenticate("admin");
         JsonNode aircraft = get("/api/hangar/aircraft");
@@ -92,12 +117,15 @@ class ObservabilityHttpTest extends GatewayHttpTest {
         return services;
     }
 
-    private Set<String> servicesInLoki(String traceId, Instant start) {
+    private JsonNode lokiQuery(String traceId, Instant start) {
         String query = "{service_name=~\".+\"} | trace_id=\"" + traceId + "\"";
-        String url = lokiUrl + "/loki/api/v1/query_range?limit=200&start=" + start.getEpochSecond() + "000000000"
-                + "&query=" + URLEncoder.encode(query, StandardCharsets.UTF_8);
+        return getJson(lokiUrl + "/loki/api/v1/query_range?limit=200&start=" + start.getEpochSecond() + "000000000"
+                + "&query=" + URLEncoder.encode(query, StandardCharsets.UTF_8));
+    }
+
+    private Set<String> servicesInLoki(String traceId, Instant start) {
         Set<String> services = new HashSet<>();
-        for (JsonNode stream : getJson(url).path("data").path("result")) {
+        for (JsonNode stream : lokiQuery(traceId, start).path("data").path("result")) {
             services.add(stream.path("stream").path("service_name").asText());
         }
         return services;
