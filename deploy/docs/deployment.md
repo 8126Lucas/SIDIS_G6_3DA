@@ -25,23 +25,23 @@ The deployment is a single Helm chart in `../helm/sidis`. Installing it creates 
 
 ## 2. Components and replicas
 
-| Component                          | Kind        | Replicas                       | Port(s)              | Notes                                                                                          |
-|:-----------------------------------|:------------|:-------------------------------|:---------------------|:-----------------------------------------------------------------------------------------------|
-| `aircraft-service`                 | Deployment  | 2                              | `8081`, gRPC `10081` | PostgreSQL `aircraft_db`, Redis `redis-ha-aircraft`                                            |
-| `airport-service`                  | Deployment  | 2                              | `8091`               | PostgreSQL `airport_db`, Redis `redis-ha-airport`                                              |
-| `flight-service`                   | Deployment  | 4 (3 local)                    | `8111`               | PostgreSQL `flight_db`, Redis `redis-ha-flight`; stable + canary Deployments (section 7.6)     |
-| `maintenance-service`              | Deployment  | 2 to 5 (HPA)                   | `8121`               | PostgreSQL `maintenance_db`, Redis `redis-ha-maintenance`; autoscaled (section 7.5)            |
-| `route-service`                    | Deployment  | 2                              | `8131`, gRPC `10131` | PostgreSQL `route_db`, Redis `redis-ha-route`                                                  |
-| `api-gateway`                      | Deployment  | 2 to 5 (HPA)                   | `7979` (HTTPS)       | Validates the JWT and routes through Eureka (`lb://`); autoscaled (section 7.5)                |
-| `discovery-node1`                  | Deployment  | 1                              | `8761`               | Eureka node 1 (peer of node 2)                                                                 |
-| `discovery-node2`                  | Deployment  | 1                              | `8762`               | Eureka node 2 (peer of node 1)                                                                 |
-| `keycloak`                         | Deployment  | 1                              | `8180`, mgmt `9000`  | Realm `aisafe`, imported at start                                                              |
-| `postgresql`                       | StatefulSet | 1                              | `5432`               | Five databases created by `init.sql`; 1 Gi volume                                              |
-| `rabbitmq`                         | Deployment  | 1                              | `5671`, `15672`      | AMQPS; events for the CQRS projections                                                         |
-| `redis-ha-<service>` (×5)          | StatefulSet | 3 each (full) / 1 each (local) | `6379`               | One primary and two replicas (full environment); standalone Redis (local environment)          |
-| `redis-ha-<service>-sentinel` (×5) | StatefulSet | 3 each (full) / 1 each (local) | `26379`              | Sentinel monitors the primary and performs automatic failover                                  |
-| `prometheus`                       | Deployment  | 1                              | `9090`               | Scrapes pods through annotations, over HTTPS with a client certificate                         |
-| `grafana`                          | Deployment  | 1                              | `3000`               | Dashboards; Prometheus datasource provisioned from a ConfigMap; admin credentials from `grafana-secret` |
+| Component                          | Kind        | Replicas                       | Port(s)              | Notes                                                                                                                                   |
+|:-----------------------------------|:------------|:-------------------------------|:---------------------|:----------------------------------------------------------------------------------------------------------------------------------------|
+| `aircraft-service`                 | Deployment  | 2                              | `8081`, gRPC `10081` | PostgreSQL `aircraft_db`, Redis `redis-ha-aircraft`                                                                                     |
+| `airport-service`                  | Deployment  | 2                              | `8091`               | PostgreSQL `airport_db`, Redis `redis-ha-airport`                                                                                       |
+| `flight-service`                   | Deployment  | 4 (3 local)                    | `8111`               | PostgreSQL `flight_db`, Redis `redis-ha-flight`; stable + canary Deployments (section 7.6)                                              |
+| `maintenance-service`              | Deployment  | 2 to 5 (HPA)                   | `8121`               | PostgreSQL `maintenance_db`, Redis `redis-ha-maintenance`; autoscaled (section 7.5)                                                     |
+| `route-service`                    | Deployment  | 2                              | `8131`, gRPC `10131` | PostgreSQL `route_db`, Redis `redis-ha-route`                                                                                           |
+| `api-gateway`                      | Deployment  | 2 to 5 (HPA)                   | `7979` (HTTPS)       | Validates the JWT and routes through Eureka (`lb://`); autoscaled (section 7.5)                                                         |
+| `discovery-node1`                  | Deployment  | 1                              | `8761`               | Eureka node 1 (peer of node 2)                                                                                                          |
+| `discovery-node2`                  | Deployment  | 1                              | `8762`               | Eureka node 2 (peer of node 1)                                                                                                          |
+| `keycloak`                         | Deployment  | 1                              | `8180`, mgmt `9000`  | Realm `aisafe`, imported at start                                                                                                       |
+| `postgresql`                       | StatefulSet | 1                              | `5432`               | Five databases created by `init.sql`; 1 Gi volume                                                                                       |
+| `rabbitmq`                         | Deployment  | 1                              | `5671`, `15672`      | AMQPS; events for the CQRS projections                                                                                                  |
+| `redis-ha-<service>` (×5)          | StatefulSet | 3 each (full) / 1 each (local) | `6379`               | One primary and two replicas (full environment); standalone Redis (local environment)                                                   |
+| `redis-ha-<service>-sentinel` (×5) | StatefulSet | 3 each (full) / 1 each (local) | `26379`              | Sentinel monitors the primary and performs automatic failover                                                                           |
+| `prometheus`                       | Deployment  | 1                              | `9090` (HTTPS)       | Scrapes pods through annotations, over HTTPS with a client certificate; its web endpoint is also served over HTTPS (`web.yml`)          |
+| `grafana`                          | Deployment  | 1                              | `3000` (HTTPS)       | Dashboards; Prometheus datasource provisioned from a ConfigMap; admin credentials from `grafana-secret`; certificate from `grafana-pki` |
 
 The two Eureka nodes are the high-availability unit of the discovery service: they replicate each other's registry, exactly as `discovery-node1` and `discovery-node2` did on PC1 and PC3. PostgreSQL, Keycloak and RabbitMQ run with one replica; running them with several would need real replication, which is outside the scope of the local environment.
 
@@ -216,15 +216,15 @@ docker run --rm -it --network k3d-sidis-local `
 
 ### 7.1. ConfigMaps
 
-| ConfigMap            | Used by                                   | Content                                                                                                                                              |
-|:---------------------|:------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------|
-| `application-config` | every business service and the gateway    | Spring profiles `docker, mtls`, Eureka URLs, RabbitMQ address (`rabbitmq:5671`), Keycloak issuer URI, actuator probe settings, Eureka and load balancer timings |
-| `<service>-config`   | the service itself                        | `SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_SENTINEL_MASTER`, `SPRING_DATA_REDIS_SENTINEL_NODES`                                      |
-| `keycloak-realm`     | Keycloak                                  | The `aisafe` realm, mounted in `/opt/keycloak/data/import`                                                                                           |
-| `postgres-init`      | PostgreSQL                                | `init.sql` that creates the five databases (runs only on the first start of an empty volume)                                                         |
-| `rabbitmq-tls-conf`  | RabbitMQ                                  | `20-tls.conf`, mounted in `/etc/rabbitmq/conf.d`                                                                                                     |
-| `prometheus-config`  | Prometheus                                | Scrape configuration, one job per service plus the Eureka nodes                                                                                      |
-| `grafana-datasources` | Grafana                                  | `datasources.yaml`, mounted in `/etc/grafana/provisioning/datasources`: Prometheus (`http://prometheus:9090`) as the default datasource |
+| ConfigMap             | Used by                                | Content                                                                                                                                                         |
+|:----------------------|:---------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `application-config`  | every business service and the gateway | Spring profiles `docker, mtls`, Eureka URLs, RabbitMQ address (`rabbitmq:5671`), Keycloak issuer URI, actuator probe settings, Eureka and load balancer timings |
+| `<service>-config`    | the service itself                     | `SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_SENTINEL_MASTER`, `SPRING_DATA_REDIS_SENTINEL_NODES`                                                 |
+| `keycloak-realm`      | Keycloak                               | The `aisafe` realm, mounted in `/opt/keycloak/data/import`                                                                                                      |
+| `postgres-init`       | PostgreSQL                             | `init.sql` that creates the five databases (runs only on the first start of an empty volume)                                                                    |
+| `rabbitmq-tls-conf`   | RabbitMQ                               | `20-tls.conf`, mounted in `/etc/rabbitmq/conf.d`                                                                                                                |
+| `prometheus-config`   | Prometheus                             | Scrape configuration (one job per service plus the Eureka nodes) and `web.yml` (TLS server configuration)                                                       |
+| `grafana-datasources` | Grafana                                | `datasources.yaml`, mounted in `/etc/grafana/provisioning/datasources`: Prometheus (`https://prometheus:9090`) as the default datasource                        |
 
 Each service loads `application-config` and its own `<service>-config` with `envFrom`, so Spring properties are overridden through environment variables, with no change to the application code. The pod template carries a `checksum/config` annotation, so a change in `application-config` restarts the pods on the next `helm upgrade`.
 
@@ -240,8 +240,9 @@ The Secrets are created by `scripts/create-secrets.sh` before the chart is insta
 | `pki-password`                       | `PKI_STORE_PASSWORD`, the password of the keystores and truststores                           |
 | `<service>-pki`, `api-gateway-pki`   | `keystore.p12` and `truststore.p12` of each service, mounted read-only in `/pki`              |
 | `rabbitmq-pki`                       | Certificates of the RabbitMQ broker                                                           |
-| `prometheus-pki`                     | `ca.crt`, `prometheus.crt` and `prometheus.key`, the client certificate used to scrape        |
-| `grafana-secret`                     | `GF_SECURITY_ADMIN_USER`, `GF_SECURITY_ADMIN_PASSWORD`, the Grafana administrator account     |
+| `prometheus-pki` | `ca.crt`, `prometheus.crt` and `prometheus.key`: the client certificate used to scrape and the server certificate of the Prometheus web endpoint |
+| `grafana-pki`    | `ca.crt`, `grafana.crt` and `grafana.key`: the server certificate of Grafana and the CA it trusts to reach Prometheus |
+| `grafana-secret` | `GF_SECURITY_ADMIN_USER`, `GF_SECURITY_ADMIN_PASSWORD`, the Grafana administrator account |
 
 ### 7.3. Eureka registration and load balancing
 
@@ -346,7 +347,7 @@ The script runs against one instance (`aircraft` by default) and checks, in orde
 | `NO_FAILOVER`    | unset                   | If set, runs only the checks that do not change the cluster (sections 1 to 3) |
 | `NS`             | `sidis`                 | Namespace                                                                    |
 
-The test needs the full environment (3 Redis and 3 Sentinel pods per instance) and deletes the primary pod of the instance it tests. It is part of `run-all.sh`; run it on its own (section 11.1).
+The test needs the full environment (3 Redis and 3 Sentinel pods per instance) and deletes the primary pod of the instance it tests. It is part of `run-all.sh`; Can also be run on its own (section 11.1).
 
 ### 7.5. Horizontal Pod Autoscaling (HPA)
 
@@ -530,7 +531,7 @@ The stable Deployment is never touched while the canary runs, so the rollback on
 | `STABLE_TAG`   | current tag of the `flight-service` Deployment | Tag expected before the test                               |
 | `NEW_TAG`      | none with the stable tag `latest`: set it explicitly | Tag released by the test; without `NEW_TAG` the script asks for it |
 
-For the light environment: `VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOTAL=3 ./test-canary.sh`. With the stable tag `latest`, pass the new tag: `NEW_TAG=v2 ./test-canary.sh`. For the light environment: `NEW_TAG=v2 VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOTAL=3 ./test-canary.sh`. Without an argument, the script runs the complete test: a successful release (`STABLE_TAG` to `NEW_TAG`) and a failed one (non-existent image) that must end in rollback, and writes the output to `canary-results-<date>.txt`.
+With the stable tag `latest`, pass the new tag: `NEW_TAG=v2 ./test-canary.sh`. For the light environment: `NEW_TAG=v2 VALUES_FILE="$(pwd)/../values-local.yaml" CANARY_TOTAL=3 ./test-canary.sh`. Without an argument, the script runs the complete test: a successful release (`STABLE_TAG` to `NEW_TAG`) and a failed one (non-existent image) that must end in rollback, and writes the output to `canary-results-<date>.txt`.
 
 **Validation**
 
@@ -568,7 +569,7 @@ All Deployments use `strategy: RollingUpdate` with `maxSurge: 25%` and `maxUnava
 | `liveness`  | `/actuator/health/liveness`  | Restarts the container if it stops answering                        |
 | `readiness` | `/actuator/health/readiness` | Removes the pod from the Service until it is ready                  |
 
-The business services require a client certificate (mTLS, `client-auth=need`) and the kubelet has none, so they use **`tcpSocket` probes** on their port (`probe: tcp` in `values.yaml`). The gateway uses `httpGet` probes with `scheme: HTTPS`; the Eureka nodes use plain `httpGet`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` (Redis and Sentinel), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`), and the health endpoints of Prometheus and Grafana (`/api/health` on port `3000`).
+The business services require a client certificate (mTLS, `client-auth=need`) and the kubelet has none, so they use **`tcpSocket` probes** on their port (`probe: tcp` in `values.yaml`). The gateway uses `httpGet` probes with `scheme: HTTPS`; the Eureka nodes use plain `httpGet`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` (Redis and Sentinel), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`), and the health endpoints of Prometheus (`/-/ready`, `/-/healthy`) and Grafana (`/api/health`), both with `scheme: HTTPS`.
 
 Every container has CPU and memory `requests` and `limits` (`defaults.resources` for the business services and the gateway: request `150m` / `256Mi`, limit `1000m` / `512Mi`; `maintenance-service` has its own values). The JVM runs with `-Xmx256m` (from the Dockerfile), `-XX:TieredStopAtLevel=1` and `-XX:+UseSerialGC` (from `JAVA_TOOL_OPTIONS`) to start faster and use less memory.
 
@@ -600,13 +601,15 @@ Requests need a token from Keycloak like any other call (`401` without one). The
 
 Only the gateway is published. Use `kubectl port-forward` for the rest (it blocks the terminal; open one per terminal or send it to the background with `&`):
 
-| What               | Command                                                       | URL                                    |
-|:-------------------|:--------------------------------------------------------------|:---------------------------------------|
-| Keycloak           | `kubectl -n sidis port-forward svc/keycloak 8180:8180`        | `http://localhost:8180`                |
-| Eureka             | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761` | `http://localhost:8761`                |
-| Prometheus         | `kubectl -n sidis port-forward svc/prometheus 9090:9090`      | `http://localhost:9090/targets`        |
-| Grafana            | `kubectl -n sidis port-forward svc/grafana 3000:3000`         | `http://localhost:3000`                |
-| A gateway directly | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`     | `https://localhost:7979`               |
+| What               | Command                                                       | URL                              |
+|:-------------------|:--------------------------------------------------------------|:---------------------------------|
+| Keycloak           | `kubectl -n sidis port-forward svc/keycloak 8180:8180`        | `http://localhost:8180`          |
+| Eureka             | `kubectl -n sidis port-forward svc/discovery-node1 8761:8761` | `http://localhost:8761`          |
+| Prometheus         | `kubectl -n sidis port-forward svc/prometheus 9090:9090`      | `https://localhost:9090/targets` |
+| Grafana            | `kubectl -n sidis port-forward svc/grafana 3000:3000`         | `https://localhost:3000`         |
+| A gateway directly | `kubectl -n sidis port-forward svc/api-gateway 7979:7979`     | `https://localhost:7979`         |
+
+Prometheus and Grafana use certificates signed by the project CA, valid for `localhost` and `127.0.0.1`. With `curl`, pass the CA: `curl --cacert pki/out/ca/ca.crt https://localhost:9090/-/healthy`. A browser warns until `pki/out/ca/ca.crt` is imported as a trusted authority (never import `ca.key`).
 
 A port-forward to a Service connects to a single pod and stays on it, so it does not show the balance between replicas.
 
@@ -618,7 +621,7 @@ Stop all port-forwards with `pkill -f "kubectl.*port-forward"`.
 
 ## 10. Observability
 
-Prometheus discovers the pods of the business services and of the gateway through the Kubernetes API (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and scrapes them over HTTPS with the client certificate of `prometheus-pki`. The two Eureka nodes are scraped over HTTP. In `http://localhost:9090/targets` every target must be `UP`. Useful queries:
+Prometheus discovers the pods of the business services and of the gateway through the Kubernetes API (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and scrapes them over HTTPS with the client certificate of `prometheus-pki`. The two Eureka nodes are scraped over HTTP. The Prometheus web endpoint is served over HTTPS (`--web.config.file`, `tls_server_config` in `web.yml`) with the same `prometheus-pki` certificate. In `https://localhost:9090/targets` every target must be `UP`.
 
 | Query                                                                       | Shows                        |
 |:----------------------------------------------------------------------------|:-----------------------------|
@@ -628,22 +631,23 @@ Prometheus discovers the pods of the business services and of the gateway throug
 | `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})` | Requests handled per pod     |
 | `sum by (track) (rate(http_server_requests_seconds_count{app="flight-service"}[1m]))` | Canary vs stable traffic |
 
-The request counters are cumulative since the pod started, so compare two readings (before and after) to see how much traffic a test produced. The scripts in `tests/` do this.
+The request counters are cumulative since the pod started, so compare two readings (before and after) to see how much traffic a test produced. The scripts in `tests/` do this (`prom_snapshot` in `lib.sh`): they query `https://localhost:9090` and validate the certificate with `pki/out/ca/ca.crt`.
 
 ### 10.1. Grafana
 
 Grafana is the dashboard layer on top of Prometheus. It runs as a single Deployment (`grafana`, port `3000`) and is not published through the Ingress; use the port-forward of section 9.2.
 
-| Item         | Value                                                                                          |
-|:-------------|:-----------------------------------------------------------------------------------------------|
-| Image        | `monitoring.grafana.image` (`grafana/grafana:11.2.0`)                                          |
-| Login        | `GF_SECURITY_USER` / `GF_SECURITY_PASSWORD` from the `.env`, stored in `grafana-secret`        |
-| Datasource   | `Prometheus`, provisioned from the `grafana-datasources` ConfigMap, default, `http://prometheus:9090` |
-| Persistence  | None. Dashboards created in the UI are lost when the pod restarts                              |
+| Item        | Value                                                                                                     |
+|:------------|:----------------------------------------------------------------------------------------------------------|
+| Image       | `monitoring.grafana.image` (`grafana/grafana:11.2.0`)                                                     |
+| Login       | `GF_SECURITY_USER` / `GF_SECURITY_PASSWORD` from the `.env`, stored in `grafana-secret`                   |
+| Protocol    | HTTPS (`GF_SERVER_PROTOCOL=https`), certificate and key from `grafana-pki`, mounted in `/etc/grafana/pki` |
+| Datasource  | `Prometheus`, provisioned from the `grafana-datasources` ConfigMap, default, `https://prometheus:9090`    |
+| Persistence | None. Dashboards created in the UI are lost when the pod restarts                                         |
 
 The credentials are not in `values.yaml`. `create-secrets.sh` creates `grafana-secret` with the keys that Grafana reads directly, and the Deployment takes them with `secretKeyRef`.
 
-The datasource uses plain HTTP: the Prometheus server has no TLS. The `tls_config` of `../../prometheus.yml` is only the client certificate Prometheus presents to the services it scrapes.
+The datasource uses HTTPS. The Prometheus certificate has `prometheus` in its SANs and Grafana trusts the project CA through `SSL_CERT_FILE=/etc/grafana/pki/ca.crt`, so no certificate is copied into the ConfigMap. `SSL_CERT_FILE` replaces the system trust store of the Grafana container: it is enough for this datasource, but a datasource on a public HTTPS site would stop working. The pod uses `fsGroup: 472` (the Grafana user) so that it can read the private key mounted from the Secret.
 
 Grafana reads the admin credentials only when it creates its database. Since there is no volume, changing the password in the `.env` is applied after re-running the script and restarting the pod (the Secret is not part of `checksum/config`):
 
@@ -652,13 +656,13 @@ bash deploy/helm/sidis/scripts/create-secrets.sh
 kubectl -n sidis rollout restart deploy/grafana
 ```
 
-To build a dashboard, open `http://localhost:3000`, log in, and use **Explore** or **Dashboards → New** with the queries from the table above (for example `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})`).
+To build a dashboard, open `https://localhost:3000`, log in, and use **Explore** or **Dashboards → New** with the queries from the table above (for example `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})`).
 
 ---
 
 ## 11. Tests
 
-Every deployment test is a script in `../helm/sidis/tests`. They share `lib.sh` (the checks, the port-forwards, the Keycloak token and the Prometheus queries) and read the passwords from the `.env` file in the repository root (or from `AISAFE_*_PASSWORD` in the environment). The default namespace is `sidis` (`NS`). Each script prints `OK` or `FALHA` per check and exits with a non-zero code when a check fails.
+Every deployment test is a script in `../helm/sidis/tests`. They share `lib.sh` (the checks, the port-forwards, the Keycloak token and the Prometheus queries) and read the passwords from the `.env` file in the repository root (or from `AISAFE_*_PASSWORD` in the environment) and validate the Prometheus certificate with `pki/out/ca/ca.crt`read the passwords from the `.env` file in the repository root (or from `AISAFE_*_PASSWORD` in the environment) and validate the Prometheus certificate with `pki/out/ca/ca.crt`. The default namespace is `sidis` (`NS`). Each script prints `OK` or `FALHA` per check and exits with a non-zero code when a check fails.
 
 | Script                   | What it proves                                                                                                                                                  | Expected result                                                  |
 |:-------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------|
@@ -763,10 +767,13 @@ Limits to keep in mind:
 | `database "x_db" does not exist`                     | `init.sql` only runs on an empty volume. Delete the PVC and the pod (`kubectl -n sidis delete pvc --all`), or recreate the databases with `tests/reset-data.sh`.               |
 | Pods `OOMKilled` or the machine swaps heavily        | Not enough memory. Use `values-local.yaml` (1 replica) or increase the swap.                                                                                                   |
 | `address already in use` on a port-forward           | An old port-forward is still running: `pkill -f "kubectl.*port-forward"`.                                                                                                      |
-| `secret "grafana-secret" not found` / Grafana in `CreateContainerConfigError` | The Secret was not created. Run `bash deploy/helm/sidis/scripts/create-secrets.sh` and restart the pod. |
+| `secret "grafana-secret" not found` / `"grafana-pki" not found` / Grafana in `CreateContainerConfigError` | The Secret was not created. Run `bash deploy/helm/sidis/scripts/create-secrets.sh` and restart the pod. |
 | Grafana login fails after changing the password in `.env` | The Secret is only read at start. Re-run `create-secrets.sh` and `kubectl -n sidis rollout restart deploy/grafana`. |
-| Grafana shows `Bad Gateway` / `Post "https://prometheus:9090/...": http: server gave HTTP response` | The datasource URL must be `http://prometheus:9090`. Prometheus does not serve TLS. |
+| Grafana shows `Bad Gateway`, or the datasource test fails with `x509: certificate signed by unknown authority` | The datasource URL must be `https://prometheus:9090` and Grafana must trust the CA: check `SSL_CERT_FILE=/etc/grafana/pki/ca.crt` in the Deployment and `ca.crt` in `grafana-pki`. A scheme mismatch (`http://` to the HTTPS Prometheus) gives `Client sent an HTTP request to an HTTPS server`. |
 | Grafana panels are empty | Check that every target is `UP` in `http://localhost:9090/targets`, and that the time range of the panel covers the last 2 days (retention is `2d`). |
+| Grafana fails with `x509: certificate specifies an incompatible key usage` | The Prometheus certificate has no `serverAuth` (generated when it was client-only). `rm -rf pki/out/prometheus`, run `bash pki/generate-certs.sh`, `create-secrets.sh` and `helm upgrade` (section 6). |
+| Prometheus or Grafana never becomes `Ready` | The probes use `scheme: HTTPS`. Check the logs and that `prometheus-pki` / `grafana-pki` exist. `permission denied` on a `.key` means the pod cannot read the mounted key (the Deployments set `fsGroup`; the key also needs `chmod 644` for docker-compose). |
+| Tests print `ERRO prom_snapshot: ...` | Either `pki/out/ca/ca.crt` is missing (`bash pki/generate-certs.sh`), the `prometheus:9090` port-forward is not up, or the CA no longer matches the one in `prometheus-pki` (CA regenerated with `--force`: re-run `create-secrets.sh` and `helm upgrade`). |
 
 ---
 
@@ -783,7 +790,7 @@ Limits to keep in mind:
 - **Failure window.** After a pod is lost or replaced, requests routed to its old IP can fail for a few seconds (section 11.1). Removing that window would need retries in the gateway.
 - **Java tests.** The repository tests are not meant to run against the live databases of the cluster, and Redis is not reachable from outside (section 11.2).
 - **Single node host.** The k3d cluster runs on one machine, so node-level failures are not covered by the replicas.
-- **Grafana.** One replica with no persistent volume and no provisioned dashboards: anything created in the UI is lost when the pod restarts. It is not published through the Ingress (port-forward only), and the admin password is the one in the `.env`.
+- **Grafana.** One replica with no persistent volume and no provisioned dashboards: anything created in the UI is lost when the pod restarts. It is served over HTTPS with a certificate from the private CA, and is not published through the Ingress (port-forward only), and the admin password is the one in the `.env`.
 
 ---
 

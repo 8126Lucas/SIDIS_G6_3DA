@@ -89,6 +89,10 @@ REQUIRED_FILES=(
   # Prometheus
   "$OUT/prometheus/prometheus.crt"
   "$OUT/prometheus/prometheus.key"
+
+  # Grafana
+  "$OUT/grafana/grafana.crt"
+  "$OUT/grafana/grafana.key"
 )
 
 for s in aircraft-service airport-service flight-service maintenance-service route-service; do
@@ -160,7 +164,9 @@ kubectl -n "$NS" create secret generic rabbitmq-pki \
   --dry-run=client -o yaml | apply
 
 # ---------------------------------------------------------------------
-# Prometheus: certificado cliente PEM montado em /etc/prometheus/pki.
+# Prometheus: certificado PEM montado em /etc/prometheus/pki.
+# Usado como cliente mTLS (scrape dos serviços) e como servidor HTTPS
+# (--web.config.file).
 # A chave privada da CA (ca.key) nunca é incluída neste Secret.
 # ---------------------------------------------------------------------
 
@@ -168,6 +174,18 @@ kubectl -n "$NS" create secret generic prometheus-pki \
   --from-file=ca.crt="$OUT/ca/ca.crt" \
   --from-file=prometheus.crt="$OUT/prometheus/prometheus.crt" \
   --from-file=prometheus.key="$OUT/prometheus/prometheus.key" \
+  --dry-run=client -o yaml | apply
+
+# ---------------------------------------------------------------------
+# Grafana: certificado servidor PEM montado em /etc/grafana/pki (HTTPS).
+# O ca.crt é usado (SSL_CERT_FILE) para confiar no Prometheus.
+# A chave privada da CA (ca.key) nunca é incluída neste Secret.
+# ---------------------------------------------------------------------
+
+kubectl -n "$NS" create secret generic grafana-pki \
+  --from-file=ca.crt="$OUT/ca/ca.crt" \
+  --from-file=grafana.crt="$OUT/grafana/grafana.crt" \
+  --from-file=grafana.key="$OUT/grafana/grafana.key" \
   --dry-run=client -o yaml | apply
 
 # ---------------------------------------------------------------------
@@ -242,6 +260,7 @@ kubectl -n "$NS" get secrets \
   application-secret \
   rabbitmq-pki \
   prometheus-pki \
+  grafana-pki \
   api-gateway-pki \
   aircraft-service-pki \
   airport-service-pki \
