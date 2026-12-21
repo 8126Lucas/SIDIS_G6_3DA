@@ -1,5 +1,7 @@
 package com.sidis.routeservice.Saga;
 
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
+
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -7,6 +9,8 @@ import java.util.UUID;
 /** Local view of the SFO v1 envelope. */
 public record SagaMessage(UUID messageId, UUID sagaId, Long flightId, Type type, int schemaVersion,
                           String principal, Instant occurredAt, Map<String, Object> payload) {
+
+    public static final String X_PRINCIPAL = "x-principal";
 
     public enum Type {
         VALIDATE_ROUTE(null),
@@ -20,8 +24,16 @@ public record SagaMessage(UUID messageId, UUID sagaId, Long flightId, Type type,
         }
     }
 
-    String payloadString(String key) {
-        return payload.get(key).toString();
+    long routeId() {
+        Object value = payload == null ? null : payload.get("routeId");
+        if (!(value instanceof Number || value instanceof String)) {
+            throw new AmqpRejectAndDontRequeueException("Missing or invalid SFO routeId");
+        }
+        try {
+            return Long.parseLong(value.toString());
+        } catch (NumberFormatException ex) {
+            throw new AmqpRejectAndDontRequeueException("Invalid SFO routeId", ex);
+        }
     }
 
     SagaMessage reply(Type result) {

@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.MessagePostProcessor;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -47,6 +49,24 @@ class SfoAirportListenerTest {
     @Autowired SfoAirportListener listener;
     @Autowired EntityManager entityManager;
     @Autowired TransactionTemplate transactions;
+
+    @Test
+    void rejectsMalformedCommandsWithoutRequeue() {
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onCommand(null));
+        assertInvalid(null);
+        assertInvalid(Map.of());
+        assertInvalid(Map.of("originIata", " ", "scheduledDeparture", "2027-01-02T10:00"));
+        assertInvalid(Map.of("originIata", "OPO"));
+        assertInvalid(Map.of("originIata", "OPO", "scheduledDeparture", "2027-02-30T12:00"));
+        verifyNoInteractions(rabbit);
+    }
+
+    private void assertInvalid(Map<String, Object> payload) {
+        var command = new SagaMessage(UUID.randomUUID(), UUID.randomUUID(), 1L, RESERVE_SLOT, 1,
+                "planner", Instant.now(), payload);
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onCommand(command));
+        assertNull(MDC.get("sagaId"));
+    }
 
     @Test
     void readsFlightEnvelopeWithRemoteJavaTypeHeader() {

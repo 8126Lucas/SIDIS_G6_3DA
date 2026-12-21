@@ -3,6 +3,7 @@ package com.sidis.flightservice.Saga;
 import com.sidis.flightservice.Saga.domain.SfoSagaInstance;
 import com.sidis.flightservice.Saga.domain.SagaMessage;
 import jakarta.persistence.EntityManager;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -21,6 +22,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class SfoReplyPersistenceTest {
     @Autowired EntityManager entityManager;
     @Autowired TransactionTemplate transactions;
+
+    @Test
+    void databaseRejectsDuplicateReplyForSameSaga() {
+        var departure = LocalDateTime.of(2027, 1, 2, 10, 0);
+        var saga = SfoSagaInstance.start(1L, 10L, "OPO", "LIS", "CS-TQA", "A320",
+                departure, departure.plusHours(1), "planner");
+        var reply = SagaMessage.of(saga.getSagaId(), 1L, ROUTE_VALIDATED, "planner", Map.of());
+        assertTrue(saga.acceptReply(reply));
+        transactions.executeWithoutResult(status -> entityManager.persist(saga));
+
+        assertThrows(ConstraintViolationException.class, () -> transactions.executeWithoutResult(status ->
+                entityManager.createNativeQuery("insert into sfo_processed_replies (saga_id, message_id) values (?1, ?2)")
+                        .setParameter(1, saga.getSagaId()).setParameter(2, reply.messageId()).executeUpdate()));
+    }
 
     @Test
     void replyIdAndTransitionCommitOrRollBackTogether() {

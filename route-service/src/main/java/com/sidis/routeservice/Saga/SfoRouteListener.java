@@ -4,6 +4,9 @@ import com.sidis.routeservice.Route.domain.Route;
 import com.sidis.routeservice.Route.infrastructure.RouteRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.Argument;
 import org.springframework.amqp.rabbit.annotation.Exchange;
@@ -18,6 +21,8 @@ import static com.sidis.routeservice.Saga.SagaMessage.Type.*;
 
 @Component
 public class SfoRouteListener {
+    private static final Logger log = LoggerFactory.getLogger(SfoRouteListener.class);
+
     private final EntityManager entityManager;
     private final TransactionTemplate transactions;
     private final RabbitTemplate rabbit;
@@ -37,33 +42,40 @@ public class SfoRouteListener {
             exchange = @Exchange(value = "sfo.commands", type = "direct"),
             key = "route.validate"))
     public void onCommand(SagaMessage command) {
-        if (command.sagaId() == null || command.messageId() == null || command.flightId() == null
+        if (command == null || command.sagaId() == null || command.messageId() == null || command.flightId() == null
                 || command.schemaVersion() != 1 || command.type() != VALIDATE_ROUTE) {
             throw new AmqpRejectAndDontRequeueException("Invalid SFO route command");
         }
-        SagaMessage reply = transactions.execute(status -> process(command));
+        try (var ignored = MDC.putCloseable("sagaId", command.sagaId().toString())) {
+            long routeId = command.routeId();
+            SagaMessage reply = transactions.execute(status -> process(command, routeId));
+            log.info("SFO {} -> {}", command.type(), reply.type());
+            publish(reply);
+        }
+    }
+
+    private void publish(SagaMessage reply) {
         rabbit.convertAndSend("sfo.replies", reply.type().replyKey, reply, message -> {
             var properties = message.getMessageProperties();
             properties.setMessageId(reply.messageId().toString());
             properties.setCorrelationId(reply.sagaId().toString());
             if (reply.principal() != null) {
-                properties.setHeader("x-principal", reply.principal());
+                properties.setHeader(SagaMessage.X_PRINCIPAL, reply.principal());
             }
             return message;
         });
     }
 
-    private SagaMessage process(SagaMessage command) {
+    private SagaMessage process(SagaMessage command, long routeId) {
         // Serialize first delivery and retries across replicas, including a retry with a new messageId.
         entityManager.createNativeQuery("""
                 insert into sfo_route_receipts (saga_id, flight_id) values (?1, ?2) on conflict do nothing
                 """).setParameter(1, command.sagaId()).setParameter(2, command.flightId()).executeUpdate();
         var receipt = entityManager.find(SfoRouteReceipt.class, command.sagaId(), LockModeType.PESSIMISTIC_WRITE);
-        return receipt.process(command, () -> handle(command));
+        return receipt.process(command, () -> handle(command, routeId));
     }
 
-    private SagaMessage handle(SagaMessage command) {
-        Long routeId = Long.valueOf(command.payloadString("routeId"));
+    private SagaMessage handle(SagaMessage command, long routeId) {
         return routes.findById(routeId).filter(Route::isOperational).isPresent()
                 ? command.reply(ROUTE_VALIDATED)
                 : command.reject(ROUTE_REJECTED, "ROUTE_NOT_ACTIVE");
