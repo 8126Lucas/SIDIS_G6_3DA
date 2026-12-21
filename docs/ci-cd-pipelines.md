@@ -61,6 +61,11 @@ Two kinds of tests run in `./mvnw verify`:
 * **Controller tests** with `MockMvc`: they run without the rest of the system and check the `@PreAuthorize` roles with `@WithMockUser`.
 * **Security tests** (`SecurityTest/*JwtSecurityTest`, one per business service, plus `ServiceTokenTest` and `PrincipalPropagationTest` in `flight-service`): they sign RS256 tokens with a key created by the test (`TestJwts`) and run them through the production validator, so they check `401` (no token, expired, wrong issuer, wrong audience, unknown key), `403` (wrong role, `AUDITOR` writing, `SERVICE` on a user-only endpoint) and `200` without Keycloak; `ServiceTokenTest` fakes the Keycloak token endpoint with a local `HttpServer`.
 
+* **Observability tests (#60):**
+  * `flight-service` `TracingPropagationTest` (HTTP → RabbitMQ → listener in one trace) needs the job's broker.
+  * `aircraft-service` `TracingGrpcPropagationTest`, `flight-service` `CentralizedLogsTest` and `SensitiveDataMaskingTest` are self-contained.
+  * `aircraft-service` `ObservabilityHttpTest` (E2E) checks in the real Jaeger and Loki that a request through gateway → aircraft → route (gRPC) is one trace with logs of the three services, and that a JWT sent in the request never reaches either of them. The step `Iniciar Jaeger e Loki` starts `jaegertracing/jaeger:2.13.0` (`16686`, `4318`) and `grafana/loki:3.6.3` (`3100`, `loki/loki-config.yaml`) and waits for `/ready`. The job sets `JAEGER_QUERY_URL` and `LOKI_URL`; without them the test is skipped. Details in [`observability-tracing-and-logs.md`](observability-tracing-and-logs.md).
+
 `discovery-service` has a self-contained test (it starts its own server on a random port).
 
 Consequences:

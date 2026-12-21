@@ -61,6 +61,9 @@ public class RabbitMQConfig {
         RabbitTemplate rabbitTemplate = new RabbitTemplate(connectionFactory);
         rabbitTemplate.setMessageConverter(jsonMessageConverter());
         rabbitTemplate.addBeforePublishPostProcessors(PrincipalPropagation.addPrincipalHeader());
+        // Tracing (#60): o publish gera um span e escreve o traceparent nos headers da mensagem,
+        // para o consumer continuar o mesmo trace (este template não vem do auto-config do Boot)
+        rabbitTemplate.setObservationEnabled(true);
         return rabbitTemplate;
     }
 }

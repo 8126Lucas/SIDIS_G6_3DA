@@ -1,0 +1,81 @@
+# Tracing distribuído (ticket #60): os serviços exportam os spans por OTLP/HTTP para http://jaeger:4318
+# (OTLP_TRACING_ENDPOINT no ConfigMap application-config). UI do Jaeger: kubectl port-forward svc/jaeger 16686
+# Configuração em files/jaeger-config.yaml (cópia de jaeger/jaeger-config.yaml): memória limitada a 5 000 traces.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jaeger-config
+  namespace: {{ .Release.Namespace }}
+data:
+  config.yaml: |
+{{ .Files.Get "files/jaeger-config.yaml" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: jaeger
+  template:
+    metadata:
+      labels:
+        app: jaeger
+      annotations:
+        checksum/config: {{ .Files.Get "files/jaeger-config.yaml" | sha256sum }}
+    spec:
+      containers:
+        - name: jaeger
+          image: {{ .Values.monitoring.jaeger.image }}
+          args: ["--config=file:/etc/jaeger/config.yaml"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/jaeger
+              readOnly: true
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+            - name: otlp-http
+              containerPort: 4318
+            - name: ui
+              containerPort: 16686
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 16686
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 16686
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .Values.monitoring.jaeger.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: jaeger-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: jaeger
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+    - name: ui
+      port: 16686
+      targetPort: 16686

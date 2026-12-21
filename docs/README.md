@@ -26,6 +26,11 @@ In iteration 2 the system runs on **five PCs**, with **two instances of every co
 * **Data and messaging:** PostgreSQL 15 (PC5) as write store, one Redis cluster per business service as read store, RabbitMQ 3.12 for the synchronisation events (AMQPS only, port `5671` in the containers).
 * **Transport security (WP4 #59):** REST and gRPC between the gateway and the services and between services, the RabbitMQ connections and the Prometheus scrape use **mutual TLS** with certificates of the group's private CA (`pki/generate-certs.sh`, Spring profile `mtls`). Passwords and keys come from `.env`, never from Git, and CI scans every commit with gitleaks ([security-mtls-and-secrets.md](security-mtls-and-secrets.md)).
 * **Monitoring:** Prometheus (`9090`, PC1) scrapes the Spring Boot Actuator metrics of the instances registered in Eureka.
+* **Tracing and centralized logs (WP2 #60):** with OpenTelemetry, every request gets one trace across HTTP, gRPC and RabbitMQ.
+  * **Jaeger** (`16686`, PC1) stores the traces.
+  * **Loki** (`3100`, PC1) stores the logs, searchable by `trace_id` and `sagaId` and kept for 7 days.
+  * **Grafana** (`3000`, PC1) links a log line to its trace.
+  * Credentials are masked before export ([observability-tracing-and-logs.md](observability-tracing-and-logs.md), [ADR-011](architecture/decisions/ADR-011-loki-jaeger-vs-elk-zipkin.md)).
 
 ---
 
@@ -47,7 +52,8 @@ docs/
 ├── cqrs-data-flow.puml                    # Sequence: command -> PostgreSQL -> RabbitMQ -> Redis -> query
 ├── security-mtls-and-secrets.md           # Private CA, certificate management, mTLS, RabbitMQ TLS, secrets, gitleaks, tests
 ├── ci-cd-pipelines.md                     # GitHub Actions CI (secret scan, E2E and mTLS tests) and CD (Docker images)
-├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 Saga, 008 gRPC, 009 mTLS, 010 secrets)
+├── observability-tracing-and-logs.md      # OpenTelemetry tracing (Jaeger), centralized logs (Loki), Grafana, RGPD, diagnosis guide
+├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 Saga, 008 gRPC, 009 mTLS, 010 secrets, 011 observability)
 └── postman/
     ├── README.md                                     # How to run the collection and how it is organised
     ├── AISafe-Global-System.postman_collection.json  # Global Postman integration collection
@@ -66,7 +72,7 @@ docs/
 
 ### 3.2. C4 Level 2 — Container Diagram
 * **File:** `container-diagram-c4-level2.puml`
-* **Scope:** Illustrates the internal container structure: **HAProxy** in front of the two **API Gateway** instances, the routing to the microservices, the two **Eureka** nodes, the write store (**PostgreSQL**), read store (**Redis cluster**) and message broker (**RabbitMQ**) of the business services, **Keycloak** (tokens, JWKS, Client Credentials) and **Prometheus**. Inter-service REST calls are listed in `global-network-and-ports.md`, section 8.
+* **Scope:** Illustrates the internal container structure: **HAProxy** in front of the two **API Gateway** instances, the routing to the microservices, the two **Eureka** nodes, the write store (**PostgreSQL**), read store (**Redis cluster**) and message broker (**RabbitMQ**) of the business services, **Keycloak** (tokens, JWKS, Client Credentials), **Prometheus** and the observability stack (**Jaeger**, **Loki**, **Grafana**). Inter-service REST calls are listed in `global-network-and-ports.md`, section 8.
 
 ### 3.3. UML Logical View — Level 1
 * **File:** `global-logical-view-level1.puml`
@@ -74,7 +80,7 @@ docs/
 
 ### 3.4. Physical View — Deployment
 * **File:** `physical-view-deployment.puml`
-* **Scope:** The five PCs and the containers each one starts (`docker compose --profile pc<n>`): two instances of every component, HAProxy and Prometheus on PC1, PostgreSQL and two RabbitMQ nodes on PC5, and the Redis nodes spread over the PCs, with their host ports.
+* **Scope:** The five PCs and the containers each one starts (`docker compose --profile pc<n>`): two instances of every component, HAProxy, Prometheus, Grafana, Jaeger and Loki on PC1, PostgreSQL and two RabbitMQ nodes on PC5, and the Redis nodes spread over the PCs, with their host ports.
 
 ### 3.5. Data Architecture — CQRS and Synchronisation
 * **Files:** `data-architecture-cqrs.md`, `cqrs-data-flow.puml`
@@ -91,6 +97,14 @@ docs/
 ### 3.8. mTLS, Certificates and Secrets
 * **File:** `security-mtls-and-secrets.md` (decisions in ADR-009 and ADR-010)
 * **Scope:** Which connections use mTLS, the private CA and the certificates (validity, SANs, roles), how to generate them and share them between the five PCs, renewal and rotation, the RabbitMQ TLS configuration, the rule that secrets only come from `.env`, the gitleaks scan and the `Mtls*Test` tests.
+
+### 3.9. Observability — Tracing, Logs and RGPD
+* **File:** `observability-tracing-and-logs.md` (decision in ADR-011)
+* **Scope:**
+  * How the trace context crosses HTTP, gRPC and RabbitMQ, and the noise that is filtered.
+  * How logs reach Loki with `trace_id`/`sagaId`, with useful LogQL queries.
+  * RGPD: credential masking in spans and logs, pseudonymization (`preferred_username` only), retention (Loki 7 days, Jaeger in memory) and the tests that check it.
+  * A step-by-step guide to diagnose a request.
 
 ---
 
@@ -113,6 +127,9 @@ All microservices run within designated port ranges to facilitate cloning and sc
 | **RabbitMQ** | `5671`, `5675` (PC5), `5676` (PC3) | AMQPS (TLS + client certificate; plain `5672` disabled) |
 | **Redis** | `6379 - 6393` (3 nodes per service) | Redis cluster |
 | **Prometheus** | `9090` (PC1) | HTTP |
+| **Grafana** | `3000` (PC1) | HTTP |
+| **Jaeger** | `16686` UI, `4317` / `4318` OTLP (PC1) | HTTP / OTLP |
+| **Loki** | `3100` (PC1) | HTTP / OTLP |
 
 Placement of every container per PC: `global-network-and-ports.md`, section 3.
 
@@ -144,4 +161,5 @@ To ensure a complete and successful project submission, the root `/docs/` folder
 - [x] **Domain Model (DDD) — UML Class Diagram** (`.puml`) with aggregates, entities and value objects per bounded context.
 - [x] **Master Network & Security Topology Document** (`global-network-and-ports.md`) detailing the HAProxy entry point, PC distribution, JWT authentication flow, Eureka load balancing, and port allocations.
 - [x] **mTLS, Certificate Management and Secrets** (`security-mtls-and-secrets.md`) with ADR-009 (mTLS in the application vs service mesh) and ADR-010 (Kubernetes Secrets vs Vault).
+- [x] **Observability — Tracing, Centralized Logs and RGPD** (`observability-tracing-and-logs.md`) with ADR-011 (Jaeger + Loki vs ELK/Zipkin, 100% sampling).
 - [x] **Global Postman Integration Test Collection** (`postman/AISafe-Global-System.postman_collection.json`) featuring end-to-end user journeys across all microservices.

@@ -35,7 +35,7 @@ The stats page in `haproxy.cfg` has no `stats auth` line, so it does not ask for
 
 | PC                        | Application containers                                                      | Infrastructure containers                                                                              |
 |:--------------------------|:----------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------|
-| **PC1** (`192.168.137.1`) | `discovery-node1`, `api-gateway-1`                                          | `keycloak`, `haproxy`, `prometheus`, `redis-aircraft-1`, `redis-maintenance-1`                         |
+| **PC1** (`192.168.137.1`) | `discovery-node1`, `api-gateway-1`                                          | `keycloak`, `haproxy`, `prometheus`, `grafana`, `jaeger`, `loki`, `redis-aircraft-1`, `redis-maintenance-1` |
 | **PC2**                   | `aircraft-service-1`, `maintenance-service-1`                               | `redis-aircraft-2`, `redis-maintenance-2`                                                              |
 | **PC3**                   | `discovery-node2`, `airport-service-1`, `maintenance-service-2`             | `rabbitmq-3`, `redis-aircraft-3`, `redis-maintenance-3`                                                |
 | **PC4**                   | `api-gateway-2`, `airport-service-2`, `flight-service-1`, `route-service-1` | `redis-airport-1`, `redis-flight-1`, `redis-route-1`                                                   |
@@ -100,6 +100,9 @@ The services' HTTP ports are published on their PC, so they can also be reached 
 | Keycloak (OIDC, admin console) | `8180` | PC1 |
 | HAProxy stats | `8404` | PC1 |
 | Prometheus | `9090` | PC1 |
+| Grafana | `3000` | PC1 |
+| Jaeger UI / OTLP gRPC / OTLP HTTP | `16686` / `4317` / `4318` | PC1 |
+| Loki (OTLP logs and query API) | `3100` | PC1 |
 
 ---
 
@@ -213,3 +216,8 @@ Each of the five services with a database uses RabbitMQ to project its writes in
 ## 9. Monitoring
 
 `prometheus` (PC1, `9090`, `prometheus.yml`) discovers its targets in Eureka (`http://discovery-node1:8761/eureka`) and scrapes `/actuator/prometheus` every 15 seconds. It uses HTTPS for the gateways and for every instance registered as secure (`__meta_eureka_app_instance_secure_port_enabled`), presenting its own certificate (`tls_config`: `ca.crt`, `prometheus.crt`, `prometheus.key` mounted from `pki/out/`). All eight modules include `micrometer-registry-prometheus` and expose `/actuator/prometheus`, `/actuator/health` and `/actuator/info`; these three paths need no token, but with `mtls` they still need a client certificate of the CA.
+
+**Tracing and logs (#60):**
+* The gateway and the five business services send their spans to `jaeger` (`OTLP_TRACING_ENDPOINT=http://<IP_PC1>:4318/v1/traces`) and their logs to `loki` (`OTLP_LOGGING_ENDPOINT=http://<IP_PC1>:3100/otlp/v1/logs`), over plain HTTP.
+* `grafana` (`3000`, admin account from `GF_SECURITY_USER`/`GF_SECURITY_PASSWORD`) has the Prometheus, Loki and Jaeger datasources (`grafana/provisioning/datasources`).
+* Details, RGPD masking and retention: [observability-tracing-and-logs.md](observability-tracing-and-logs.md).

@@ -68,9 +68,16 @@ public abstract class GatewayHttpTest {
     }
 
     protected HttpResponse<String> request(String method, String path, Object body, String acceptContentType) throws Exception {
+        return request(method, path, body, acceptContentType, Map.of());
+    }
+
+    /** Same as {@link #request(String, String, Object, String)}, with extra headers (e.g. a W3C traceparent). */
+    protected HttpResponse<String> request(String method, String path, Object body, String acceptContentType,
+                                           Map<String, String> headers) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(Duration.ofSeconds(30))
                 .header("Accept", acceptContentType);
+        headers.forEach(builder::header);
         if (token != null) {
             builder.header("Authorization", "Bearer " + token);
         }

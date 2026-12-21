@@ -55,6 +55,9 @@ services:
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7979
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_HOSTNAME=api-gateway-1
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC1}
@@ -62,7 +65,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   api-gateway-2:
     build: ./APIgateway
     image: ghcr.io/${REPO_OWNER}/apigateway:latest
@@ -79,6 +82,9 @@ services:
       - KEYCLOAK_ISSUER_URI=http://${IP_PC1}:8180/realms/aisafe
       - SERVER_PORT=7980
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_HOSTNAME=api-gateway-2
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
@@ -86,7 +92,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   # ------------------------------------------------------
   # KEYCLOAK (OAuth2 / OIDC, realm aisafe) - substitui o auth-service
@@ -359,6 +365,59 @@ services:
       resources: { limits: { memory: 300M } }
 
   # ------------------------------------------------------
+  # TRACING (ticket #60): Jaeger v2 recebe os spans por OTLP (4317 gRPC, 4318 HTTP); UI em http://<IP_PC1>:16686
+  # Armazenamento em memória: os traces perdem-se ao reiniciar (chega para diagnóstico e para a defesa);
+  # jaeger/jaeger-config.yaml limita a memória a 5 000 traces (sem limite, o container passava os 512M)
+  # ------------------------------------------------------
+  jaeger:
+    image: jaegertracing/jaeger:2.13.0
+    container_name: jaeger
+    profiles: ["pc1"]
+    command: ["--config=file:/etc/jaeger/config.yaml"]
+    volumes:
+      - ./jaeger/jaeger-config.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    deploy:
+      resources: { limits: { memory: 512M } }
+
+  # ------------------------------------------------------
+  # LOGS CENTRALIZADOS (ticket #60): Loki recebe os logs por OTLP em http://<IP_PC1>:3100/otlp/v1/logs
+  # (retenção de 7 dias em loki/loki-config.yaml); Grafana em http://<IP_PC1>:3000 com Prometheus, Loki e Jaeger
+  # ------------------------------------------------------
+  loki:
+    image: grafana/loki:3.6.3
+    container_name: loki
+    profiles: ["pc1"]
+    ports:
+      - "3100:3100"
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    deploy:
+      resources: { limits: { memory: 512M } }
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: grafana
+    profiles: ["pc1"]
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_USER}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_PASSWORD}
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+    depends_on:
+      - loki
+      - jaeger
+    deploy:
+      resources: { limits: { memory: 300M } }
+
+  # ------------------------------------------------------
   # HAPROXY
   # ------------------------------------------------------
   haproxy:
@@ -403,6 +462,9 @@ services:
       - SERVER_PORT=8081
       - GRPC_SERVER_PORT=10081
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC2}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC2}:aircraft-service:8081
@@ -413,7 +475,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   aircraft-service-2:
     build: ./aircraft-service
     image: ghcr.io/${REPO_OWNER}/aircraft-service:latest
@@ -437,6 +499,9 @@ services:
       - SERVER_PORT=8082
       - GRPC_SERVER_PORT=10082
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:aircraft-service:8082
@@ -447,7 +512,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   airport-service-1:
     build: ./airport-service
@@ -470,6 +535,9 @@ services:
       - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8091
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC3}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC3}:airport-service:8091
@@ -480,7 +548,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   airport-service-2:
     build: ./airport-service
     image: ghcr.io/${REPO_OWNER}/airport-service:latest
@@ -502,6 +570,9 @@ services:
       - AIRPORT_SERVICE_CLIENT_SECRET=${AIRPORT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8092
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:airport-service:8092
@@ -512,7 +583,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   flight-service-1:
     build: ./flight-service
@@ -535,6 +606,9 @@ services:
       - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8111
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:flight-service:8111
@@ -545,7 +619,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   flight-service-2:
     build: ./flight-service
     image: ghcr.io/${REPO_OWNER}/flight-service:latest
@@ -567,6 +641,9 @@ services:
       - FLIGHT_SERVICE_CLIENT_SECRET=${FLIGHT_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8112
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:flight-service:8112
@@ -577,7 +654,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   maintenance-service-1:
     build: ./maintenance-service
@@ -600,6 +677,9 @@ services:
       - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8121
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC2}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC2}:maintenance-service:8121
@@ -610,7 +690,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   maintenance-service-2:
     build: ./maintenance-service
     image: ghcr.io/${REPO_OWNER}/maintenance-service:latest
@@ -632,6 +712,9 @@ services:
       - MAINTENANCE_SERVICE_CLIENT_SECRET=${MAINTENANCE_SERVICE_CLIENT_SECRET}
       - SERVER_PORT=8122
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC3}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC3}:maintenance-service:8122
@@ -642,7 +725,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   route-service-1:
     build: ./route-service
@@ -667,6 +750,9 @@ services:
       - SERVER_PORT=8131
       - GRPC_SERVER_PORT=10131
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC4}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC4}:route-service:8131
@@ -677,7 +763,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   route-service-2:
     build: ./route-service
     image: ghcr.io/${REPO_OWNER}/route-service:latest
@@ -701,6 +787,9 @@ services:
       - SERVER_PORT=8132
       - GRPC_SERVER_PORT=10132
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=${EUREKA_URL_1},${EUREKA_URL_2}
+      - OTLP_TRACING_ENDPOINT=http://${IP_PC1}:4318/v1/traces
+      - OTLP_LOGGING_ENDPOINT=http://${IP_PC1}:3100/otlp/v1/logs
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
       - EUREKA_INSTANCE_PREFER_IP_ADDRESS=true
       - EUREKA_INSTANCE_IP_ADDRESS=${IP_PC5}
       - EUREKA_INSTANCE_INSTANCE_ID=${IP_PC5}:route-service:8132
@@ -711,4 +800,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
+
+volumes:
+  # dados do Loki (ticket #60); a retenção apaga os logs com mais de 7 dias
+  loki-data:

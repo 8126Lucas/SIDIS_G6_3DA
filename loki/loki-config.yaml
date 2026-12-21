@@ -1,0 +1,44 @@
+# Loki em modo single binary (ticket #60): recebe os logs dos serviços por OTLP/HTTP em /otlp/v1/logs.
+# O atributo OTLP service.name vira a label service_name; trace_id, span_id e o MDC (ex.: sagaId)
+# ficam como structured metadata, pesquisáveis com  {service_name="flight-service"} | trace_id="..."
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # Retenção (RGPD): os logs são apagados ao fim de 7 dias; chega para diagnosticar um incidente
+  # e limita o tempo em que identificadores técnicos (sub/x-principal) ficam guardados
+  retention_period: 168h
+  allow_structured_metadata: true
+  volume_enabled: true
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+analytics:
+  reporting_enabled: false

@@ -1,0 +1,47 @@
+# Jaeger v2 (ticket #60): igual à configuração "all-in-one" por omissão (OTLP -> armazenamento em memória -> UI),
+# mas com um limite de traces em memória. Sem limite, o Jaeger guarda até 100 000 traces e passa os 512M do
+# container (foi morto por OOM num teste com os 12 serviços a correr). Com 5 000 traces fica muito abaixo do
+# limite e chega para diagnosticar os pedidos recentes; os mais antigos são descartados primeiro.
+# Cópia em deploy/helm/sidis/files/jaeger-config.yaml: manter os dois ficheiros iguais.
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 0.0.0.0:13133
+
+  jaeger_query:
+    storage:
+      traces: some_storage
+    http:
+      endpoint: 0.0.0.0:16686
+    grpc:
+      endpoint: 0.0.0.0:16685
+
+  jaeger_storage:
+    backends:
+      some_storage:
+        memory:
+          max_traces: 5000
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: some_storage

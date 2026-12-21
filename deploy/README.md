@@ -1,7 +1,8 @@
 ## Kubernetes (k3d + Helm)
 The system also runs on a local Kubernetes cluster with one Helm chart (`deploy/helm/sidis`):
 every service has two replicas, ConfigMaps/Secrets, liveness and readiness probes, and resource
-requests and limits. Prometheus and Grafana are included.
+requests and limits. Prometheus and Grafana are included, plus Jaeger (traces) and Loki (logs) for
+the distributed tracing and centralized logs of #60.
 
 See the [Kubernetes deployment guide](docs/deployment.md).
 

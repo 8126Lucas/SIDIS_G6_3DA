@@ -1,0 +1,41 @@
+# Fontes de dados do Grafana (ticket #60). Ligações entre sinais:
+#  - log no Loki -> botão "Ver trace no Jaeger" (structured metadata trace_id)
+#  - span no Jaeger -> "Logs for this span" (logs de todos os serviços com o mesmo trace_id)
+# ($$ escapa o $ da interpolação de variáveis de ambiente do Grafana)
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      derivedFields:
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: jaeger
+          url: '$${__value.raw}'
+          urlDisplayLabel: Ver trace no Jaeger
+
+  - name: Jaeger
+    uid: jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: '-5m'
+        spanEndTimeShift: '5m'
+        customQuery: true
+        # logs do trace inteiro (todos os serviços), não só do span
+        query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'

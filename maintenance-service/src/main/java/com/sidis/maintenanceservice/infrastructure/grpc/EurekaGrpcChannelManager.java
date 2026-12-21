@@ -6,6 +6,8 @@ import io.grpc.Grpc;
 import io.grpc.InsecureChannelCredentials;
 import io.grpc.ManagedChannel;
 import io.grpc.TlsChannelCredentials;
+import io.micrometer.core.instrument.binder.grpc.ObservationGrpcClientInterceptor;
+import io.micrometer.observation.ObservationRegistry;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ssl.SslBundle;
@@ -28,13 +30,17 @@ public class EurekaGrpcChannelManager {
     private final Map<String, ManagedChannel> channels = new ConcurrentHashMap<>();
     private final AtomicInteger roundRobinCounter = new AtomicInteger(0);
     private final ChannelCredentials credentials;
+    private final ObservationGrpcClientInterceptor observationInterceptor;
 
     public EurekaGrpcChannelManager(DiscoveryClient discoveryClient,
                                     BearerTokenClientInterceptor bearerTokenInterceptor,
                                     SslBundles sslBundles,
-                                    @Value("${aisafe.mtls.bundle:}") String mtlsBundle) {
+                                    @Value("${aisafe.mtls.bundle:}") String mtlsBundle,
+                                    ObservationRegistry observationRegistry) {
         this.discoveryClient = discoveryClient;
         this.bearerTokenInterceptor = bearerTokenInterceptor;
+        // Tracing (#60): span de cliente por chamada e traceparent nos metadados gRPC
+        this.observationInterceptor = new ObservationGrpcClientInterceptor(observationRegistry);
         // Perfil "mtls": o cliente apresenta o certificado do serviço e só confia na CA privada
         this.credentials = StringUtils.hasText(mtlsBundle)
                 ? mtlsCredentials(sslBundles.getBundle(mtlsBundle))
@@ -70,7 +76,7 @@ public class EurekaGrpcChannelManager {
                 return existing;
             }
             return Grpc.newChannelBuilderForAddress(instance.getHost(), grpcPort, credentials)
-                    .intercept(bearerTokenInterceptor)
+                    .intercept(bearerTokenInterceptor, observationInterceptor)
                     .build();
         });
     }
