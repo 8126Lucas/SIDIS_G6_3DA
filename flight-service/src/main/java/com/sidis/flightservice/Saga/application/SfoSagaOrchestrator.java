@@ -128,8 +128,8 @@ public class SfoSagaOrchestrator {
             log.warn("SFO reply for unknown saga sagaId={} type={}", reply.sagaId(), reply.type());
             return;
         }
-        if (!saga.expects(reply.type())) {
-            log.info("SFO reply ignored (duplicate or stale) sagaId={} state={} type={}",
+        if (!saga.acceptReply(reply)) {
+            log.info("SFO reply ignored (duplicate, invalid or stale) sagaId={} state={} type={}",
                     saga.getSagaId(), saga.getState(), reply.type());
             return;
         }
