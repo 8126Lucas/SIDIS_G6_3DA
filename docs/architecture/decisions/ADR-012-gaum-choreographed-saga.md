@@ -1,4 +1,4 @@
-# ADR-011 · Choreography for unscheduled maintenance (GAUM)
+# ADR-012 · Choreography for unscheduled maintenance (GAUM)
 
 **Status** Proposed design for WP1, issue #66. No runtime changes.
 

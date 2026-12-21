@@ -9,13 +9,13 @@ current step and decides which command to send next.
 
 An unscheduled maintenance incident can affect zero, one or several flights. The aircraft must
 stay grounded while the maintenance team investigates, even if flight operations cannot find a
-substitute. The [GAUM design](architecture/decisions/ADR-011-gaum-choreographed-saga.md) therefore
+substitute. The [GAUM design](architecture/decisions/ADR-012-gaum-choreographed-saga.md) therefore
 lets the services react separately to the same grounding event.
 
 ## GAUM event flow
 
 Each dashed arrow represents an event delivered through RabbitMQ. The arrows identify the publisher
-and subscriber. The local transactions are numbered as in ADR-011.
+and subscriber. The local transactions are numbered as in ADR-012.
 
 ```mermaid
 sequenceDiagram

@@ -114,7 +114,7 @@ mock broker publication. Live broker and database integration belongs to #71.
 
 ## Alternatives considered
 - **Choreography:** rejected for SFO. There are 4 or 5 steps with an explicit pivot and compensations, and the
-  flow would be implicit and hard to trace (see the [GAUM design](ADR-011-gaum-choreographed-saga.md)).
+  flow would be implicit and hard to trace (see the [GAUM design](ADR-012-gaum-choreographed-saga.md)).
 - **Synchronous REST orchestration:** rejected. The statement requires the broker, and a slow participant
   would block HTTP threads.
 - **Single T2 in airport-service calling route-service by REST:** rejected because it adds a synchronous
