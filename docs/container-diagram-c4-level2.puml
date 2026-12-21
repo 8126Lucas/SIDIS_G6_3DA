@@ -32,6 +32,11 @@ System_Boundary(aisafe_boundary, "AISafe Flight Management System") {
     ContainerQueue(rabbitmq, "RabbitMQ", "RabbitMQ 3.12", "Topic exchanges and sync queues\nthat project writes into Redis.")
 
     Container(prometheus, "Prometheus", "Prometheus 2.53 (PC1)", "Scrapes /actuator/prometheus of the\ninstances found in Eureka.")
+
+    ' Observability (#60, ADR-011)
+    Container(jaeger, "Jaeger", "Jaeger 2.13 (PC1, in memory)", "Distributed traces (OTLP :4318),\nUI on :16686.")
+    ContainerDb(loki, "Loki", "Grafana Loki 3.6 (PC1)", "Centralized logs (OTLP :3100),\nindexed by service_name; trace_id and\nsagaId as metadata. 7-day retention.")
+    Container(grafana, "Grafana", "Grafana 11.2 (PC1, :3000)", "Dashboards; links a log line to its trace\nand a trace to its logs.")
 }
 
 ' Entry
@@ -70,6 +75,13 @@ Rel_D(flight_service, redis, "Queries", "Redis")
 Rel_U(prometheus, discovery_service, "Finds targets", "Eureka SD")
 ' Prometheus then scrapes every instance over HTTPS with its own client certificate (mTLS)
 
+' Observability: every gateway and business service exports like flight_service does
+Rel_R(flight_service, jaeger, "Spans (W3C traceparent propagated over HTTP, gRPC, AMQP)", "OTLP/HTTP")
+Rel_R(flight_service, loki, "Logs with trace_id / sagaId, credentials masked", "OTLP/HTTP")
+Rel_U(grafana, loki, "LogQL queries", "HTTP")
+Rel_U(grafana, jaeger, "Traces", "HTTP")
+Rel_U(grafana, prometheus, "Metrics", "PromQL")
+
 SHOW_LEGEND()
 
 note as N1
@@ -85,7 +97,8 @@ note as N1
   Transport (ADR-009, profile mtls): gateway -> services, service -> service
   (REST and gRPC), services -> RabbitMQ and Prometheus -> services use mutual
   TLS with certificates of the group's private CA (pki/generate-certs.sh).
-  Eureka, Keycloak, PostgreSQL and Redis are still plain text.
+  Eureka, Keycloak, PostgreSQL, Redis and OTLP (to Jaeger and Loki) are
+  still plain text; tokens and passwords are masked before export (ADR-011).
 end note
 
 @enduml

@@ -18,8 +18,11 @@ Microservices architecture monorepo for the _Sistemas Distribuídos_ (SIDIS) cou
 | **`redis`**                    | `6379 - 6393` (3 nodes per service)                |                 |
 | **`keycloak`** (OAuth2 / OIDC) | `8180`                                             |                 |
 | **`prometheus`**               | `9090`                                             |                 |
+| **`grafana`**                  | `3000`                                             |                 |
+| **`jaeger`** (traces)          | `16686` (UI), `4318` (OTLP HTTP)                   | `4317` (OTLP)   |
+| **`loki`** (logs)              | `3100`                                             |                 |
 
-Every service runs two instances (first two ports of its range); Keycloak runs once, on PC1. Full matrix: [docs/global-network-and-ports.md](docs/global-network-and-ports.md).
+Every service runs two instances (first two ports of its range); Keycloak, Prometheus, Grafana, Jaeger and Loki run once, on PC1. Full matrix: [docs/global-network-and-ports.md](docs/global-network-and-ports.md).
 
 With the `mtls` profile (used by every container in `docker-compose.yml`) the gateway and the business services talk over **HTTPS/gRPC with mutual TLS** and connect to RabbitMQ over **AMQPS**; the plain AMQP port `5672` is disabled. Certificates come from the group's private CA: [docs/security-mtls-and-secrets.md](docs/security-mtls-and-secrets.md).
 
@@ -39,7 +42,7 @@ Taken from the profiles in `docker-compose.yml` (each PC starts its own profile)
 
 | **PC**            | **Services**                                                                                                                                                                        |
 |-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **PC1 (Lucas)**   | `discovery-node1`, `api-gateway-1`, `keycloak`, `haproxy`, `prometheus`, `redis-aircraft-1`, `redis-maintenance-1`                                                                  |
+| **PC1 (Lucas)**   | `discovery-node1`, `api-gateway-1`, `keycloak`, `haproxy`, `prometheus`, `grafana`, `jaeger`, `loki`, `redis-aircraft-1`, `redis-maintenance-1`                                                                  |
 | **PC2 (Lucas)**   | `aircraft-service-1`, `maintenance-service-1`, `redis-aircraft-2`, `redis-maintenance-2`                                                                                            |
 | **PC3 (Gustavo)** | `discovery-node2`, `airport-service-1`, `maintenance-service-2`, `rabbitmq-3`, `redis-aircraft-3`, `redis-maintenance-3`                                                            |
 | **PC4 (Tiago)**   | `api-gateway-2`, `airport-service-2`, `flight-service-1`, `route-service-1`, `redis-airport-1`, `redis-flight-1`, `redis-route-1`                                                   |
@@ -53,7 +56,9 @@ Taken from the profiles in `docker-compose.yml` (each PC starts its own profile)
 - **Keycloak admin console:** `http://<IP_PC1>:8180` (account from `KEYCLOAK_ADMIN_USER`/`KEYCLOAK_ADMIN_PASSWORD`).
 - **Access Eureka (Discovery):** `http://<IP_PC1>:8761` or `http://<IP_PC3>:8762`
 - **HAProxy dashboard:** http://192.168.137.1:8404/stats
+- **Traces and logs (#60):** Jaeger at `http://<IP_PC1>:16686`, Grafana at `http://<IP_PC1>:3000` (account from `GF_SECURITY_USER`/`GF_SECURITY_PASSWORD`; Loki and Jaeger are already configured). Search the logs of one request with `{service_name=~".+"} | trace_id="<traceId>"`. Tokens and passwords are masked before they leave the services, and Loki keeps logs for 7 days: [docs/observability-tracing-and-logs.md](docs/observability-tracing-and-logs.md).
 - **Run on one machine (as CI does):** start PostgreSQL (with the five `*_db` databases), RabbitMQ, one Redis per service and Keycloak (`keycloak/realm-aisafe.json`, port `8180`, the variables of `.env.example`), then run each jar with `-Dspring.profiles.active=test` (discovery with `test,node1`). See [docs/ci-cd-pipelines.md](docs/ci-cd-pipelines.md).
+- **Kubernetes (k3d + Helm):** chart in `deploy/helm/sidis`, with Prometheus, Grafana, Jaeger and Loki included: [deploy/README.md](deploy/README.md).
 - **Postman:** collections and environments in [docs/postman](docs/postman/README.md).
 - **Documentation:** [docs/README.md](docs/README.md) (global) and `docs/` inside each service.
 
@@ -73,14 +78,15 @@ Role × endpoint: [docs/security-access-matrix.md](docs/security-access-matrix.m
 
 ## CI/CD Architecture
 This repository implements automated workflows via GitHub Actions:
-- **CI (`ci.yml`):** Scans every commit for secrets with **gitleaks** (`secret-scan`, rules in `.gitleaks.toml`), compiles all modules, then starts the whole system on the runner (Spring profile `test`, with PostgreSQL, RabbitMQ and Redis as service containers and a Keycloak container with the `aisafe` realm) and runs the Java E2E tests (`./mvnw verify`) and the Postman collection (`SIDIS HTTP Tests`) with Newman. A separate job (`mtls-tests`) generates a throwaway CA, starts a TLS-only RabbitMQ and runs the `Mtls*Test` tests of the five services.
+- **CI (`ci.yml`):** Scans every commit for secrets with **gitleaks** (`secret-scan`, rules in `.gitleaks.toml`), compiles all modules, then starts the whole system on the runner (Spring profile `test`, with PostgreSQL, RabbitMQ and Redis as service containers a Keycloak container with the `aisafe` realm, and Jaeger and Loki for the observability test) and runs the Java E2E tests (`./mvnw verify`) and the Postman collection (`SIDIS HTTP Tests`) with Newman. A separate job (`mtls-tests`) generates a throwaway CA, starts a TLS-only RabbitMQ and runs the `Mtls*Test` tests of the five services.
 - **CD (`cd.yml`):** Triggers on CI success, builds individual Docker images via a matrix strategy, and pushes them to the GitHub Container Registry (GHCR).
 
 *Note: The `docker-compose.yml` adopts a hybrid approach, capable of pulling from GHCR while falling back to local builds if registry credentials are not present.*
 
 ## Known Limitations
 - **Keycloak in dev mode:** single instance, embedded store, HTTP; changes made in the admin console are lost on restart.
-- **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape.
+- **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape. Spans and logs also go to Jaeger and Loki over plain HTTP (credentials masked).
+- **Observability:** Jaeger and Loki run once on PC1; Jaeger keeps the last 5 000 traces in memory (lost on restart). Each service instance exports at most 100 spans per trace and cuts stack traces at 4 096 characters, so a trace stuck in a redelivery loop shows only its first attempts. Saga traces and the search by `sagaId` need the saga participants and the `sagaId` in their logs.
 - **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services would register by pod IP, which is not in the certificates.
 - **Old secrets in the Git history:** removed from the code in #59 but not from old commits; never reuse those values.
 - **Projection errors:** a RabbitMQ event that cannot be projected into Redis is redelivered forever (no dead-letter queue).
@@ -105,17 +111,24 @@ SIDIS_G6_3DA/
 │   └── pom.xml
 ├── airport-service/
 ├── APIgateway/
-├── auth-service/          # no longer built or deployed (replaced by Keycloak)
 ├── discovery-service/
 ├── flight-service/
 ├── maintenance-service/
 ├── route-service/
 ├── data/                  # volumes mounted by docker-compose (not tracked)
+├── deploy/
+│   └── helm/sidis/        # Kubernetes Helm chart (guide in deploy/docs/deployment.md)
 ├── pki/
 │   ├── generate-certs.sh  # private CA + one certificate per component (output in pki/out/, not tracked)
 │   └── out/               # generated locally, never committed
 ├── rabbitmq/
 │   └── 20-tls.conf        # RabbitMQ: AMQPS only, client certificate required
+├── jaeger/
+│   └── jaeger-config.yaml # Jaeger: OTLP in, in-memory storage capped at 5 000 traces
+├── loki/
+│   └── loki-config.yaml   # Loki: OTLP logs, 7-day retention
+├── grafana/
+│   └── provisioning/      # Grafana datasources (Prometheus, Loki, Jaeger)
 ├── keycloak/
 │   └── realm-aisafe.json  # realm, roles, clients and seed users (secrets as ${ENV} placeholders)
 ├── docs/

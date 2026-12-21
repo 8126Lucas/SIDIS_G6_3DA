@@ -176,6 +176,27 @@ monitoring:
       limits:
         cpu: 500m
         memory: 384Mi
+  # Tracing distribuído (ticket #60): Jaeger v2 (OTLP 4317/4318, UI 16686), armazenamento em memória
+  jaeger:
+    image: jaegertracing/jaeger:2.13.0
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  # Logs centralizados (ticket #60): Loki single binary com volume persistente (retenção de 7 dias)
+  loki:
+    image: grafana/loki:3.6.3
+    storage: 2Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
 
 ingress:
   enabled: true

@@ -20,7 +20,7 @@ We use **Keycloak 26** (`quay.io/keycloak/keycloak:26.0.7`) as the authorization
 - **Every service is a resource server** (`spring-boot-starter-oauth2-resource-server`). `JwtDecoderConfig` validates the signature against the realm JWKS, `exp`/`nbf`, `iss` and that `aud` contains the service's own client id. `KeycloakJwtConverter` maps `realm_access.roles` to `ROLE_*` and uses `preferred_username` as the principal. `@PreAuthorize` authorises each endpoint. A denied rule answers `403`, never `500`.
 - **The gateway** also validates signature, issuer and expiry (first barrier) and forwards the `Authorization` header unchanged. `X-Gateway-Secret` and `X-User-Name` are gone, and so is the `/api/auth/**` route.
 - **Deployment:** Keycloak runs on PC1, port `8180`, in `start-dev --import-realm` mode with `KC_HOSTNAME=http://${IP_PC1}:8180`, so `iss` is the same no matter which PC asks for the token. Each service gets `KEYCLOAK_ISSUER_URI` and its `<SERVICE>_SERVICE_CLIENT_SECRET`.
-- `auth-service` leaves the Maven build, docker-compose, the gateway, CI and CD. Its folder stays in the repository for now.
+- `auth-service` leaves the Maven build, docker-compose, the gateway, CI and CD. Its folder was kept at first and removed from the repository on 2026-12-16.
 
 ## 3. Consequences
 ### Positive:

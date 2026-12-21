@@ -36,7 +36,7 @@ Aggregate behavior in `MaintenanceRecord`:
 * `markAsCompleted(notes, tasksDone, endDate)`: rejects an already completed record (`IllegalStateException`), a `null` end date, or an end date before the start date (`IllegalArgumentException`).
 * `markAsCompleted(doneList, endDate)`: second overload with no checks; used only by `Bootstrap`.
 
-Usernames are plain strings: there is no link to `auth-service` and no check that the users exist.
+Usernames are plain strings: there is no link to the Keycloak users and no check that the users exist.
 
 ## 2. Lifecycle Rules
 

@@ -1,5 +1,6 @@
 package com.sidis.routeservice.infrastructure.mtls;
 
+import io.micrometer.observation.ObservationRegistry;
 import com.sidis.grpc.route.GetRouteByIdRequest;
 import com.sidis.grpc.route.RouteGrpcServiceGrpc;
 import com.sidis.grpc.route.RouteResponse;
@@ -66,7 +67,7 @@ class MtlsGrpcServerTest {
 
         port = freePort();
         server = new GrpcServerLifecycle(port, List.of(new FixedRouteService()),
-                new JwtGrpcServerInterceptor(decoder), new DefaultSslBundleRegistry(BUNDLE, bundle), BUNDLE);
+                new JwtGrpcServerInterceptor(decoder), new DefaultSslBundleRegistry(BUNDLE, bundle), BUNDLE, ObservationRegistry.NOOP);
         server.start();
     }
 
