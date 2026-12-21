@@ -6,7 +6,7 @@
 
 **Author:** Gustavo Abrantes (1231121)
 
-**Domain:** flight-service, route-service, airport-service, aircraft-service (WP1 a, issues #51 and #53)
+**Domain:** flight-service, route-service, airport-service, aircraft-service (WP1 a, issues #51, #53, #55 and #65)
 
 ## Context
 Scheduling a flight operation changes data owned by several services (flight, route, airport, aircraft),
@@ -25,7 +25,7 @@ are two services (`route-service` and `airport-service`).
    | T1 | flight | create flight `PENDING` | compensable | flight → `REJECTED` |
    | T2a | route | route is active | read-only | none |
    | T2b | airport | certification, R0 curfew, reserve departure slot | compensable | `RELEASE_SLOT` |
-   | T3 | aircraft | reserve aircraft, 36 min turnaround, no maintenance due | **pivot** | none |
+   | T3 | aircraft | check current readiness, reserve aircraft with 36 min turnaround | **pivot** | none |
    | T4 | flight | flight → `SCHEDULED` | retriable | none |
 
    T3 is the pivot because it is the most contended resource (two Sagas competing for the same aircraft);
@@ -59,9 +59,62 @@ are two services (`route-service` and `airport-service`).
 
 6. **API:** `POST /api/v3/flights` answers `202 Accepted` with `Location: /api/v3/flights/sagas/{sagaId}`.
 
+## Idempotent consumers (#55)
+
+Each participant declares its own quorum queue and reads the v1 JSON envelope into a local
+`SagaMessage` record. The broker contract consists of the routing keys and JSON fields.
+
+| Consumer | Operation | Durable state |
+|---|---|---|
+| route-service | `VALIDATE_ROUTE` | `sfo_route_receipts` stores the first validation result |
+| airport-service | `RESERVE_SLOT`, `RELEASE_SLOT` | `sfo_airport_receipts` retains both decisions. `sfo_departure_slots` holds active slots |
+| aircraft-service | `RESERVE_AIRCRAFT` | `sfo_aircraft_receipts` retains the decision. `sfo_aircraft_bookings` holds bookings |
+| flight-service | Replies for the current step | `sfo_processed_replies` stores accepted message IDs per Saga |
+
+RabbitMQ can redeliver the same message. The orchestrator can also retry a step with a new
+`messageId`. Each command type occurs once per Saga, so participants key the decision by
+(`sagaId`, command type). A receipt contains the original flight ID, first command ID and full
+reply. Each service inserts its local receipt with `ON CONFLICT DO NOTHING` and locks that row
+for update. This serializes concurrent deliveries, including a release racing with a reservation.
+
+The receipt and local change commit together. The consumer publishes its reply after commit.
+On failure before commit, both changes roll back. After commit, a retry replays the original
+reply, including its message ID and any rejection reason. Receipts must outlive possible retries.
+
+A release only removes the slot owned by its Saga. When release arrives first, its receipt prevents
+a late reservation. When the original reservation succeeded, redelivery after release replays
+the original decision without re-creating the slot.
+
+The orchestrator checks the flight ID, schema version, expected reply type and message ID in the
+same transaction as the Saga transition. A stale reply with a new ID cannot repeat a completed
+step. A duplicate confirmation or compensation cannot publish a second flight update.
+
+## Departure curfew (#65, R0)
+
+In T2b the departure airport defines its curfew as the time outside its own `operationalHours`.
+The SFO request supplies `scheduledDeparture` as a local date and time at the origin, without a UTC
+offset. The check uses that local time directly, independently of the server's time zone.
+
+Opening is inclusive and closing is exclusive. For example, `06:00-23:00` blocks departures
+from 23:00 until 06:00 the following day. The default `07:00-22:00` blocks 22:00 through 06:59.
+An overnight opening interval can cross midnight and `24h` disables the curfew. Missing or
+unparseable hours prevent a booking. The existing airport details endpoint configures the hours,
+so changing the schedule requires no separate curfew settings.
+
+Outside the permitted window the participant records `SLOT_REJECTED` with reason `CURFEW`.
+The orchestrator rejects the pending flight, retains the reason and skips aircraft reservation.
+There is no slot to release. Duplicate commands replay the rejection.
+
+## Verification
+
+Run `./mvnw -pl flight-service,route-service,airport-service,aircraft-service "-Dtest=Sfo*Test" test`.
+The tests cover duplicate delivery, concurrent decisions, rollback, lost replies, compensation,
+time boundaries and repeated flight updates. Local tests use H2 or isolated domain objects and
+mock broker publication. Live broker and database integration belongs to #71.
+
 ## Alternatives considered
 - **Choreography:** rejected for SFO. There are 4 or 5 steps with an explicit pivot and compensations, and the
-  flow would be implicit and hard to trace (GAUM uses choreography; see its ADR).
+  flow would be implicit and hard to trace (see the [GAUM design](ADR-011-gaum-choreographed-saga.md)).
 - **Synchronous REST orchestration:** rejected. The statement requires the broker, and a slow participant
   would block HTTP threads.
 - **Single T2 in airport-service calling route-service by REST:** rejected because it adds a synchronous
@@ -72,13 +125,12 @@ are two services (`route-service` and `airport-service`).
 
 ## Consequences
 - The client must poll the Saga status (eventual consistency, visible `PENDING` state).
-- Participants must implement idempotent handlers keyed by `sagaId` (issues of T2a, T2b and T3) and declare
-  their queues with the same arguments.
+- The participants and the orchestrator must keep their queue arguments and envelope fields compatible.
 - Countermeasures for the lack of isolation between concurrent Sagas (WP1 c), since intermediate states
   are visible to other Sagas:
   - **Semantic lock:** the flight stays `PENDING` and the slot is held under the `sagaId` until the Saga
     ends, so other Sagas and queries can tell it is not confirmed.
-  - **Version check:** optimistic concurrency (`@Version` / expected version on the aircraft event stream),
-    so two Sagas competing for the same aircraft with overlapping windows can never both succeed.
+  - **Concurrency control:** the Saga uses `@Version`. Competing reservations lock the origin airport
+    or the aircraft's first event before checking availability. Aircraft readiness uses the current
+    event stream. Future maintenance windows are not queried.
   - Compensations only undo what this Saga reserved (identified by `sagaId`).
-- `RELEASE_SLOT` / `SLOT_RELEASED` must be implemented by airport-service (its own issue).

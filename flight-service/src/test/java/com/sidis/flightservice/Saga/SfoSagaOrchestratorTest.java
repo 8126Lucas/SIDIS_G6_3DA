@@ -1,6 +1,7 @@
 package com.sidis.flightservice.Saga;
 
 import com.sidis.flightservice.Flight.application.AircraftSearchService;
+import com.sidis.flightservice.Flight.application.FlightChangedEvent;
 import com.sidis.flightservice.Flight.domain.Flight;
 import com.sidis.flightservice.Flight.domain.FlightStatus;
 import com.sidis.flightservice.Flight.infrastructure.FlightRepository;
@@ -165,6 +166,60 @@ class SfoSagaOrchestratorTest {
 
         assertEquals(SagaState.AWAITING_SLOT, saga.getState());
         verifyNoInteractions(commandPublisher);
+    }
+
+    @Test
+    void reusedMessageIdCannotAdvanceAnotherStep() {
+        SfoSagaInstance saga = startedSaga();
+        SagaMessage validated = reply(saga, SagaMessageType.ROUTE_VALIDATED);
+        orchestrator.handleReply(validated);
+        clearInvocations(commandPublisher);
+
+        orchestrator.handleReply(new SagaMessage(validated.messageId(), saga.getSagaId(), saga.getFlightId(),
+                SagaMessageType.SLOT_RESERVED, 1, "participant", validated.occurredAt(), Map.of()));
+
+        assertEquals(SagaState.AWAITING_SLOT, saga.getState());
+        verifyNoInteractions(commandPublisher);
+    }
+
+    @Test
+    void duplicateAircraftConfirmationSchedulesAndPublishesOnlyOnce() {
+        SfoSagaInstance saga = startedSaga();
+        orchestrator.handleReply(reply(saga, SagaMessageType.ROUTE_VALIDATED));
+        orchestrator.handleReply(reply(saga, SagaMessageType.SLOT_RESERVED));
+        clearInvocations(eventPublisher, commandPublisher);
+
+        SagaMessage confirmed = reply(saga, SagaMessageType.AIRCRAFT_RESERVED);
+        orchestrator.handleReply(confirmed);
+        orchestrator.handleReply(confirmed);
+        orchestrator.handleReply(reply(saga, SagaMessageType.AIRCRAFT_RESERVED));
+
+        assertEquals(SagaState.COMPLETED, saga.getState());
+        assertEquals(FlightStatus.SCHEDULED, flight.getFlightStatus());
+        verify(flightRepository).save(flight);
+        verify(eventPublisher).publishEvent(any(FlightChangedEvent.class));
+        verifyNoInteractions(commandPublisher);
+    }
+
+    @Test
+    void duplicateCompensationRepliesRejectFlightOnlyOnce() {
+        SfoSagaInstance saga = startedSaga();
+        orchestrator.handleReply(reply(saga, SagaMessageType.ROUTE_VALIDATED));
+        orchestrator.handleReply(reply(saga, SagaMessageType.SLOT_RESERVED));
+        SagaMessage rejection = reply(saga, SagaMessageType.AIRCRAFT_REJECTED, "TURNAROUND");
+        orchestrator.handleReply(rejection);
+        clearInvocations(eventPublisher, commandPublisher);
+        orchestrator.handleReply(rejection);
+        SagaMessage released = reply(saga, SagaMessageType.SLOT_RELEASED);
+        orchestrator.handleReply(released);
+        orchestrator.handleReply(released);
+        orchestrator.handleReply(reply(saga, SagaMessageType.SLOT_RELEASED));
+
+        verifyNoInteractions(commandPublisher);
+        verify(flightRepository).save(flight);
+        verify(eventPublisher).publishEvent(any(FlightChangedEvent.class));
+        assertEquals(SagaState.REJECTED, saga.getState());
+        assertEquals("TURNAROUND", saga.getFailureReason());
     }
 
     @Test

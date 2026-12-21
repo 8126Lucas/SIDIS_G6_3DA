@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -26,6 +28,11 @@ public class SfoSagaInstance {
 
     @Column(nullable = false)
     private Long flightId;
+
+    @ElementCollection
+    @CollectionTable(name = "sfo_processed_replies", joinColumns = @JoinColumn(name = "saga_id"))
+    @Column(name = "message_id", nullable = false)
+    private Set<UUID> processedReplies = new HashSet<>();
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)
@@ -89,10 +96,13 @@ public class SfoSagaInstance {
         return saga;
     }
 
-    /**
-     * Whether a reply of this type is the one expected in the current state.
-     * Anything else is a duplicate or a stale reply and is ignored (basic idempotency; #55 adds message ids).
-     */
+    /** A reply is recorded in the same transaction as the state transition. */
+    public boolean acceptReply(SagaMessage reply) {
+        return reply.messageId() != null && sagaId.equals(reply.sagaId()) && flightId.equals(reply.flightId())
+                && reply.schemaVersion() == SagaMessage.CURRENT_SCHEMA_VERSION
+                && expects(reply.type()) && processedReplies.add(reply.messageId());
+    }
+
     public boolean expects(SagaMessageType reply) {
         return switch (state) {
             case AWAITING_ROUTE_VALIDATION ->
