@@ -1,0 +1,111 @@
+package com.sidis.flightservice.infrastructure.resilience;
+
+import com.sidis.flightservice.Flight.infrastructure.client.AircraftRestClientService;
+import com.sidis.flightservice.Flight.infrastructure.client.AirportRestClientService;
+import com.sidis.flightservice.Flight.infrastructure.client.RouteRestClientService;
+import com.sidis.flightservice.exceptions.DomainException;
+import com.sidis.flightservice.exceptions.GlobalExceptionHandler;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.springboot3.circuitbreaker.autoconfigure.CircuitBreakerAutoConfiguration;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.aop.AopAutoConfiguration;
+import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.PropertySource;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.RestClient;
+
+import static io.github.resilience4j.circuitbreaker.CircuitBreaker.State.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.client.ExpectedCount.times;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class FlightCircuitBreakerTest {
+    @TestConfiguration(proxyBeanMethods = false)
+    @PropertySource("classpath:application.properties")
+    @Import({RouteRestClientService.class, AircraftRestClientService.class, AirportRestClientService.class})
+    static class Clients {}
+
+    private final RestClient.Builder builder = RestClient.builder();
+    private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(AopAutoConfiguration.class, CircuitBreakerAutoConfiguration.class))
+            .withUserConfiguration(Clients.class)
+            .withBean("globalLoadBalancedBuilder", RestClient.Builder.class, () -> builder);
+
+    @Test
+    void opensAtNineFailuresInTwentyAndBlocksOnlyTheFailedDependency() {
+        String url = "http://route-service/api/routes/1";
+        server.expect(times(12), requestTo(url)).andRespond(withSuccess());
+        server.expect(times(9), requestTo(url)).andRespond(withServerError());
+        server.expect(requestTo("http://aircraft-service/api/hangar/aircraft"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        runner.run(context -> {
+            var routes = context.getBean(RouteRestClientService.class);
+            var registry = context.getBean(CircuitBreakerRegistry.class);
+            var circuit = registry.circuitBreaker("routeRest");
+            assertEquals(45f, circuit.getCircuitBreakerConfig().getFailureRateThreshold());
+            assertEquals(20, circuit.getCircuitBreakerConfig().getMinimumNumberOfCalls());
+            for (int i = 0; i < 12; i++) {
+                routes.findByRouteId(1L);
+            }
+            for (int i = 0; i < 8; i++) {
+                assertThrows(HttpServerErrorException.class, () -> routes.findByRouteId(1L));
+            }
+            assertEquals(40f, circuit.getMetrics().getFailureRate());
+            assertEquals(CLOSED, circuit.getState());
+
+            // The oldest success leaves the sliding window.
+            assertThrows(HttpServerErrorException.class, () -> routes.findByRouteId(1L));
+            assertEquals(45f, circuit.getMetrics().getFailureRate());
+            assertEquals(OPEN, circuit.getState());
+            assertThrows(CallNotPermittedException.class, routes::getRoutes);
+            assertTrue(context.getBean(AircraftRestClientService.class).findAll().isEmpty());
+            assertEquals(1, registry.circuitBreaker("aircraftRest").getMetrics().getNumberOfSuccessfulCalls());
+            server.verify();
+        });
+    }
+
+    @Test
+    void ignoresBusinessErrorsAndReturns503ForAnOpenCircuit() {
+        server.expect(requestTo("http://airport-service/api/airports/OPO")).andRespond(withResourceNotFound());
+        runner.run(context -> {
+            var airports = context.getBean(AirportRestClientService.class);
+            var circuit = context.getBean(CircuitBreakerRegistry.class).circuitBreaker("airportRest");
+            assertThrows(DomainException.class, () -> airports.findAirportByIataCode("OPO"));
+            assertEquals(0, circuit.getMetrics().getNumberOfBufferedCalls());
+
+            circuit.transitionToOpenState();
+            MockMvcBuilders.standaloneSetup(new AirportLookup(airports))
+                    .setControllerAdvice(new GlobalExceptionHandler()).build()
+                    .perform(get("/lookup"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.status").value(503))
+                    .andExpect(jsonPath("$.path").value("/lookup"));
+            assertEquals(1, circuit.getMetrics().getNumberOfNotPermittedCalls());
+            server.verify();
+        });
+    }
+
+    @TestComponent
+    @RestController
+    record AirportLookup(AirportRestClientService airports) {
+        @GetMapping("/lookup")
+        public Object lookup() {
+            return airports.findAirportByIataCode("OPO");
+        }
+    }
+}

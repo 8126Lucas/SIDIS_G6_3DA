@@ -1,5 +1,6 @@
 package com.sidis.maintenanceservice.infrastructure.client;
 
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
@@ -9,6 +10,7 @@ import org.springframework.web.client.RestClient;
 import java.util.*;
 
 @Component
+@CircuitBreaker(name = "aircraftRest")
 public class AircraftRestClientService implements AircraftClient {
     private final RestClient aircraftClient;
 

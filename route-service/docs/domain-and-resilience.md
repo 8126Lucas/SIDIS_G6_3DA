@@ -120,6 +120,7 @@ Exception handling:
 
 Outgoing calls:
 
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `airportRest`, `aircraftRest`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
 * `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout.
 * `AirportRestClientService` and `AircraftRestClientService` methods are annotated `@Retryable` (3 attempts, backoff 1 s then 2 s), but `RouteServiceApplication` has no `@EnableRetry`, so each call is made once.
 
@@ -127,7 +128,6 @@ Current gaps:
 
 * Missing resources return `409` instead of `404`.
 * No Bean Validation (`spring-boot-starter-validation` is not a dependency).
-* Retries are not active and there is no circuit breaker; any `airport-service` failure other than `4xx` becomes `500`.
 * `UseCaseLoggingAdvice` uses the pointcut `within(com.sidis.routeservice.UseCase)`, which matches the `UseCase` annotation type itself rather than classes annotated with it, so no use case calls are logged.
 
 Security:
