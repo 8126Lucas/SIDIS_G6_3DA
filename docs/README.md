@@ -53,7 +53,8 @@ docs/
 ├── security-mtls-and-secrets.md           # Private CA, certificate management, mTLS, RabbitMQ TLS, secrets, gitleaks, tests
 ├── ci-cd-pipelines.md                     # GitHub Actions CI (secret scan, E2E and mTLS tests) and CD (Docker images)
 ├── observability-tracing-and-logs.md      # OpenTelemetry tracing (Jaeger), centralized logs (Loki), Grafana, RGPD, diagnosis guide
-├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 Saga, 008 gRPC, 009 mTLS, 010 secrets, 011 observability)
+├── wp1-sagas.md                           # SFO and GAUM workflows, diagrams and comparison
+├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 observability, 012 GAUM)
 └── postman/
     ├── README.md                                     # How to run the collection and how it is organised
     ├── AISafe-Global-System.postman_collection.json  # Global Postman integration collection
@@ -105,6 +106,11 @@ docs/
   * How logs reach Loki with `trace_id`/`sagaId`, with useful LogQL queries.
   * RGPD: credential masking in spans and logs, pseudonymization (`preferred_username` only), retention (Loki 7 days, Jaeger in memory) and the tests that check it.
   * A step-by-step guide to diagnose a request.
+
+### 3.10. WP1 — Sagas
+* [SFO and GAUM](wp1-sagas.md) compares the workflows and their failure handling.
+* [ADR-007](architecture/decisions/ADR-007-sfo-orchestrated-saga.md) describes flight scheduling with orchestration.
+* [ADR-012](architecture/decisions/ADR-012-gaum-choreographed-saga.md) proposes choreography for unscheduled maintenance.
 
 ---
 

@@ -4,6 +4,8 @@ import com.sidis.routeservice.Route.domain.Route;
 import com.sidis.routeservice.Route.infrastructure.RouteRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.MessagePostProcessor;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +43,24 @@ class SfoRouteListenerTest {
     @MockitoBean RouteRepository routes;
 
     @Test
+    void rejectsMalformedCommandsWithoutRequeue() {
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onCommand(null));
+        assertInvalid(null);
+        assertInvalid(Map.of());
+        assertInvalid(Map.of("routeId", "abc"));
+        assertInvalid(Map.of("routeId", 1.5));
+        assertInvalid(Map.of("routeId", "9223372036854775808"));
+        verifyNoInteractions(routes, rabbit);
+    }
+
+    private void assertInvalid(Map<String, Object> payload) {
+        var command = new SagaMessage(UUID.randomUUID(), UUID.randomUUID(), 1L, VALIDATE_ROUTE, 1,
+                "planner", Instant.now(), payload);
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onCommand(command));
+        assertNull(MDC.get("sagaId"));
+    }
+
+    @Test
     void concurrentDeliveriesCommitOneDecision() throws Exception {
         UUID sagaId = UUID.randomUUID();
         var start = new CountDownLatch(1);
@@ -69,9 +89,13 @@ class SfoRouteListenerTest {
 
     @Test
     void failedValidationRollsBackReceipt() {
-        when(routes.findById(10L)).thenThrow(new IllegalStateException("read failed")).thenReturn(Optional.empty());
         var command = validate(UUID.randomUUID());
+        when(routes.findById(10L)).thenAnswer(invocation -> {
+            assertEquals(command.sagaId().toString(), MDC.get("sagaId"));
+            throw new IllegalStateException("read failed");
+        }).thenReturn(Optional.empty());
         assertThrows(IllegalStateException.class, () -> listener.onCommand(command));
+        assertNull(MDC.get("sagaId"));
         verifyNoInteractions(rabbit);
         listener.onCommand(command);
         verify(routes, times(2)).findById(10L);

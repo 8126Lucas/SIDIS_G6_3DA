@@ -1,6 +1,12 @@
 # ADR-012 · Choreography for unscheduled maintenance (GAUM)
 
-**Status** Proposed design for WP1, issue #66. No runtime changes.
+**Date:** December 21, 2026
+
+**Status:** Proposed design. No runtime changes.
+
+**Author:** Gustavo Abrantes (1231121)
+
+**Domain:** Unscheduled aircraft maintenance (GAUM), WP1, issue #66
 
 ## Context
 

@@ -81,6 +81,15 @@ The receipt and local change commit together. The consumer publishes its reply a
 On failure before commit, both changes roll back. After commit, a retry replays the original
 reply, including its message ID and any rejection reason. Receipts must outlive possible retries.
 
+In aircraft-service, Spring invokes `AfterCommitRabbitMqPublisher` during transaction completion.
+If the send fails, Spring logs the exception without propagating it to the listener. The booking
+is already committed. The orchestrator retries the pending command with the same `sagaId`,
+so the aircraft participant can send the stored reply again.
+
+Each participant logs the command and decision with `sagaId` in the MDC. Malformed commands
+are rejected without requeue before a receipt is written. Without dead-letter routing, RabbitMQ
+discards those messages. A valid business rejection still produces a durable reply.
+
 A release only removes the slot owned by its Saga. When release arrives first, its receipt prevents
 a late reservation. When the original reservation succeeded, redelivery after release replays
 the original decision without re-creating the slot.
@@ -109,8 +118,13 @@ There is no slot to release. Duplicate commands replay the rejection.
 
 Run `./mvnw -pl flight-service,route-service,airport-service,aircraft-service "-Dtest=Sfo*Test" test`.
 The tests cover duplicate delivery, concurrent decisions, rollback, lost replies, compensation,
-time boundaries and repeated flight updates. Local tests use H2 or isolated domain objects and
-mock broker publication. Live broker and database integration belongs to #71.
+time boundaries and repeated flight updates. Configure a test PostgreSQL database for aircraft-service.
+Its persistence tests exercise the native insert, the first event lock and the 36-minute turnaround.
+The other persistence tests use H2. Broker publication is simulated.
+
+Before a live broker test, check the existing SFO queue types. Declaring a classic queue as
+quorum under the same name can fail with `PRECONDITION_FAILED`. Use an isolated virtual host
+or coordinate a migration with the broker operator to preserve pending messages.
 
 ## Alternatives considered
 - **Choreography:** rejected for SFO. There are 4 or 5 steps with an explicit pivot and compensations, and the

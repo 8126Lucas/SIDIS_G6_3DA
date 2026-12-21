@@ -30,7 +30,8 @@ public class SfoSagaInstance {
     private Long flightId;
 
     @ElementCollection
-    @CollectionTable(name = "sfo_processed_replies", joinColumns = @JoinColumn(name = "saga_id"))
+    @CollectionTable(name = "sfo_processed_replies", joinColumns = @JoinColumn(name = "saga_id"),
+            uniqueConstraints = @UniqueConstraint(columnNames = {"saga_id", "message_id"}))
     @Column(name = "message_id", nullable = false)
     private Set<UUID> processedReplies = new HashSet<>();
 
