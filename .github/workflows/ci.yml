@@ -196,7 +196,9 @@ jobs:
 
       - name: Iniciar Jaeger e Loki (traces e logs, ticket #60)
         run: |
-          docker run -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:2.13.0
+          docker run -d --name jaeger -p 16686:16686 -p 4318:4318 \
+            -v "$PWD/jaeger/jaeger-config.yaml:/etc/jaeger/config.yaml:ro" \
+            jaegertracing/jaeger:2.13.0 --config=file:/etc/jaeger/config.yaml
           docker run -d --name loki -p 3100:3100 \
             -v "$PWD/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro" \
             grafana/loki:3.6.3 -config.file=/etc/loki/loki-config.yaml

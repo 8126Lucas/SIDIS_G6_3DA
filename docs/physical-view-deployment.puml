@@ -87,7 +87,8 @@ note bottom of PC1
 end note
 
 note bottom of PC5
-  All services: two instances, 300M memory limit.
+  All services: two instances, 400M memory limit
+  (gateway and business services; Eureka 300M).
   aircraft, maintenance, airport, flight and route write to
   PostgreSQL, publish events to RabbitMQ and read from their
   own Redis cluster. Keycloak (PC1, one instance) issues the

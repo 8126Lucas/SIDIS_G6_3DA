@@ -86,7 +86,7 @@ This repository implements automated workflows via GitHub Actions:
 ## Known Limitations
 - **Keycloak in dev mode:** single instance, embedded store, HTTP; changes made in the admin console are lost on restart.
 - **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape. Spans and logs also go to Jaeger and Loki over plain HTTP (credentials masked).
-- **Observability:** Jaeger and Loki run once on PC1; Jaeger keeps traces in memory (lost on restart). Saga traces and the search by `sagaId` need the saga participants and the `sagaId` in their logs.
+- **Observability:** Jaeger and Loki run once on PC1; Jaeger keeps the last 5 000 traces in memory (lost on restart). Each service instance exports at most 100 spans per trace and cuts stack traces at 4 096 characters, so a trace stuck in a redelivery loop shows only its first attempts. Saga traces and the search by `sagaId` need the saga participants and the `sagaId` in their logs.
 - **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services would register by pod IP, which is not in the certificates.
 - **Old secrets in the Git history:** removed from the code in #59 but not from old commits; never reuse those values.
 - **Projection errors:** a RabbitMQ event that cannot be projected into Redis is redelivered forever (no dead-letter queue).
@@ -123,6 +123,8 @@ SIDIS_G6_3DA/
 │   └── out/               # generated locally, never committed
 ├── rabbitmq/
 │   └── 20-tls.conf        # RabbitMQ: AMQPS only, client certificate required
+├── jaeger/
+│   └── jaeger-config.yaml # Jaeger: OTLP in, in-memory storage capped at 5 000 traces
 ├── loki/
 │   └── loki-config.yaml   # Loki: OTLP logs, 7-day retention
 ├── grafana/

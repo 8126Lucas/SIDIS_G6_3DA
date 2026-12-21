@@ -673,7 +673,7 @@ The gateway and the five business services send their spans to `jaeger` and thei
 | Item        | Jaeger                                               | Loki                                                             |
 |:------------|:-----------------------------------------------------|:-----------------------------------------------------------------|
 | Image       | `monitoring.jaeger.image` (`jaegertracing/jaeger:2.13.0`) | `monitoring.loki.image` (`grafana/loki:3.6.3`)               |
-| Storage     | In memory: traces are lost when the pod restarts     | PVC `data` of `monitoring.loki.storage` (`2Gi`)                  |
+| Storage     | In memory, at most 5 000 traces (`files/jaeger-config.yaml`, ConfigMap `jaeger-config`); lost when the pod restarts | PVC `data` of `monitoring.loki.storage` (`2Gi`)                  |
 | Retention   | Until the pod restarts                               | 7 days (`retention_period: 168h` in `files/loki-config.yaml`)    |
 | Resources   | `monitoring.jaeger.resources` (256Mi / 512Mi)        | `monitoring.loki.resources` (256Mi / 512Mi)                      |
 

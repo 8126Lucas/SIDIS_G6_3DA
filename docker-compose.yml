@@ -65,7 +65,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   api-gateway-2:
     build: ./APIgateway
     image: ghcr.io/${REPO_OWNER}/apigateway:latest
@@ -92,7 +92,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   # ------------------------------------------------------
   # KEYCLOAK (OAuth2 / OIDC, realm aisafe) - substitui o auth-service
@@ -366,12 +366,16 @@ services:
 
   # ------------------------------------------------------
   # TRACING (ticket #60): Jaeger v2 recebe os spans por OTLP (4317 gRPC, 4318 HTTP); UI em http://<IP_PC1>:16686
-  # Armazenamento em memória: os traces perdem-se ao reiniciar (chega para diagnóstico e para a defesa)
+  # Armazenamento em memória: os traces perdem-se ao reiniciar (chega para diagnóstico e para a defesa);
+  # jaeger/jaeger-config.yaml limita a memória a 5 000 traces (sem limite, o container passava os 512M)
   # ------------------------------------------------------
   jaeger:
     image: jaegertracing/jaeger:2.13.0
     container_name: jaeger
     profiles: ["pc1"]
+    command: ["--config=file:/etc/jaeger/config.yaml"]
+    volumes:
+      - ./jaeger/jaeger-config.yaml:/etc/jaeger/config.yaml:ro
     ports:
       - "16686:16686"
       - "4317:4317"
@@ -471,7 +475,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   aircraft-service-2:
     build: ./aircraft-service
     image: ghcr.io/${REPO_OWNER}/aircraft-service:latest
@@ -508,7 +512,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   airport-service-1:
     build: ./airport-service
@@ -544,7 +548,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   airport-service-2:
     build: ./airport-service
     image: ghcr.io/${REPO_OWNER}/airport-service:latest
@@ -579,7 +583,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   flight-service-1:
     build: ./flight-service
@@ -615,7 +619,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   flight-service-2:
     build: ./flight-service
     image: ghcr.io/${REPO_OWNER}/flight-service:latest
@@ -650,7 +654,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   maintenance-service-1:
     build: ./maintenance-service
@@ -686,7 +690,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   maintenance-service-2:
     build: ./maintenance-service
     image: ghcr.io/${REPO_OWNER}/maintenance-service:latest
@@ -721,7 +725,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
   route-service-1:
     build: ./route-service
@@ -759,7 +763,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
   route-service-2:
     build: ./route-service
     image: ghcr.io/${REPO_OWNER}/route-service:latest
@@ -796,7 +800,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 300M
+          memory: 400M
 
 volumes:
   # dados do Loki (ticket #60); a retenção apaga os logs com mais de 7 dias

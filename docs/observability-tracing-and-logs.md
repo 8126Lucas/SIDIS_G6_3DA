@@ -8,7 +8,7 @@ WP2, issue #60. Decision and alternatives: [ADR-011](architecture/decisions/ADR-
 
 | Component | Image | Where | Ports | Role |
 | :--- | :--- | :--- | :--- | :--- |
-| **Jaeger** | `jaegertracing/jaeger:2.13.0` | PC1 (`jaeger`), Helm `tracing.yaml` | `4318` OTLP HTTP (`4317` OTLP gRPC), `16686` UI | Receives the spans of every service; in-memory storage |
+| **Jaeger** | `jaegertracing/jaeger:2.13.0` | PC1 (`jaeger`, `jaeger/jaeger-config.yaml`), Helm `tracing.yaml` | `4318` OTLP HTTP (`4317` OTLP gRPC), `16686` UI | Receives the spans of every service; in-memory storage, at most 5 000 traces |
 | **Loki** | `grafana/loki:3.6.3` | PC1 (`loki`, volume `loki-data`), Helm `logging.yaml` (StatefulSet, 2Gi PVC) | `3100` (OTLP `/otlp/v1/logs`, query API) | Receives the logs of every service; 7-day retention |
 | **Grafana** | `grafana/grafana:11.2.0` | PC1 (`grafana`), Helm `monitoring.yaml` | `3000` | Prometheus, Loki and Jaeger datasources, linked by `trace_id` |
 
@@ -40,6 +40,11 @@ The Eureka nodes are not instrumented: they have no business requests.
 * no spans for the Eureka client (`/eureka/`);
 * no spans for Spring Security filters (`management.observations.enable.spring.security=false`);
 * no spans for `@Scheduled` tasks.
+
+**Volume limits** (`TraceVolumeLimitConfig`, same package): an error that repeats in a loop must not fill Jaeger's memory.
+* Every attribute value, including the `exception.stacktrace` of exception events, is cut at **4 096 characters** (OpenTelemetry `SpanLimits`). The message and the first frames stay.
+* Each service instance exports at most **100 spans per trace**. The following spans of that trace are dropped, with one `WARN` line (`Trace <id> passou 100 spans nesta instância…`). A normal request stays far below that.
+* Why: a RabbitMQ event that cannot be projected into Redis is redelivered forever (no dead-letter queue). Every redelivery is a new span with a stack trace in the same trace, and Jaeger was killed for lack of memory. Without the limits one trace kept growing; `max_traces` caps the number of traces, not their size.
 
 ## 3. Centralized logs
 
@@ -93,7 +98,7 @@ The console output is not wrapped, but the code never logs headers, tokens or pa
 | Store | Retention | Where it is set |
 | :--- | :--- | :--- |
 | Loki | **7 days** (`limits_config.retention_period: 168h`; the compactor deletes older chunks every 10 minutes) | `loki/loki-config.yaml` (Compose) and `deploy/helm/sidis/files/loki-config.yaml` (Kubernetes); keep both files equal |
-| Jaeger | Until Jaeger restarts (in-memory storage, no disk) | `docker-compose.yml`, `deploy/helm/sidis/templates/tracing.yaml` |
+| Jaeger | Until Jaeger restarts, and at most the last 5 000 traces (in-memory storage, no disk; older traces are dropped first) | `jaeger/jaeger-config.yaml` (Compose) and `deploy/helm/sidis/files/jaeger-config.yaml` (Kubernetes); keep both files equal |
 | Console logs | Until the container is removed (Docker) or rotated (Kubernetes) | Docker / kubelet |
 
 ### 4.4. How it is tested
@@ -102,6 +107,7 @@ The console output is not wrapped, but the code never logs headers, tokens or pa
   * the masker on each pattern;
   * logs and spans exported through the wrappers carry no JWT, `Bearer`, `Basic`, password or client secret in the body, attributes, events or status;
   * the OTLP exporters created by Spring Boot are the wrapped ones.
+* `flight-service` `TraceVolumeLimitTest`: a long stack trace and a long attribute are cut at 4 096 characters; 300 spans of one trace export only 100, and another trace is not affected; the OTLP exporter of Spring Boot is the limited one.
 * `aircraft-service` `ObservabilityHttpTest.credentialsInTheRequestNeverReachJaegerOrLoki` (E2E, CI `java-tests`): sends a JWT in the query string of a real request and checks that neither the trace in Jaeger nor the logs in Loki contain it, and that no span has an `Authorization` header.
 
 ## 5. How to diagnose a request
@@ -125,7 +131,9 @@ The console output is not wrapped, but the code never logs headers, tokens or pa
 
 * **Single instances:** Jaeger and Loki run once, on PC1. If PC1 is down, spans and logs are lost; the services keep working.
 * **No encryption on OTLP:** OTLP uses plain HTTP, outside mTLS. Credentials are masked before sending, but business data in logs travels unencrypted inside the lab network.
-* **Jaeger loses traces on restart** (in-memory storage).
+* **Jaeger loses traces on restart** (in-memory storage), and it keeps only the last 5 000 traces.
+* **Very long traces are cut:** after 100 spans of one trace in one instance, the rest is not exported (see §2, volume limits). A trace in a redelivery loop shows only its first attempts.
+* **Memory:** the OpenTelemetry SDK adds memory to every JVM. The gateway and business containers in `docker-compose.yml` have a 400M limit (300M before #60, when services were already killed for lack of memory).
 * **Saga traces wait for the saga participants:**
   * the participants in airport, route and aircraft (`route.validate`, `airport.reserve-slot`, …) and the `sagaId` in the MDC are still missing;
   * until then the saga command spans end at the broker, and a search by `sagaId` returns nothing.

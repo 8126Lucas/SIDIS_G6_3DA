@@ -16,7 +16,7 @@ WP2 asks for:
 * centralized logs that can be searched by `traceId` and by `sagaId`;
 * RGPD rules (masking, pseudonymization, retention).
 
-The lab runs on five PCs with Docker Compose (memory limits of 300M per service). A Kubernetes chart is prepared in parallel. The stack must run on PC1 next to HAProxy, Keycloak and Prometheus, and also on a GitHub Actions runner for the end-to-end tests.
+The lab runs on five PCs with Docker Compose (memory limits of 300M per service before #60, 400M after it, see Consequences). A Kubernetes chart is prepared in parallel. The stack must run on PC1 next to HAProxy, Keycloak and Prometheus, and also on a GitHub Actions runner for the end-to-end tests.
 
 ## Decision
 1. **Instrumentation: OpenTelemetry through Micrometer Tracing** (`micrometer-tracing-bridge-otel`), already part of Spring Boot 3.5.
@@ -67,7 +67,15 @@ The lab runs on five PCs with Docker Compose (memory limits of 300M per service)
 
 ## Consequences
 - **Searchable by trace:** one search by `trace_id` in Grafana shows the logs of every service of a request, and one click opens the trace in Jaeger.
-- **Jaeger loses its traces on restart (in-memory storage).** That is enough for diagnosis and for the report. Keeping them would need Badger or Elasticsearch storage.
+- **Jaeger keeps traces in memory only.** It loses them on restart, and it keeps at most the last 5 000 traces (`jaeger/jaeger-config.yaml`). This is enough for diagnosis and for the report. Keeping traces would need Badger or Elasticsearch storage.
+- **Volume limits on the service side (`TraceVolumeLimitConfig`).** Jaeger filled its 512M container and was killed in a test with all 12 containers.
+  * Cause: a RabbitMQ event that cannot be projected into Redis is redelivered forever, and every attempt adds a span with a stack trace to the same trace. `max_traces` does not limit the size of one trace.
+  * Each instance therefore cuts attribute values at 4 096 characters and exports at most 100 spans per trace.
+  * Cost: a trace in such a loop shows only its first attempts. The loop itself is not fixed by #60.
+- **More memory per service.** The OpenTelemetry SDK and its export queues add some memory to every JVM.
+  * The services already ran at their 300M container limit with `-Xmx256m`, and one was killed on `main` in a test with all 12 containers on one machine.
+  * With #60, seven were killed in the same test.
+  * The limit of the gateway and business containers in `docker-compose.yml` went to 400M. In Kubernetes the limit was already 512Mi.
 - **Not highly available:** Loki and Jaeger are single instances on PC1. If PC1 is down, the services keep working; spans and logs are dropped after the exporter's retries.
 - **OTLP is plain HTTP.** It is not covered by mTLS. The masking ensures that no credentials travel on it, but the logs do contain business data.
 - **100% sampling grows with load.** If the system is load-tested, lower `management.tracing.sampling.probability` first.
