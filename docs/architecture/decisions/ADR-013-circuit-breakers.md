@@ -1,10 +1,12 @@
 # ADR-013 · Circuit breakers for synchronous service calls
 
-**Date** December 21, 2026
+**Date:** December 21, 2026
 
-**Status** Implemented
+**Status:** Implemented
 
-**Scope** WP3, [issue #67](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/67)
+**Author:** Gustavo Abrantes (1231121)
+
+**Scope:** WP3, [issue #67](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/67)
 
 ## Context
 
@@ -30,12 +32,12 @@ when scheduling a flight. Only RPC methods on the two gRPC adapters carry a circ
 When an adapter delegates to REST, only the REST circuit records the result.
 
 The group 6 [failure threshold is 45%](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/49).
-We chose a count window of 20 so the threshold corresponds to exactly 9 failures.
+The count window is `10 + G = 16` calls. We wait for a full window before evaluating it.
 The recovery settings are local design choices in each service's `application.properties`.
 
 | State | Behaviour |
 | --- | --- |
-| `CLOSED` | Wait for 20 recorded outcomes. Open when at least 9 of the last 20 fail. |
+| `CLOSED` | Open when at least 8 of the last 16 calls fail. Seven failures give 43.75% and eight give 50%. |
 | `OPEN` | Refuse calls for 10 seconds. The next request starts recovery. |
 | `HALF_OPEN` | Allow three probes. Two or three failures reopen the circuit. Otherwise close it and start a fresh window. |
 
@@ -58,7 +60,7 @@ The other services retain their existing single attempt.
 ## Alternatives and consequences
 
 A single circuit per caller could block healthy dependencies. A circuit per endpoint would take
-longer to collect 20 samples on rarely used operations. Grouping by destination and protocol
+longer to collect 16 samples on rarely used operations. Grouping by destination and protocol
 shares evidence across operations, so one failing endpoint can temporarily block others on
 the same client. Lightly used replicas can take longer to detect an outage.
 
@@ -71,6 +73,6 @@ Run the following command at the repository root with Java 21.
 ```
 
 The tests load each service's settings and Spring proxies with simulated dependencies. They
-cover the 40% to 45% boundary, HTTP 503, recovery in both directions, ignored errors, isolated
+cover the 43.75% to 50% transition, HTTP 503, recovery in both directions, ignored errors, isolated
 destinations and protocols, and accounting across retries. The airport test shortens the
 open interval to 50 ms to exercise recovery on the next request.

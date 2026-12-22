@@ -53,7 +53,7 @@ class DeadLetterIntegrationTest {
             .withUserConfiguration(Messaging.class);
 
     @Test
-    void exhaustedSagaReplyIsRejectedOnceAfterThreeAttempts() {
+    void exhaustedSagaReplyIsRejectedOnceAfterTwoAttempts() {
         doThrow(new IllegalStateException("Database unavailable")).when(orchestrator).handleReply(any());
         runner.run(context -> {
             var rabbit = context.getBean(RabbitTemplate.class);
@@ -63,7 +63,7 @@ class DeadLetterIntegrationTest {
             rabbit.send(REPLIES_EXCHANGE, reply.type().routingKey(), message);
 
             assertDeadLetter(rabbit, REPLY_QUEUE, message);
-            verify(orchestrator, times(3)).handleReply(argThat(received -> reply.messageId().equals(received.messageId())));
+            verify(orchestrator, times(2)).handleReply(argThat(received -> reply.messageId().equals(received.messageId())));
         });
     }
 

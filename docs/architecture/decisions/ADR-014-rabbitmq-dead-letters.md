@@ -1,10 +1,12 @@
 # ADR-014 · RabbitMQ dead-letter queues
 
-**Date** December 21, 2026
+**Date:** December 21, 2026
 
-**Status** Implemented
+**Status:** Implemented
 
-**Scope** WP3, [issue #70](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/70)
+**Author:** Gustavo Abrantes (1231121)
+
+**Scope:** WP3, [issue #70](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/70)
 
 ## Context
 
@@ -14,8 +16,8 @@ and its origin to diagnose the failure.
 
 ## Decision
 
-Spring AMQP retries a failed listener locally. We interpret the group 6 retry value of 2
-as two retries after the initial attempt. The listener waits 1 second and then 2 seconds.
+Spring AMQP allows two listener attempts per delivery. The group 6 formula gives
+`2 + (6 mod 3) = 2` total attempts. The listener waits 1 second before the one retry.
 The same configuration applies to the standard listener factory and the SFO reply factory.
 
 * On success the container acknowledges the delivery. A business rejection such as
@@ -58,7 +60,7 @@ permissions. Preserve pending messages. Upgrade all services declaring a shared 
 In RabbitMQ Management, open **Queues and Streams**, select the source's `.dlq`, then use
 **Get messages** with requeue enabled to inspect without consuming the entry. Check the
 original body, `sagaId` or message ID where present, and the `x-death` queue, exchange,
-routing keys and reason. One rejected delivery gives one death even after three local attempts.
+routing keys and reason. One rejected delivery gives one death even after two local attempts.
 Fix the cause and check the current Saga or projection version before considering a manual
 replay. A dead letter does not trigger a compensation or repair Redis by itself.
 

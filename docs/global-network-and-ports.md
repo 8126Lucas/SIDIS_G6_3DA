@@ -205,7 +205,7 @@ All REST calls go through a shared `@LoadBalanced` `RestClient` (2-second connec
 
 gRPC calls (ADR-008) use `EurekaGrpcChannelManager` and, with `mtls`, TLS with the caller's certificate.
 
-Each domain service uses [Resilience4j circuit breakers](architecture/decisions/ADR-013-circuit-breakers.md) for outgoing REST and gRPC calls. The circuits open at a 45% failure rate over 20 calls. In `aircraft-service` and `maintenance-service`, Spring Retry allows up to three attempts per operation inside the circuit. The other three services make a single attempt.
+Each domain service uses [Resilience4j circuit breakers](architecture/decisions/ADR-013-circuit-breakers.md) for outgoing REST and gRPC calls. The threshold is 45% over 16 calls. In `aircraft-service` and `maintenance-service`, Spring Retry allows up to three attempts per operation inside the circuit. The other three services make a single attempt.
 
 ### 8.2. Asynchronous (RabbitMQ)
 

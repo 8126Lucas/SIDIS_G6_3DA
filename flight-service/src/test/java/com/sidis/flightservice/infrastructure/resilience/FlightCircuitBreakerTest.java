@@ -46,10 +46,10 @@ class FlightCircuitBreakerTest {
             .withBean("globalLoadBalancedBuilder", RestClient.Builder.class, () -> builder);
 
     @Test
-    void opensAtNineFailuresInTwentyAndBlocksOnlyTheFailedDependency() {
+    void opensAtEightFailuresInSixteenAndBlocksOnlyTheFailedDependency() {
         String url = "http://route-service/api/routes/1";
-        server.expect(times(12), requestTo(url)).andRespond(withSuccess());
-        server.expect(times(9), requestTo(url)).andRespond(withServerError());
+        server.expect(times(9), requestTo(url)).andRespond(withSuccess());
+        server.expect(times(8), requestTo(url)).andRespond(withServerError());
         server.expect(requestTo("http://aircraft-service/api/hangar/aircraft"))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
@@ -58,19 +58,20 @@ class FlightCircuitBreakerTest {
             var registry = context.getBean(CircuitBreakerRegistry.class);
             var circuit = registry.circuitBreaker("routeRest");
             assertEquals(45f, circuit.getCircuitBreakerConfig().getFailureRateThreshold());
-            assertEquals(20, circuit.getCircuitBreakerConfig().getMinimumNumberOfCalls());
-            for (int i = 0; i < 12; i++) {
+            assertEquals(16, circuit.getCircuitBreakerConfig().getMinimumNumberOfCalls());
+            assertEquals(16, circuit.getCircuitBreakerConfig().getSlidingWindowSize());
+            for (int i = 0; i < 9; i++) {
                 routes.findByRouteId(1L);
             }
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < 7; i++) {
                 assertThrows(HttpServerErrorException.class, () -> routes.findByRouteId(1L));
             }
-            assertEquals(40f, circuit.getMetrics().getFailureRate());
+            assertEquals(43.75f, circuit.getMetrics().getFailureRate());
             assertEquals(CLOSED, circuit.getState());
 
             // The oldest success leaves the sliding window.
             assertThrows(HttpServerErrorException.class, () -> routes.findByRouteId(1L));
-            assertEquals(45f, circuit.getMetrics().getFailureRate());
+            assertEquals(50f, circuit.getMetrics().getFailureRate());
             assertEquals(OPEN, circuit.getState());
             assertThrows(CallNotPermittedException.class, routes::getRoutes);
             assertTrue(context.getBean(AircraftRestClientService.class).findAll().isEmpty());

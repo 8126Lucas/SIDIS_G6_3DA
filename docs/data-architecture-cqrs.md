@@ -141,6 +141,6 @@ Two queries no longer rely on Redis queries and filter in memory instead: `count
 
 Checked by running commit `5240749` on one machine with the `test` profile (PostgreSQL, RabbitMQ and one standalone Redis per service in Docker; the eight modules as jars). Writes reach Redis in all five services, and `Bootstrap` rebuilds Redis on every start. The remaining gaps:
 
-* **A failed projection can leave Redis stale.** After two retries, a persistent failure goes to the source queue's [DLQ](architecture/decisions/ADR-014-rabbitmq-dead-letters.md). Inspect the event and correct the cause. `Bootstrap` can publish the same bad row again on restart if the underlying data is unchanged.
+* **A failed projection can leave Redis stale.** After one retry, a persistent failure goes to the source queue's [DLQ](architecture/decisions/ADR-014-rabbitmq-dead-letters.md). Inspect the event and correct the cause. `Bootstrap` can publish the same bad row again on restart if the underlying data is unchanged.
 * **Redis is not started as a cluster.** The Redis containers in `docker-compose.yml` run with the default configuration (`cluster-enabled no`) and nothing runs `redis-cli --cluster create`, while the services use the cluster client. A cluster has to be created by hand before the read side works.
 * **The RabbitMQ nodes are not clustered.** They share an Erlang cookie, but no node joins the others, so they are three separate brokers. Queues and messages are not replicated, and the extra addresses only act as fallbacks.
