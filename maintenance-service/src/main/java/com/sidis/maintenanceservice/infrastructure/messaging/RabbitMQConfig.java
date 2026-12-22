@@ -1,15 +1,25 @@
 package com.sidis.maintenanceservice.infrastructure.messaging;
 
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.amqp.RabbitProperties;
+import org.springframework.boot.autoconfigure.amqp.RabbitRetryTemplateCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.retry.policy.SimpleRetryPolicy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 @Configuration
 public class RabbitMQConfig {
+    public static final String DLX = "sidis.dlx";
+
     public static final String MAINTENANCE_EXCHANGE_NAME = "maintenance.exchange";
     public static final String MAINTENANCE_SYNC_QUEUE = "maintenance.sync.queue";
     public static final String MAINTENANCE_ROUTING_KEY = "maintenance.event.#";
@@ -29,10 +39,43 @@ public class RabbitMQConfig {
     // Queue
     @Bean
     public Queue maintenanceSyncQueue() {
-        return new Queue(MAINTENANCE_SYNC_QUEUE, true);
+        return syncQueue(MAINTENANCE_SYNC_QUEUE);
     }
     @Bean
-    public Queue maintenanceTemplateSyncQueue() { return new Queue(TEMPLATE_SYNC_QUEUE, true); }
+    public Queue maintenanceTemplateSyncQueue() {
+        return syncQueue(TEMPLATE_SYNC_QUEUE);
+    }
+
+    private Queue syncQueue(String name) {
+        return QueueBuilder.durable(name).deadLetterExchange(DLX).deadLetterRoutingKey(name).build();
+    }
+
+    @Bean
+    public Declarables deadLetters() {
+        DirectExchange exchange = new DirectExchange(DLX);
+        List<Declarable> declarations = new ArrayList<>();
+        declarations.add(exchange);
+        for (String source : List.of(MAINTENANCE_SYNC_QUEUE, TEMPLATE_SYNC_QUEUE)) {
+            Queue dlq = QueueBuilder.durable(source + ".dlq").quorum().build();
+            declarations.add(dlq);
+            declarations.add(BindingBuilder.bind(dlq).to(exchange).with(source));
+        }
+        return new Declarables(declarations);
+    }
+
+    @Bean
+    public RabbitRetryTemplateCustomizer listenerRetryPolicy(RabbitProperties properties) {
+        return (target, template) -> {
+            if (target == RabbitRetryTemplateCustomizer.Target.LISTENER) {
+                int attempts = properties.getListener().getSimple().getRetry().getMaxAttempts();
+                // Look through listener wrappers. Invalid messages cannot recover on another attempt.
+                template.setRetryPolicy(new SimpleRetryPolicy(attempts, Map.of(
+                        AmqpRejectAndDontRequeueException.class, false,
+                        org.springframework.amqp.support.converter.MessageConversionException.class, false,
+                        org.springframework.messaging.converter.MessageConversionException.class, false), true, true));
+            }
+        };
+    }
 
     @Bean
     public Binding maintenanceBindingSyncQueue(Queue maintenanceSyncQueue, TopicExchange maintenanceExchange) {

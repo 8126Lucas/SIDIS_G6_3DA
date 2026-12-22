@@ -6,6 +6,7 @@ import com.sidis.grpc.aircraft.GetAircraftByRegistrationRequest;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClientDTO;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import org.springframework.context.annotation.Primary;
@@ -41,6 +42,7 @@ public class AircraftGrpcAdapter implements AircraftClient {
     }
 
     @Override
+    @CircuitBreaker(name = "aircraftGrpc")
     @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
     public Optional<AircraftClientDTO> findAircraftByRegistration(String registrationNumber) {
         try {
@@ -58,6 +60,7 @@ public class AircraftGrpcAdapter implements AircraftClient {
     }
 
     @Override
+    @CircuitBreaker(name = "aircraftGrpc")
     @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
     public String findAircraftModelNameByRegistrationNumber(String registrationNumber) {
         return findAircraftByRegistration(registrationNumber)

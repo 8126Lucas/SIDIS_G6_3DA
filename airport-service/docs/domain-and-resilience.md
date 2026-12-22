@@ -114,6 +114,7 @@ Exception handling:
 
 Outgoing calls:
 
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
 * `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout.
 * `RouteRestClientService` methods are annotated `@Retryable` (3 attempts, backoff 1 s then 2 s), but `AirportServiceApplication` has no `@EnableRetry`, so the annotation has no effect and each call is made once.
 * `PeerForwarder` (forward a GET to other instances of a service) exists but is not used by any controller.
@@ -122,7 +123,6 @@ Current gaps:
 
 * Only `GET /api/airports/{iataCode}` returns `404` for a missing airport; the commands (certifications, status, details, routes) still return `409`.
 * Airport registration has Bean Validation on its main fields; the runway, certification and contact entries and the update requests have none.
-* Retries are not active (missing `@EnableRetry`), and there is no circuit breaker; any `route-service` failure becomes `500`.
 * The CSV import is not atomic: each airport is saved in a separate transaction.
 * `UseCaseLoggingAdvice` uses the pointcut `within(com.sidis.airportservice.UseCase)`, which matches the `UseCase` annotation type itself rather than classes annotated with it (`@within(com.sidis.airportservice.UseCase)`), so no use case calls are logged.
 

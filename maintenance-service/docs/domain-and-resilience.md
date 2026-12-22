@@ -111,6 +111,7 @@ Exception handling:
 
 Outgoing calls:
 
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `aircraftRest`, `aircraftGrpc`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
 * `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout on every `RestClient`.
 * `AircraftRestClientService` methods are `@Retryable` (any `Exception`, 3 attempts, backoff 1 s then 2 s); `@EnableRetry` is on `MaintenanceServiceApplication`. Exceptions caught inside a method (`404`, or any `4xx` in `findAll()`) are not retried. There is no `@Recover` method, so after the third failure the error becomes `500`.
 
@@ -124,7 +125,7 @@ Peer forwarding (`PeerForwarder`):
 Current gaps:
 
 * `DomainException` is used for both missing resources and rule violations, so rule violations are reported as `404` instead of `409`.
-* No circuit breaker or fallback around `RestClient` calls.
+* Clients have no fallback when a dependency is unavailable.
 * Costs by model and turnaround call `aircraft-service` once per record (no caching).
 
 ## 7. Security

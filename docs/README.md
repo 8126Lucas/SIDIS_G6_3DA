@@ -112,6 +112,10 @@ docs/
 * [ADR-007](architecture/decisions/ADR-007-sfo-orchestrated-saga.md) describes flight scheduling with orchestration.
 * [ADR-012](architecture/decisions/ADR-012-gaum-choreographed-saga.md) proposes choreography for unscheduled maintenance.
 
+### 3.11. WP3 — Resilience
+* [ADR-013](architecture/decisions/ADR-013-circuit-breakers.md) describes the REST and gRPC circuit breakers, the group 6 threshold and the recovery tests.
+* [ADR-014](architecture/decisions/ADR-014-rabbitmq-dead-letters.md) covers RabbitMQ listener retries, queue migration, dead-letter inspection and integration tests.
+
 ---
 
 ## 4. Master Network Topology & Allocated Service Ports

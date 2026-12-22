@@ -2,6 +2,7 @@ package com.sidis.routeservice.Saga;
 
 import com.sidis.routeservice.Route.domain.Route;
 import com.sidis.routeservice.Route.infrastructure.RouteRepository;
+import com.sidis.routeservice.infrastructure.messaging.RabbitMQConfig;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.slf4j.Logger;
@@ -37,8 +38,10 @@ public class SfoRouteListener {
     }
 
     @RabbitListener(bindings = @QueueBinding(
-            value = @Queue(value = "route-service.sfo.commands", durable = "true",
-                    arguments = @Argument(name = "x-queue-type", value = "quorum")),
+            value = @Queue(value = RabbitMQConfig.SFO_COMMAND_QUEUE, durable = "true", arguments = {
+                    @Argument(name = "x-queue-type", value = "quorum"),
+                    @Argument(name = "x-dead-letter-exchange", value = RabbitMQConfig.DLX),
+                    @Argument(name = "x-dead-letter-routing-key", value = RabbitMQConfig.SFO_COMMAND_QUEUE)}),
             exchange = @Exchange(value = "sfo.commands", type = "direct"),
             key = "route.validate"))
     public void onCommand(SagaMessage command) {

@@ -1,6 +1,7 @@
 package com.sidis.routeservice.Route.infrastructure.client;
 
 import com.sidis.routeservice.Route.infrastructure.client.aircraft.AircraftClientDTO;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Retryable;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Component
+@CircuitBreaker(name = "aircraftRest")
 public class AircraftRestClientService {
     private final RestClient aircraftRestClient;
 

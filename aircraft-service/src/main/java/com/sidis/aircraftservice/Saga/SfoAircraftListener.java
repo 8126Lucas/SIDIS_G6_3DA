@@ -4,6 +4,7 @@ import com.sidis.aircraftservice.Aircraft.domain.AircraftEvent;
 import com.sidis.aircraftservice.Aircraft.infrastructure.EventStoreImpl;
 import com.sidis.aircraftservice.infrastructure.messaging.AfterCommitRabbitMqPublisher;
 import com.sidis.aircraftservice.infrastructure.messaging.PrincipalPropagation;
+import com.sidis.aircraftservice.infrastructure.messaging.RabbitMQConfig;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.slf4j.Logger;
@@ -45,8 +46,10 @@ public class SfoAircraftListener {
 
     @Transactional
     @RabbitListener(bindings = @QueueBinding(
-            value = @Queue(value = "aircraft-service.sfo.commands", durable = "true",
-                    arguments = @Argument(name = "x-queue-type", value = "quorum")),
+            value = @Queue(value = RabbitMQConfig.SFO_COMMAND_QUEUE, durable = "true", arguments = {
+                    @Argument(name = "x-queue-type", value = "quorum"),
+                    @Argument(name = "x-dead-letter-exchange", value = RabbitMQConfig.DLX),
+                    @Argument(name = "x-dead-letter-routing-key", value = RabbitMQConfig.SFO_COMMAND_QUEUE)}),
             exchange = @Exchange(value = "sfo.commands", type = "direct"),
             key = "aircraft.reserve"))
     public void onCommand(SagaMessage command) {

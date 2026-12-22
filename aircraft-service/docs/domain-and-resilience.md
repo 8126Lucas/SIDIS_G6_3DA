@@ -134,8 +134,9 @@ Exception handling:
 
 Outgoing calls:
 
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`, `flightRest`, `routeGrpc`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
 * `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout on every `RestClient`.
-* `RouteRestClientService` and `FlightRestClientService` methods are `@Retryable` (any `Exception`, 3 attempts, backoff 1 s then 2 s); `@EnableRetry` is on `AircraftServiceApplication`. There is no `@Recover` method or circuit breaker, so after the third failure the error becomes `500`.
+* Spring Retry allows up to three attempts for `RouteRestClientService` and `FlightRestClientService` with delays of 1 s and 2 s. The circuit records only the final outcome.
 
 Peer forwarding (`PeerForwarder`):
 
@@ -146,7 +147,7 @@ Peer forwarding (`PeerForwarder`):
 
 Current gaps:
 
-* No circuit breaker or fallback; repeated failures of a downstream service are retried on every request.
+* Clients have no fallback when a dependency is unavailable.
 
 ## 7. Security
 

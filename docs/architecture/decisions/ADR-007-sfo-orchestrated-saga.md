@@ -87,8 +87,8 @@ is already committed. The orchestrator retries the pending command with the same
 so the aircraft participant can send the stored reply again.
 
 Each participant logs the command and decision with `sagaId` in the MDC. Malformed commands
-are rejected without requeue before a receipt is written. Without dead-letter routing, RabbitMQ
-discards those messages. A valid business rejection still produces a durable reply.
+are rejected without requeue before a receipt is written. RabbitMQ sends those messages to
+the [command queue's DLQ](ADR-014-rabbitmq-dead-letters.md). A valid business rejection still produces a durable reply.
 
 A release only removes the slot owned by its Saga. When release arrives first, its receipt prevents
 a late reservation. When the original reservation succeeded, redelivery after release replays

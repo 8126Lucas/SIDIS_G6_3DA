@@ -2,6 +2,7 @@ package com.sidis.flightservice.Flight.infrastructure.client;
 
 import com.sidis.flightservice.Flight.infrastructure.client.airport.AirportClientDTO;
 import com.sidis.flightservice.exceptions.DomainException;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.retry.annotation.Backoff;
@@ -12,6 +13,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 @Component
+@CircuitBreaker(name = "airportRest")
 public class AirportRestClientService {
     private final RestClient airportClient;
 
