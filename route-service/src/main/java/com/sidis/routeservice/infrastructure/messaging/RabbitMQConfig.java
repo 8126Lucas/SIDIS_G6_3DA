@@ -1,18 +1,23 @@
 package com.sidis.routeservice.infrastructure.messaging;
 
-import org.springframework.amqp.core.Binding;
-import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.Queue;
-import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
+import org.springframework.amqp.core.*;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.amqp.RabbitProperties;
+import org.springframework.boot.autoconfigure.amqp.RabbitRetryTemplateCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.retry.policy.SimpleRetryPolicy;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 @Configuration
 public class RabbitMQConfig {
+    public static final String DLX = "sidis.dlx";
+    public static final String SFO_COMMAND_QUEUE = "route-service.sfo.commands";
 
     public static final String ROUTE_EXCHANGE = "route.exchange";
     public static final String ROUTE_SYNC_QUEUE = "route.sync.queue";
@@ -25,13 +30,35 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue routeSyncQueue() {
-        return new Queue(
-                ROUTE_SYNC_QUEUE,
-                true,
-                false,
-                false,
-                Map.of("x-single-active-consumer", true)
-        );
+        return QueueBuilder.durable(ROUTE_SYNC_QUEUE).singleActiveConsumer()
+                .deadLetterExchange(DLX).deadLetterRoutingKey(ROUTE_SYNC_QUEUE).build();
+    }
+
+    @Bean
+    public Declarables deadLetters() {
+        DirectExchange exchange = new DirectExchange(DLX);
+        List<Declarable> declarations = new ArrayList<>();
+        declarations.add(exchange);
+        for (String source : List.of(ROUTE_SYNC_QUEUE, SFO_COMMAND_QUEUE)) {
+            Queue dlq = QueueBuilder.durable(source + ".dlq").quorum().build();
+            declarations.add(dlq);
+            declarations.add(BindingBuilder.bind(dlq).to(exchange).with(source));
+        }
+        return new Declarables(declarations);
+    }
+
+    @Bean
+    public RabbitRetryTemplateCustomizer listenerRetryPolicy(RabbitProperties properties) {
+        return (target, template) -> {
+            if (target == RabbitRetryTemplateCustomizer.Target.LISTENER) {
+                int attempts = properties.getListener().getSimple().getRetry().getMaxAttempts();
+                // Look through listener wrappers. Invalid messages cannot recover on another attempt.
+                template.setRetryPolicy(new SimpleRetryPolicy(attempts, Map.of(
+                        AmqpRejectAndDontRequeueException.class, false,
+                        org.springframework.amqp.support.converter.MessageConversionException.class, false,
+                        org.springframework.messaging.converter.MessageConversionException.class, false), true, true));
+            }
+        };
     }
 
     @Bean

@@ -1,6 +1,7 @@
 package com.sidis.flightservice.Saga.infrastructure.messaging;
 
 import com.sidis.flightservice.Saga.domain.SagaMessageType;
+import com.sidis.flightservice.infrastructure.messaging.RabbitMQConfig;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
@@ -21,7 +22,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * The participant queues are also declared here so that a command is never dropped because the
  * participant has not started yet. Participants must declare them with exactly the same arguments.
  * Quorum queues are the replicated queue type and survive the broker restart of experiment F1.
- * Dead-lettering is added in issue #70.
+ * The queue name routes rejected deliveries to a dedicated DLQ declared in RabbitMQConfig.
  */
 @Configuration
 @EnableScheduling
@@ -51,7 +52,12 @@ public class SagaMessagingConfig {
 
     @Bean
     public Queue sfoReplyQueue() {
-        return QueueBuilder.durable(REPLY_QUEUE).quorum().build();
+        return sagaQueue(REPLY_QUEUE);
+    }
+
+    private Queue sagaQueue(String name) {
+        return QueueBuilder.durable(name).quorum()
+                .deadLetterExchange(RabbitMQConfig.DLX).deadLetterRoutingKey(name).build();
     }
 
     @Bean
@@ -63,17 +69,17 @@ public class SagaMessagingConfig {
 
     @Bean
     public Queue routeCommandQueue() {
-        return QueueBuilder.durable(ROUTE_COMMAND_QUEUE).quorum().build();
+        return sagaQueue(ROUTE_COMMAND_QUEUE);
     }
 
     @Bean
     public Queue airportCommandQueue() {
-        return QueueBuilder.durable(AIRPORT_COMMAND_QUEUE).quorum().build();
+        return sagaQueue(AIRPORT_COMMAND_QUEUE);
     }
 
     @Bean
     public Queue aircraftCommandQueue() {
-        return QueueBuilder.durable(AIRCRAFT_COMMAND_QUEUE).quorum().build();
+        return sagaQueue(AIRCRAFT_COMMAND_QUEUE);
     }
 
     @Bean

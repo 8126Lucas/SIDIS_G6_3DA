@@ -2,6 +2,7 @@ package com.sidis.airportservice.Saga;
 
 import com.sidis.airportservice.Airport.domain.Airport;
 import com.sidis.airportservice.Airport.domain.AirportStatus;
+import com.sidis.airportservice.infrastructure.messaging.RabbitMQConfig;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.slf4j.Logger;
@@ -39,8 +40,10 @@ public class SfoAirportListener {
     }
 
     @RabbitListener(bindings = @QueueBinding(
-            value = @Queue(value = "airport-service.sfo.commands", durable = "true",
-                    arguments = @Argument(name = "x-queue-type", value = "quorum")),
+            value = @Queue(value = RabbitMQConfig.SFO_COMMAND_QUEUE, durable = "true", arguments = {
+                    @Argument(name = "x-queue-type", value = "quorum"),
+                    @Argument(name = "x-dead-letter-exchange", value = RabbitMQConfig.DLX),
+                    @Argument(name = "x-dead-letter-routing-key", value = RabbitMQConfig.SFO_COMMAND_QUEUE)}),
             exchange = @Exchange(value = "sfo.commands", type = "direct"),
             key = {"airport.reserve-slot", "airport.release-slot"}))
     public void onCommand(SagaMessage command) {

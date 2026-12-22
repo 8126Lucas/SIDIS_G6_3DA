@@ -4,12 +4,15 @@ import com.sidis.maintenanceservice.infrastructure.messaging.RabbitMQConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.AmqpTemplate;
 import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -67,6 +70,26 @@ class RabbitMQConfigTest {
         assertEquals(queue.getName(), binding.getDestination());
         assertEquals(exchange.getName(), binding.getExchange());
         assertEquals(RabbitMQConfig.TEMPLATE_ROUTING_KEY, binding.getRoutingKey());
+    }
+
+    @Test
+    void shouldRouteRejectedMessagesToSeparateDeadLetterQueues() {
+        for (Queue queue : List.of(config.maintenanceSyncQueue(), config.maintenanceTemplateSyncQueue())) {
+            assertEquals("sidis.dlx", queue.getArguments().get("x-dead-letter-exchange"));
+            assertEquals(queue.getName(), queue.getArguments().get("x-dead-letter-routing-key"));
+        }
+
+        var topology = config.deadLetters();
+        assertEquals("sidis.dlx", topology.getDeclarablesByType(DirectExchange.class).getFirst().getName());
+        for (String source : List.of("maintenance.sync.queue", "maintenancetemplate.sync.queue")) {
+            Queue dlq = topology.getDeclarablesByType(Queue.class).stream()
+                    .filter(queue -> queue.getName().equals(source + ".dlq")).findFirst().orElseThrow();
+            assertTrue(dlq.isDurable());
+            assertFalse(dlq.getArguments().containsKey("x-dead-letter-exchange"));
+            assertTrue(topology.getDeclarablesByType(Binding.class).stream().anyMatch(binding ->
+                    binding.getExchange().equals("sidis.dlx") && binding.getRoutingKey().equals(source)
+                            && binding.getDestination().equals(dlq.getName())));
+        }
     }
 
     @Test

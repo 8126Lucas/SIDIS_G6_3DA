@@ -7,8 +7,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Receives the replies of the SFO participants and hands them to the orchestrator.
- * If processing fails (e.g. an optimistic-lock conflict with another replica), the exception makes
- * RabbitMQ redeliver the message; the orchestrator then sees the new state and ignores it if it is stale.
+ * On an optimistic-lock conflict the listener retries against the latest state. Exhausted
+ * deliveries are rejected to the reply DLQ for diagnosis.
  */
 @Component
 public class SfoReplyListener {
