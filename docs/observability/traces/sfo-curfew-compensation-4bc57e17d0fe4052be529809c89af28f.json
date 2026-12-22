@@ -1,0 +1,1223 @@
+{
+ "data": [
+  {
+   "traceID": "4bc57e17d0fe4052be529809c89af28f",
+   "spans": [
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "e0fe316f2bf655c2",
+     "operationName": "flight.exchange/flight.event.updated send",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "bbc17a44771a763d"
+      }
+     ],
+     "startTime": 1797969328722666,
+     "duration": 749,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "flight.exchange"
+      },
+      {
+       "key": "messaging.rabbitmq.destination.routing_key",
+       "type": "string",
+       "value": "flight.event.updated"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "producer"
+      },
+      {
+       "key": "spring.rabbit.template.name",
+       "type": "string",
+       "value": "rabbitTemplate"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "6caae68b2491ef29",
+     "operationName": "airport-service.sfo.commands receive",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "c829f924ea30acac"
+      }
+     ],
+     "startTime": 1797969328664476,
+     "duration": 21195,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "airport-service.sfo.commands"
+      },
+      {
+       "key": "messaging.rabbitmq.message.delivery_tag",
+       "type": "string",
+       "value": "7"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "consumer"
+      },
+      {
+       "key": "spring.rabbit.listener.id",
+       "type": "string",
+       "value": "org.springframework.amqp.rabbit.RabbitListenerEndpointContainer#0"
+      }
+     ],
+     "logs": [],
+     "processID": "p2",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "1a17849614eb0abc",
+     "operationName": "http post",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "00f067aa0ba902b7"
+      }
+     ],
+     "startTime": 1797969328530560,
+     "duration": 65395,
+     "tags": [
+      {
+       "key": "exception",
+       "type": "string",
+       "value": "none"
+      },
+      {
+       "key": "http.url",
+       "type": "string",
+       "value": "/api/v3/flights"
+      },
+      {
+       "key": "method",
+       "type": "string",
+       "value": "POST"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "outcome",
+       "type": "string",
+       "value": "SUCCESS"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "server"
+      },
+      {
+       "key": "status",
+       "type": "string",
+       "value": "202"
+      },
+      {
+       "key": "uri",
+       "type": "string",
+       "value": "UNKNOWN"
+      }
+     ],
+     "logs": [],
+     "processID": "p3",
+     "warnings": [
+      "invalid parent span IDs=00f067aa0ba902b7; skipping clock skew adjustment"
+     ]
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "bc534ed03087d199",
+     "operationName": "http get",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "c3ac7f5a348c30a3"
+      }
+     ],
+     "startTime": 1797969328545444,
+     "duration": 15709,
+     "tags": [
+      {
+       "key": "client.name",
+       "type": "string",
+       "value": "route-service"
+      },
+      {
+       "key": "exception",
+       "type": "string",
+       "value": "none"
+      },
+      {
+       "key": "http.url",
+       "type": "string",
+       "value": "http://route-service/api/routes/1"
+      },
+      {
+       "key": "method",
+       "type": "string",
+       "value": "GET"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "outcome",
+       "type": "string",
+       "value": "SUCCESS"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "client"
+      },
+      {
+       "key": "status",
+       "type": "string",
+       "value": "200"
+      },
+      {
+       "key": "uri",
+       "type": "string",
+       "value": "/api/routes/{routeId}"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "bbc17a44771a763d",
+     "operationName": "flight-service.sfo.replies receive",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "e9efc4a210749e2f"
+      }
+     ],
+     "startTime": 1797969328699452,
+     "duration": 24295,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "flight-service.sfo.replies"
+      },
+      {
+       "key": "messaging.rabbitmq.message.delivery_tag",
+       "type": "string",
+       "value": "18"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "consumer"
+      },
+      {
+       "key": "spring.rabbit.listener.id",
+       "type": "string",
+       "value": "org.springframework.amqp.rabbit.RabbitListenerEndpointContainer#0"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "a2347cad1aed80f6",
+     "operationName": "flight.sync.queue receive",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "e0fe316f2bf655c2"
+      }
+     ],
+     "startTime": 1797969328725497,
+     "duration": 4153,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "flight.sync.queue"
+      },
+      {
+       "key": "messaging.rabbitmq.message.delivery_tag",
+       "type": "string",
+       "value": "18"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "consumer"
+      },
+      {
+       "key": "spring.rabbit.listener.id",
+       "type": "string",
+       "value": "org.springframework.amqp.rabbit.RabbitListenerEndpointContainer#1"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "c3ac7f5a348c30a3",
+     "operationName": "http post /api/v3/flights",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "2cd29eadf9822061"
+      }
+     ],
+     "startTime": 1797969328540005,
+     "duration": 50833,
+     "tags": [
+      {
+       "key": "exception",
+       "type": "string",
+       "value": "none"
+      },
+      {
+       "key": "http.url",
+       "type": "string",
+       "value": "/api/v3/flights"
+      },
+      {
+       "key": "method",
+       "type": "string",
+       "value": "POST"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "outcome",
+       "type": "string",
+       "value": "SUCCESS"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "server"
+      },
+      {
+       "key": "status",
+       "type": "string",
+       "value": "202"
+      },
+      {
+       "key": "uri",
+       "type": "string",
+       "value": "/api/v3/flights"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "7cd6efedf973ffb9",
+     "operationName": "http get",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "c3ac7f5a348c30a3"
+      }
+     ],
+     "startTime": 1797969328562231,
+     "duration": 10656,
+     "tags": [
+      {
+       "key": "client.name",
+       "type": "string",
+       "value": "aircraft-service"
+      },
+      {
+       "key": "exception",
+       "type": "string",
+       "value": "none"
+      },
+      {
+       "key": "http.url",
+       "type": "string",
+       "value": "http://aircraft-service/api/hangar/aircraft/SFO-AC-1"
+      },
+      {
+       "key": "method",
+       "type": "string",
+       "value": "GET"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "outcome",
+       "type": "string",
+       "value": "SUCCESS"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "client"
+      },
+      {
+       "key": "status",
+       "type": "string",
+       "value": "200"
+      },
+      {
+       "key": "uri",
+       "type": "string",
+       "value": "/api/hangar/aircraft/{registrationNumber}"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "9f17a3ffe6c1107e",
+     "operationName": "flight.sync.queue receive",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "7c0e489411ce5c46"
+      }
+     ],
+     "startTime": 1797969328591518,
+     "duration": 10627,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "flight.sync.queue"
+      },
+      {
+       "key": "messaging.rabbitmq.message.delivery_tag",
+       "type": "string",
+       "value": "17"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "consumer"
+      },
+      {
+       "key": "spring.rabbit.listener.id",
+       "type": "string",
+       "value": "org.springframework.amqp.rabbit.RabbitListenerEndpointContainer#1"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "9ef14e2e21a8d2b9",
+     "operationName": "route-service.sfo.commands receive",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "34d479a99122cce0"
+      }
+     ],
+     "startTime": 1797969328601493,
+     "duration": 20437,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "route-service.sfo.commands"
+      },
+      {
+       "key": "messaging.rabbitmq.message.delivery_tag",
+       "type": "string",
+       "value": "6"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "consumer"
+      },
+      {
+       "key": "spring.rabbit.listener.id",
+       "type": "string",
+       "value": "org.springframework.amqp.rabbit.RabbitListenerEndpointContainer#0"
+      }
+     ],
+     "logs": [],
+     "processID": "p4",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "e9efc4a210749e2f",
+     "operationName": "sfo.replies/reply.airport.slot-rejected send",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "6caae68b2491ef29"
+      }
+     ],
+     "startTime": 1797969328684130,
+     "duration": 1330,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "sfo.replies"
+      },
+      {
+       "key": "messaging.rabbitmq.destination.routing_key",
+       "type": "string",
+       "value": "reply.airport.slot-rejected"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "producer"
+      },
+      {
+       "key": "spring.rabbit.template.name",
+       "type": "string",
+       "value": "rabbitTemplate"
+      }
+     ],
+     "logs": [],
+     "processID": "p2",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "c829f924ea30acac",
+     "operationName": "sfo.commands/airport.reserve-slot send",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "23275de95ed33d0a"
+      }
+     ],
+     "startTime": 1797969328650447,
+     "duration": 769,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "sfo.commands"
+      },
+      {
+       "key": "messaging.rabbitmq.destination.routing_key",
+       "type": "string",
+       "value": "airport.reserve-slot"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "producer"
+      },
+      {
+       "key": "spring.rabbit.template.name",
+       "type": "string",
+       "value": "rabbitTemplate"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "770df7e1a443a9c4",
+     "operationName": "sfo.replies/reply.route.validated send",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "9ef14e2e21a8d2b9"
+      }
+     ],
+     "startTime": 1797969328620954,
+     "duration": 750,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "sfo.replies"
+      },
+      {
+       "key": "messaging.rabbitmq.destination.routing_key",
+       "type": "string",
+       "value": "reply.route.validated"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "producer"
+      },
+      {
+       "key": "spring.rabbit.template.name",
+       "type": "string",
+       "value": "rabbitTemplate"
+      }
+     ],
+     "logs": [],
+     "processID": "p4",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "4fd0388745215cb5",
+     "operationName": "http get /api/hangar/aircraft/{registrationNumber}",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "7cd6efedf973ffb9"
+      }
+     ],
+     "startTime": 1797969328566354,
+     "duration": 6624,
+     "tags": [
+      {
+       "key": "exception",
+       "type": "string",
+       "value": "none"
+      },
+      {
+       "key": "http.url",
+       "type": "string",
+       "value": "/api/hangar/aircraft/SFO-AC-1"
+      },
+      {
+       "key": "method",
+       "type": "string",
+       "value": "GET"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "outcome",
+       "type": "string",
+       "value": "SUCCESS"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "server"
+      },
+      {
+       "key": "status",
+       "type": "string",
+       "value": "200"
+      },
+      {
+       "key": "uri",
+       "type": "string",
+       "value": "/api/hangar/aircraft/{registrationNumber}"
+      }
+     ],
+     "logs": [],
+     "processID": "p5",
+     "warnings": [
+      "clock skew adjustment disabled; not applying calculated delta of -2.107ms"
+     ]
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "2cd29eadf9822061",
+     "operationName": "HTTP POST",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "1a17849614eb0abc"
+      }
+     ],
+     "startTime": 1797969328536829,
+     "duration": 54719,
+     "tags": [
+      {
+       "key": "http.method",
+       "type": "string",
+       "value": "POST"
+      },
+      {
+       "key": "http.status_code",
+       "type": "string",
+       "value": "202"
+      },
+      {
+       "key": "http.uri",
+       "type": "string",
+       "value": "https://localhost:7979/api/v3/flights"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "client"
+      },
+      {
+       "key": "spring.cloud.gateway.route.id",
+       "type": "string",
+       "value": "flight-service"
+      },
+      {
+       "key": "spring.cloud.gateway.route.uri",
+       "type": "string",
+       "value": "lb://flight-service"
+      }
+     ],
+     "logs": [],
+     "processID": "p3",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "34d479a99122cce0",
+     "operationName": "sfo.commands/route.validate send",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "c3ac7f5a348c30a3"
+      }
+     ],
+     "startTime": 1797969328586832,
+     "duration": 618,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "sfo.commands"
+      },
+      {
+       "key": "messaging.rabbitmq.destination.routing_key",
+       "type": "string",
+       "value": "route.validate"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "producer"
+      },
+      {
+       "key": "spring.rabbit.template.name",
+       "type": "string",
+       "value": "rabbitTemplate"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "7c0e489411ce5c46",
+     "operationName": "flight.exchange/flight.event.updated send",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "c3ac7f5a348c30a3"
+      }
+     ],
+     "startTime": 1797969328588291,
+     "duration": 622,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "flight.exchange"
+      },
+      {
+       "key": "messaging.rabbitmq.destination.routing_key",
+       "type": "string",
+       "value": "flight.event.updated"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "producer"
+      },
+      {
+       "key": "spring.rabbit.template.name",
+       "type": "string",
+       "value": "rabbitTemplate"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "10531c39551f5fe4",
+     "operationName": "http get /api/routes/{routeId:\\d+}",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "bc534ed03087d199"
+      }
+     ],
+     "startTime": 1797969328551167,
+     "duration": 10557,
+     "tags": [
+      {
+       "key": "exception",
+       "type": "string",
+       "value": "none"
+      },
+      {
+       "key": "http.url",
+       "type": "string",
+       "value": "/api/routes/1"
+      },
+      {
+       "key": "method",
+       "type": "string",
+       "value": "GET"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "outcome",
+       "type": "string",
+       "value": "SUCCESS"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "server"
+      },
+      {
+       "key": "status",
+       "type": "string",
+       "value": "200"
+      },
+      {
+       "key": "uri",
+       "type": "string",
+       "value": "/api/routes/{routeId:\\d+}"
+      }
+     ],
+     "logs": [],
+     "processID": "p4",
+     "warnings": [
+      "clock skew adjustment disabled; not applying calculated delta of -3.1465ms"
+     ]
+    },
+    {
+     "traceID": "4bc57e17d0fe4052be529809c89af28f",
+     "spanID": "23275de95ed33d0a",
+     "operationName": "flight-service.sfo.replies receive",
+     "references": [
+      {
+       "refType": "CHILD_OF",
+       "traceID": "4bc57e17d0fe4052be529809c89af28f",
+       "spanID": "770df7e1a443a9c4"
+      }
+     ],
+     "startTime": 1797969328634469,
+     "duration": 17401,
+     "tags": [
+      {
+       "key": "messaging.destination.name",
+       "type": "string",
+       "value": "flight-service.sfo.replies"
+      },
+      {
+       "key": "messaging.rabbitmq.message.delivery_tag",
+       "type": "string",
+       "value": "17"
+      },
+      {
+       "key": "otel.scope.name",
+       "type": "string",
+       "value": "org.springframework.boot"
+      },
+      {
+       "key": "otel.scope.version",
+       "type": "string",
+       "value": "3.5.16"
+      },
+      {
+       "key": "peer.service",
+       "type": "string",
+       "value": "RabbitMQ"
+      },
+      {
+       "key": "span.kind",
+       "type": "string",
+       "value": "consumer"
+      },
+      {
+       "key": "spring.rabbit.listener.id",
+       "type": "string",
+       "value": "org.springframework.amqp.rabbit.RabbitListenerEndpointContainer#0"
+      }
+     ],
+     "logs": [],
+     "processID": "p1",
+     "warnings": null
+    }
+   ],
+   "processes": {
+    "p1": {
+     "serviceName": "flight-service",
+     "tags": [
+      {
+       "key": "telemetry.sdk.language",
+       "type": "string",
+       "value": "java"
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "type": "string",
+       "value": "opentelemetry"
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "type": "string",
+       "value": "1.49.0"
+      }
+     ]
+    },
+    "p2": {
+     "serviceName": "airport-service",
+     "tags": [
+      {
+       "key": "telemetry.sdk.language",
+       "type": "string",
+       "value": "java"
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "type": "string",
+       "value": "opentelemetry"
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "type": "string",
+       "value": "1.49.0"
+      }
+     ]
+    },
+    "p3": {
+     "serviceName": "APIgateway",
+     "tags": [
+      {
+       "key": "telemetry.sdk.language",
+       "type": "string",
+       "value": "java"
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "type": "string",
+       "value": "opentelemetry"
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "type": "string",
+       "value": "1.49.0"
+      }
+     ]
+    },
+    "p4": {
+     "serviceName": "route-service",
+     "tags": [
+      {
+       "key": "telemetry.sdk.language",
+       "type": "string",
+       "value": "java"
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "type": "string",
+       "value": "opentelemetry"
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "type": "string",
+       "value": "1.49.0"
+      }
+     ]
+    },
+    "p5": {
+     "serviceName": "aircraft-service",
+     "tags": [
+      {
+       "key": "telemetry.sdk.language",
+       "type": "string",
+       "value": "java"
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "type": "string",
+       "value": "opentelemetry"
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "type": "string",
+       "value": "1.49.0"
+      }
+     ]
+    }
+   },
+   "warnings": null
+  }
+ ],
+ "total": 0,
+ "limit": 0,
+ "offset": 0,
+ "errors": null
+}
