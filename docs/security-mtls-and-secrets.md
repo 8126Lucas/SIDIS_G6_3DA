@@ -19,7 +19,7 @@ Decisions: [ADR-009 (mTLS in the application vs service mesh)](architecture/deci
 
 Every business service runs its HTTP port with `server.ssl.client-auth=need`: a TLS client without a certificate of the group's CA is refused during the handshake, and a plain HTTP request to the port gets `400`. The JWT checks (`401`/`403`) happen afterwards, so a caller needs **both** a group certificate and a valid token.
 
-**Not covered (still plain text):** Eureka (`8761/8762`), Keycloak (`8180`, dev mode), PostgreSQL (`5432`), Redis (`6379 - 6393`), the RabbitMQ management UI (`15672 - 15674`) and the HAProxy stats page (`8404`). See section 8.
+**Not covered (still plain text):** Eureka (`8761/8762`), Keycloak (`8180`, dev mode), PostgreSQL (`5432`), Redis (`6379 - 6393`), the RabbitMQ management UI (`15672 - 15674`), the HAProxy stats page (`8404`), and the spans and logs sent over OTLP to Jaeger (`4318`) and Loki (`3100`) (#60; credentials are masked before sending, see [observability-tracing-and-logs.md](observability-tracing-and-logs.md)). See section 8.
 
 ### 1.1. Spring profiles
 
@@ -257,7 +257,7 @@ Verified on 2026-12-15 on one machine with the `mtls` profile: gateway → servi
 ## 8. Known limitations
 
 * **Kubernetes pod IPs are not in the SANs.** In Kubernetes the services would still register in Eureka by pod IP, and hostname verification would fail; they must register by Service name (or the certificates must be issued per pod) before mTLS works there.
-* **Only part of the traffic is encrypted** (section 1): Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are still plain text.
+* **Only part of the traffic is encrypted** (section 1): Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI, the HAProxy stats page and OTLP (spans and logs to Jaeger and Loki) are still plain text.
 * **No revocation** (no CRL/OCSP) and **no automatic renewal**: certificates are renewed by hand (section 4) and every component must be restarted to load them.
 * **Not tested end to end:** `docker compose` across the five real PCs, the `mtls-tests` CI job on GitHub (CI runs only on `push` to `main`/`1241008` or pull requests to `main`), and the Postman collections against an `mtls` system.
 * **Clients of the API** (Postman, Newman, browser) see the gateway's certificate from the private CA: import `pki/out/ca/ca.crt` as trusted, or keep SSL verification off (`-k`/`--insecure`).

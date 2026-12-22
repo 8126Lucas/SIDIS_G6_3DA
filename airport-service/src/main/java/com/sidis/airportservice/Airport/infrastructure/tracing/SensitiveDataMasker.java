@@ -26,7 +26,7 @@ public final class SensitiveDataMasker {
             "(?i)\\b(password|passwd|pwd|secret|client_secret|access_token|refresh_token|id_token|token|api[_-]?key)"
                     + "=[^&\\s,;\"']+");
     private static final Pattern JSON_FIELD = Pattern.compile(
-            "(?i)\"(password|passwd|secret|client_secret|access_token|refresh_token|id_token|token)\"\\s*:\\s*\"[^\"]*\"");
+            "(?i)\"(password|passwd|pwd|secret|client_secret|access_token|refresh_token|id_token|token|api[_-]?key)\"\\s*:\\s*\"[^\"]*\"");
 
     private SensitiveDataMasker() {
     }

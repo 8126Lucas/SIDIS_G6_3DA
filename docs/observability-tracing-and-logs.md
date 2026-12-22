@@ -44,6 +44,7 @@ The Eureka nodes are not instrumented: they have no business requests.
 **Volume limits** (`TraceVolumeLimitConfig`, same package): an error that repeats in a loop must not fill Jaeger's memory.
 * Every attribute value, including the `exception.stacktrace` of exception events, is cut at **4 096 characters** (OpenTelemetry `SpanLimits`). The message and the first frames stay.
 * Each service instance exports at most **100 spans per trace**. The following spans of that trace are dropped, with one `WARN` line (`Trace <id> passou 100 spans nesta instância…`). A normal request stays far below that.
+* **Order of the wrappers:** both configurations wrap the `SpanExporter` bean with a BeanPostProcessor that implements `Ordered` (`TelemetryMaskingConfig.ORDER`, then `TraceVolumeLimitConfig.ORDER`). The chain is always limit → masking → OTLP exporter, so spans over the limit are dropped before they are masked, whatever order Spring finds the classes in.
 * Why: a RabbitMQ event that cannot be projected into Redis is redelivered forever (no dead-letter queue). Every redelivery is a new span with a stack trace in the same trace, and Jaeger was killed for lack of memory. Without the limits one trace kept growing; `max_traces` caps the number of traces, not their size.
 
 ## 3. Centralized logs
@@ -81,6 +82,8 @@ The Eureka nodes are not instrumented: they have no business requests.
 | `key=value` with `password`, `passwd`, `pwd`, `secret`, `client_secret`, `access_token`, `refresh_token`, `id_token`, `token`, `api_key` | `/token?client_secret=xyz&grant_type=…` | `client_secret=[REDACTED]&grant_type=…` |
 | The same keys as JSON fields | `{"password":"x"}` | `{"password":"[REDACTED]"}` |
 
+The JSON row uses the same keys as the `key=value` row (including `pwd` and `api_key`/`apiKey`).
+
 The masker is applied to:
 * **Spans:** the string attributes (including arrays), the event attributes (such as exception messages and stack traces) and the status description.
 * **Logs:** the body and the string attributes.
@@ -106,8 +109,9 @@ The console output is not wrapped, but the code never logs headers, tokens or pa
 * `flight-service` `SensitiveDataMaskingTest`:
   * the masker on each pattern;
   * logs and spans exported through the wrappers carry no JWT, `Bearer`, `Basic`, password or client secret in the body, attributes, events or status;
+  * a log whose body is not text (a number, or no body) is exported unchanged;
   * the OTLP exporters created by Spring Boot are the wrapped ones.
-* `flight-service` `TraceVolumeLimitTest`: a long stack trace and a long attribute are cut at 4 096 characters; 300 spans of one trace export only 100, and another trace is not affected; the OTLP exporter of Spring Boot is the limited one.
+* `flight-service` `TraceVolumeLimitTest`: a long stack trace and a long attribute are cut at 4 096 characters; 300 spans of one trace export only 100, and another trace is not affected; the exporter chain built by Spring Boot is limit → masking → OTLP, even when the two configurations are imported in the opposite order.
 * `aircraft-service` `ObservabilityHttpTest.credentialsInTheRequestNeverReachJaegerOrLoki` (E2E, CI `java-tests`): sends a JWT in the query string of a real request and checks that neither the trace in Jaeger nor the logs in Loki contain it, and that no span has an `Authorization` header.
 
 ## 5. How to diagnose a request

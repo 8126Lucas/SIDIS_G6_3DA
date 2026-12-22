@@ -81,6 +81,7 @@ deploy/
     ├── values-local.yaml      # light environment (1 replica, lower requests)
     ├── files/
     │   ├── 20-tls.conf        # copy of rabbitmq/20-tls.conf
+    │   ├── jaeger-config.yaml # copy of jaeger/jaeger-config.yaml
     │   ├── loki-config.yaml   # copy of loki/loki-config.yaml
     │   └── realm-aisafe.json  # copy of keycloak/realm-aisafe.json
     ├── scripts/
@@ -120,7 +121,7 @@ deploy/
         └── NOTES.txt
 ```
 
-The `files/realm-aisafe.json`, `files/20-tls.conf` and `files/loki-config.yaml` must be kept in sync with [keycloak/realm-aisafe.json](../../keycloak/realm-aisafe.json), [rabbitmq/20-tls.conf](../../rabbitmq/20-tls.conf) and [loki/loki-config.yaml](../../loki/loki-config.yaml) (a Helm chart can only read files inside its own directory). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
+The `files/realm-aisafe.json`, `files/20-tls.conf`, `files/loki-config.yaml` and `files/jaeger-config.yaml` must be kept in sync with [keycloak/realm-aisafe.json](../../keycloak/realm-aisafe.json), [rabbitmq/20-tls.conf](../../rabbitmq/20-tls.conf), [loki/loki-config.yaml](../../loki/loki-config.yaml) and [jaeger/jaeger-config.yaml](../../jaeger/jaeger-config.yaml) (a Helm chart can only read files inside its own directory). The Loki and Jaeger pods carry a `checksum/config` annotation, so a change to their file restarts them on the next `helm upgrade`. A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
 
 ---
 
@@ -231,6 +232,7 @@ docker run --rm -it --network k3d-sidis-local `
 | `prometheus-config`   | Prometheus                                | Scrape configuration, one job per service plus the Eureka nodes, and `web.yml` (TLS server configuration)                                                                                                    |
 | `grafana-datasources` | Grafana                                   | `datasources.yaml`, mounted in `/etc/grafana/provisioning/datasources`: Prometheus (`https://prometheus:9090`) as the default datasource, Loki (`http://loki:3100`) and Jaeger (`http://jaeger:16686`), linked by `trace_id` |
 | `loki-config`         | Loki                                      | `loki-config.yaml` (from `files/`): single binary, OTLP ingestion, `retention_period: 168h`                                                                                                                  |
+| `jaeger-config`       | Jaeger                                    | `config.yaml` (from `files/jaeger-config.yaml`): OTLP receivers, in-memory storage with `max_traces: 5000`, query UI                                                                                         |
 
 Each service loads `application-config` and its own `<service>-config` with `envFrom`, so Spring properties are overridden through environment variables, with no change to the application code. The pod template carries a `checksum/config` annotation, so a change in `application-config` restarts the pods on the next `helm upgrade`.
 
