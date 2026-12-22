@@ -87,7 +87,7 @@ This repository implements automated workflows via GitHub Actions:
 - **Keycloak in dev mode:** single instance, embedded store, HTTP; changes made in the admin console are lost on restart.
 - **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape. Spans and logs also go to Jaeger and Loki over plain HTTP (credentials masked).
 - **Observability:** Jaeger and Loki run once on PC1; Jaeger keeps the last 5 000 traces in memory (lost on restart). Each service instance exports at most 100 spans per trace and cuts stack traces at 4 096 characters, so a trace stuck in a redelivery loop shows only its first attempts. The SFO participants include `sagaId` in their logs so you can follow a Saga across services in Loki.
-- **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services would register by pod IP, which is not in the certificates.
+- **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services register in Eureka by Service name, which is in the certificates.
 - **Old secrets in the Git history:** removed from the code in #59 but not from old commits; never reuse those values.
 - **Projection errors** can leave Redis stale. Inspect the [dead-letter queue](docs/architecture/decisions/ADR-014-rabbitmq-dead-letters.md) after listener retries run out.
 - **Clustering:** the Redis containers are not started in cluster mode and the three RabbitMQ nodes are independent brokers.
