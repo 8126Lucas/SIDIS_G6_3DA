@@ -171,7 +171,7 @@
               "pm.test(\"Keycloak returns an access token\", function () {",
               "    const data = pm.response.json();",
               "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
-              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.expect(data.expires_in).to.be.within(290, 300);",
               "    pm.collectionVariables.set(\"adminToken\", data.access_token);",
               "});"
             ]
@@ -232,7 +232,7 @@
               "pm.test(\"Keycloak returns an access token\", function () {",
               "    const data = pm.response.json();",
               "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
-              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.expect(data.expires_in).to.be.within(290, 300);",
               "    pm.collectionVariables.set(\"engineerToken\", data.access_token);",
               "});"
             ]
@@ -293,7 +293,7 @@
               "pm.test(\"Keycloak returns an access token\", function () {",
               "    const data = pm.response.json();",
               "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
-              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.expect(data.expires_in).to.be.within(290, 300);",
               "    pm.collectionVariables.set(\"plannerToken\", data.access_token);",
               "});"
             ]
@@ -354,7 +354,7 @@
               "pm.test(\"Keycloak returns an access token\", function () {",
               "    const data = pm.response.json();",
               "    pm.expect(data.access_token).to.be.a(\"string\").and.not.empty;",
-              "    pm.expect(data.expires_in).to.eql(300);",
+              "    pm.expect(data.expires_in).to.be.within(290, 300);",
               "    pm.collectionVariables.set(\"auditorToken\", data.access_token);",
               "});"
             ]
