@@ -27,7 +27,7 @@ Important implementation notes:
 * Outgoing calls carry the service's own Keycloak token (Client Credentials, client `flight-service`) and published RabbitMQ messages carry the user in `x-principal` (Saga hook).
 * Flights are only created as `SCHEDULED`; there are no endpoints to start, complete or cancel a flight.
 * The utilization report counts flights per route; it does not sum flight hours.
-* Outgoing calls have 2-second timeouts. Several client methods are marked `@Retryable`, but `@EnableRetry` is missing, so they are not retried.
+* Outgoing calls have 2-second timeouts. Resilience4j retries a read once on a transient failure. Route updates use a single `PATCH` attempt.
 * There is no `maintenance-service` integration.
 
 ---

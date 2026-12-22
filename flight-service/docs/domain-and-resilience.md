@@ -103,7 +103,7 @@ Outgoing calls:
 
 * [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`, `aircraftRest`, `airportRest`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
 * `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout.
-* Most client methods are annotated `@Retryable` (3 attempts, backoff 1 s then 2 s), but `FlightServiceApplication` has no `@EnableRetry`, so each call is made once. `findByRouteId` and `update` are not annotated at all.
+* [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries REST reads once after a transient failure. The default backoff starts at 1 s with ±20% jitter. `RouteRestClientService.update` sends the `PATCH` at most once to avoid repeating a write.
 * `PeerForwarder` (forward a GET to other instances of a service) exists but is not used.
 
 Current gaps:

@@ -124,7 +124,7 @@ Scenario 3 describes flows that depend on `aircraft-service`:
 
 Notes:
 
-* Every client call has a 2-second timeout and up to 3 attempts; after that the error is returned as `500`.
+* REST calls have 2-second timeouts and gRPC calls have a 3-second deadline. Transient failures get one retry. A persistent failure returns `500` and an open circuit returns `503`.
 * `GET /api/maintenance/turnaround-average` (US221) follows the same per-record model lookup as Flow A.
 
 ---
@@ -142,4 +142,4 @@ Notes:
 | `IllegalStateException` | `409 Conflict` |
 | `Exception` | `500 Internal Server Error` |
 
-Optimistic locking exists (`@Version` on `MaintenanceRecord`) and conflicts map to `409`. Downstream `RestClient` calls have 2-second timeouts and up to 3 attempts; after that they are not handled separately (`500`). The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).
+Optimistic locking exists (`@Version` on `MaintenanceRecord`) and conflicts map to `409`. Downstream `RestClient` reads have 2-second timeouts and one retry on transient failures. Unhandled failures map to `500`. The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).

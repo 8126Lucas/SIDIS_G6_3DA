@@ -7,11 +7,10 @@ import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClientDTO;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import org.springframework.context.annotation.Primary;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -43,7 +42,7 @@ public class AircraftGrpcAdapter implements AircraftClient {
 
     @Override
     @CircuitBreaker(name = "aircraftGrpc")
-    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftGrpc")
     public Optional<AircraftClientDTO> findAircraftByRegistration(String registrationNumber) {
         try {
             AircraftResponse response = blockingStub()
@@ -61,7 +60,7 @@ public class AircraftGrpcAdapter implements AircraftClient {
 
     @Override
     @CircuitBreaker(name = "aircraftGrpc")
-    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftGrpc")
     public String findAircraftModelNameByRegistrationNumber(String registrationNumber) {
         return findAircraftByRegistration(registrationNumber)
                 .map(AircraftClientDTO::modelName)

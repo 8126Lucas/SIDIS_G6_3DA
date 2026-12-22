@@ -181,7 +181,7 @@ Validations:
 Notes:
 
 * `mode` is a required `@RequestParam`; omitting it raises `MissingServletRequestParameterException`, which falls into the generic handler (`500`).
-* `mode=assignments` calls `GET /api/flights` on `flight-service` and counts flights per aircraft registration (mapped from `aircraftRegistrationNumber` through `@JsonAlias`). If `flight-service` is unavailable after the retries, it ends in `500`.
+* `mode=assignments` calls `GET /api/flights` on `flight-service` and counts flights per aircraft registration (mapped from `aircraftRegistrationNumber` through `@JsonAlias`). If `flight-service` remains unavailable after one retry, the request returns `500`.
 
 ---
 
@@ -449,7 +449,7 @@ The timestamp is `Instant.now()` truncated to minutes.
 
 Note:
 
-* Depends on `GET /api/flights` in `flight-service` and `GET /api/routes/{routeId}` in `route-service`; if either is unavailable after the retries, it ends in `500`.
+* Depends on `GET /api/flights` in `flight-service` and a gRPC route lookup in `route-service`. If either remains unavailable after one retry, the request returns `500`.
 * The L/km is taken from each aircraft's model specs (`fuelCapacityLiters / maximumRangeKm`); aircraft that are not in this service count as `0.0` in the average.
 * `originIata` and `destinationIata` are always `null` (see `domain-and-resilience.md`, section 4).
 
@@ -542,5 +542,5 @@ Error payload model: `ErrorDetails`
 
 Notes:
 
-* There is no dedicated handler for `RestClient` errors from downstream services; after the retries (up to 3 attempts) they map to `500`.
+* Resilience4j retries transient read failures once. Unhandled `RestClient` errors map to `500` and an open circuit maps to `503`.
 * `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` for a denied role is an `ErrorDetails` payload (`Access Denied`).

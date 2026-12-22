@@ -116,7 +116,7 @@ Outgoing calls:
 
 * [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
 * `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout.
-* `RouteRestClientService` methods are annotated `@Retryable` (3 attempts, backoff 1 s then 2 s), but `AirportServiceApplication` has no `@EnableRetry`, so the annotation has no effect and each call is made once.
+* [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries route lookups once after a transient failure. The default backoff starts at 1 s with ±20% jitter.
 * `PeerForwarder` (forward a GET to other instances of a service) exists but is not used by any controller.
 
 Current gaps:

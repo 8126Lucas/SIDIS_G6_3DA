@@ -43,7 +43,9 @@ public class GlobalRestClientConfig {
         RestClient.Builder builder = bootConfigurer.getIfAvailable(RestClientBuilderConfigurer::new)
                 .configure(RestClient.builder());
         return builder
-                .requestFactory(ClientHttpRequestFactoryBuilder.httpComponents().build(settings))
+                .requestFactory(ClientHttpRequestFactoryBuilder.httpComponents()
+                        .withHttpClientCustomizer(http -> http.disableAutomaticRetries())
+                        .build(settings))
                 .requestInterceptor(new ServiceTokenInterceptor(serviceTokens));
     }
 }

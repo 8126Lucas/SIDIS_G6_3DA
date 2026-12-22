@@ -58,7 +58,7 @@ External integration clients:
 * `RouteRestClientService` -> `route-service`
 * `FlightRestClientService` -> `flight-service`
 * `PeerForwarder` -> other `aircraft-service` instances (aircraft lookup on a local miss)
-* All are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`); client methods are `@Retryable` (3 attempts).
+* All are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`). Resilience4j retries a read once on a transient failure.
 
 ---
 

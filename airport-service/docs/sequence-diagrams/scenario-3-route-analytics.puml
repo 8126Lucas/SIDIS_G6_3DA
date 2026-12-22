@@ -94,6 +94,6 @@ deactivate controller
 gateway --> client : 200 OK Response
 deactivate gateway
 
-note over route_client, route_api : 2 s timeouts; @Retryable is present but inactive (no @EnableRetry);\nany route-service error propagates as 500 (ErrorDetails)
+note over route_client, route_api : 2 s timeouts. Transient failures get one retry.\nUnhandled errors return 500 and an open circuit returns 503.
 
 @enduml

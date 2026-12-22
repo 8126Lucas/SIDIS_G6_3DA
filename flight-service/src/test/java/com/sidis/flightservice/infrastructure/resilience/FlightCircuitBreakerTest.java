@@ -3,11 +3,14 @@ package com.sidis.flightservice.infrastructure.resilience;
 import com.sidis.flightservice.Flight.infrastructure.client.AircraftRestClientService;
 import com.sidis.flightservice.Flight.infrastructure.client.AirportRestClientService;
 import com.sidis.flightservice.Flight.infrastructure.client.RouteRestClientService;
+import com.sidis.flightservice.Flight.infrastructure.client.route.UpdateRouteRequest;
 import com.sidis.flightservice.exceptions.DomainException;
 import com.sidis.flightservice.exceptions.GlobalExceptionHandler;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.retry.RetryRegistry;
 import io.github.resilience4j.springboot3.circuitbreaker.autoconfigure.CircuitBreakerAutoConfiguration;
+import io.github.resilience4j.springboot3.retry.autoconfigure.RetryAutoConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.aop.AopAutoConfiguration;
@@ -16,6 +19,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.PropertySource;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -27,6 +31,7 @@ import org.springframework.web.client.RestClient;
 import static io.github.resilience4j.circuitbreaker.CircuitBreaker.State.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.client.ExpectedCount.times;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -41,7 +46,9 @@ class FlightCircuitBreakerTest {
     private final RestClient.Builder builder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(AopAutoConfiguration.class, CircuitBreakerAutoConfiguration.class))
+            .withConfiguration(AutoConfigurations.of(AopAutoConfiguration.class,
+                    CircuitBreakerAutoConfiguration.class, RetryAutoConfiguration.class))
+            .withPropertyValues("resilience4j.retry.configs.default.wait-duration=10ms")
             .withUserConfiguration(Clients.class)
             .withBean("globalLoadBalancedBuilder", RestClient.Builder.class, () -> builder);
 
@@ -49,7 +56,7 @@ class FlightCircuitBreakerTest {
     void opensAtEightFailuresInSixteenAndBlocksOnlyTheFailedDependency() {
         String url = "http://route-service/api/routes/1";
         server.expect(times(9), requestTo(url)).andRespond(withSuccess());
-        server.expect(times(8), requestTo(url)).andRespond(withServerError());
+        server.expect(times(16), requestTo(url)).andRespond(withServerError());
         server.expect(requestTo("http://aircraft-service/api/hangar/aircraft"))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
@@ -60,6 +67,8 @@ class FlightCircuitBreakerTest {
             assertEquals(45f, circuit.getCircuitBreakerConfig().getFailureRateThreshold());
             assertEquals(16, circuit.getCircuitBreakerConfig().getMinimumNumberOfCalls());
             assertEquals(16, circuit.getCircuitBreakerConfig().getSlidingWindowSize());
+            var retry = context.getBean(RetryRegistry.class).retry("routeRest");
+            assertEquals(2, retry.getRetryConfig().getMaxAttempts());
             for (int i = 0; i < 9; i++) {
                 routes.findByRouteId(1L);
             }
@@ -74,8 +83,22 @@ class FlightCircuitBreakerTest {
             assertEquals(50f, circuit.getMetrics().getFailureRate());
             assertEquals(OPEN, circuit.getState());
             assertThrows(CallNotPermittedException.class, routes::getRoutes);
+            assertEquals(8, retry.getMetrics().getNumberOfFailedCallsWithRetryAttempt());
+            assertEquals(0, retry.getMetrics().getNumberOfFailedCallsWithoutRetryAttempt());
             assertTrue(context.getBean(AircraftRestClientService.class).findAll().isEmpty());
             assertEquals(1, registry.circuitBreaker("aircraftRest").getMetrics().getNumberOfSuccessfulCalls());
+            server.verify();
+        });
+    }
+
+    @Test
+    void doesNotRetryRouteUpdatesOnServerErrors() {
+        server.expect(requestTo("http://route-service/api/routes/1"))
+                .andExpect(method(HttpMethod.PATCH)).andRespond(withServerError());
+        runner.run(context -> {
+            var routes = context.getBean(RouteRestClientService.class);
+            var update = new UpdateRouteRequest("OPO", 1.0, null, null);
+            assertThrows(HttpServerErrorException.class, () -> routes.update(1L, update));
             server.verify();
         });
     }

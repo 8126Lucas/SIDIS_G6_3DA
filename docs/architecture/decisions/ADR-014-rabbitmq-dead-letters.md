@@ -16,8 +16,8 @@ and its origin to diagnose the failure.
 
 ## Decision
 
-Spring AMQP allows two listener attempts per delivery. The group 6 formula gives
-`2 + (6 mod 3) = 2` total attempts. The listener waits 1 second before the one retry.
+Spring AMQP allows two listener attempts per delivery. After a temporary failure it waits
+800–1200 ms before the one retry, using the [group 6 retry settings](ADR-015-retry-backoff-jitter.md).
 The same configuration applies to the standard listener factory and the SFO reply factory.
 
 * On success the container acknowledges the delivery. A business rejection such as

@@ -2,9 +2,8 @@ package com.sidis.routeservice.Route.infrastructure.client;
 
 import com.sidis.routeservice.Route.infrastructure.client.aircraft.AircraftClientDTO;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -25,7 +24,7 @@ public class AircraftRestClientService {
                 .build();
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftRest")
     public List<AircraftClientDTO> findAll() {
         try {
             return Collections.singletonList(aircraftRestClient.get()
@@ -37,7 +36,7 @@ public class AircraftRestClientService {
         }
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftRest")
     public Optional<AircraftClientDTO> findAircraftByRegistration(String registrationNumber) {
         try {
             AircraftClientDTO dto = aircraftRestClient.get()

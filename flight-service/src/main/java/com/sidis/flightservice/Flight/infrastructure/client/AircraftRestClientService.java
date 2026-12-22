@@ -5,10 +5,9 @@ import com.sidis.flightservice.Flight.infrastructure.client.aircraft.AircraftAva
 import com.sidis.flightservice.Flight.infrastructure.client.aircraft.AircraftClientDTO;
 import com.sidis.flightservice.Flight.infrastructure.client.aircraft.AircraftModelDTO;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -26,7 +25,7 @@ public class AircraftRestClientService {
                 .build();
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftRest")
     public Optional<AircraftModelDTO> findAircraftModel(String modelName) {
         try {
             AircraftModelDTO dto = aircraftRestClient.get()
@@ -41,7 +40,7 @@ public class AircraftRestClientService {
         }
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftRest")
     public List<AircraftClientDTO> findAll() {
         try {
             List<AircraftClientDTO> aircraft = aircraftRestClient.get()
@@ -54,7 +53,7 @@ public class AircraftRestClientService {
         }
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftRest")
     public Optional<AircraftClientDTO> findAircraftByRegistration(String registrationNumber) {
         try {
             AircraftClientDTO dto = aircraftRestClient.get()
@@ -68,7 +67,7 @@ public class AircraftRestClientService {
         }
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftRest")
     public long countByStatus(AircraftAvailability availability) {
         try {
             Map<AircraftAvailability, Long> response = aircraftRestClient.get()

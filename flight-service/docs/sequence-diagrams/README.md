@@ -61,7 +61,7 @@ Scenario 2 describes `POST /api/flights/scheduled` (US212), which checks `aircra
 
 Notes:
 
-* Every outgoing call goes through `ServiceTokenInterceptor` (Keycloak service token) and has a 2-second timeout; retries are not active.
+* Every outgoing call goes through `ServiceTokenInterceptor` (Keycloak service token) and has a 2-second timeout. Transient `GET` failures get one retry. Route updates use a single `PATCH` attempt.
 * Downstream errors that the clients do not turn into `DomainException` (unavailable service, timeout, `5xx`) → `500`.
 
 ---

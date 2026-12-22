@@ -26,7 +26,7 @@ The `airport-service` currently exposes one controller and the following main ap
 * **`AirportCsvService`**
    * Parses CSV rows (OpenCSV) into `Airport` aggregates; persistence is delegated back to `AirportService`.
 * **`RouteRestClientService`**
-   * `RestClient` adapter for `route-service` (`@Retryable` annotations, inactive without `@EnableRetry`).
+   * `RestClient` adapter for `route-service` with one Resilience4j retry on transient read failures.
 * **`PeerForwarder`**
    * Forwards a GET to other instances of a service; not used by any controller.
 * **`AirportRepository`**

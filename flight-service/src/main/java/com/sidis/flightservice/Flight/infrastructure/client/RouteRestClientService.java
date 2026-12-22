@@ -5,10 +5,9 @@ import com.sidis.flightservice.Flight.infrastructure.client.route.RouteResponse;
 import com.sidis.flightservice.Flight.infrastructure.client.route.UpdateRouteRequest;
 import com.sidis.flightservice.exceptions.DomainException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -27,7 +26,7 @@ public class RouteRestClientService {
                 .build();
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "routeRest")
     public List<RouteResponse> findByOriginAirport_IataCodeOrDestinationAirport_IataCode(String origin, String destination) {
         try {
             List<RouteClientDTO> routes = routesClient.get()
@@ -44,7 +43,7 @@ public class RouteRestClientService {
         }
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "routeRest")
     public List<RouteResponse> getRoutesFromAirport(String airportIataCode) {
         try {
             List<RouteClientDTO> routes = routesClient.get()
@@ -57,6 +56,7 @@ public class RouteRestClientService {
         }
     }
 
+    @Retry(name = "routeRest")
     public List<RouteResponse> getRoutes(){
         try {
             List<RouteClientDTO> routes = routesClient.get()
@@ -69,6 +69,7 @@ public class RouteRestClientService {
         }
     }
 
+    @Retry(name = "routeRest")
     public RouteResponse findByRouteId(Long routeId) {
         try {
             RouteClientDTO route = routesClient.get()

@@ -29,7 +29,7 @@ Important implementation notes:
 * A missing route is reported as `DomainException` (`409 Conflict`), not `404`.
 * `AircraftRestClientService`, `FlightRestClientService` and `PeerForwarder` exist but are not used by any endpoint.
 * Every request (except `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, the OpenAPI paths and `/error`) needs a valid Keycloak token, otherwise `401`, also on direct calls to the service port.
-* Calls to `airport-service` have 2-second timeouts. The client methods are marked `@Retryable`, but `@EnableRetry` is missing, so they are not retried.
+* Calls to `airport-service` have 2-second timeouts. Resilience4j retries a read once on a transient failure.
 
 ---
 

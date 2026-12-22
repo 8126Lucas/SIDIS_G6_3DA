@@ -35,7 +35,7 @@ To improve inter-service contract rigor, performance, and type safety without di
 5. **GoF Adapter Pattern and Resilience:**
     - **Server outbound adapters** (`AircraftGrpcOutboundAdapter`, `RouteGrpcOutboundAdapter`) isolate CQRS read models (`AircraftRedis`, `RouteReadModel`) from generated Protobuf classes.
     - **Client inbound adapters** (`RouteGrpcAdapter`, `AircraftGrpcAdapter`) implement the domain-facing client interfaces (`RouteClient`, `AircraftClient`) annotated with `@Primary`, translating Protobuf messages into internal DTOs (`RouteClientDTO`, `AircraftClientDTO`) and mapping canonical gRPC status codes (`NOT_FOUND`).
-    - Outgoing RPCs enforce a 3-second per-call deadline and `@Retryable` backoff on transient `StatusRuntimeException` failures. Non-contract auxiliary endpoints (`getRoutesByAircraft`, `findAll`) delegate to the existing REST clients as fallback.
+    - Outgoing RPCs enforce a 3-second per-call deadline and use [Resilience4j Retry](ADR-015-retry-backoff-jitter.md) for transient failures. Non-contract auxiliary endpoints (`getRoutesByAircraft`, `findAll`) delegate to the existing REST clients as fallback.
 
 ## Alternatives considered
 - **Third-party `grpc-spring-boot-starter` (yidongnan / LogNet):** rejected due to version compatibility friction with Spring Boot 3.4+ and Spring Security 6; managing `NettyServerBuilder` via `SmartLifecycle` keeps dependencies minimal (`io.grpc` + `protobuf-maven-plugin`) and gives explicit control over interceptors and shutdown.

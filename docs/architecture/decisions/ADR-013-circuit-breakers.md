@@ -41,9 +41,9 @@ The recovery settings are local design choices in each service's `application.pr
 | `OPEN` | Refuse calls for 10 seconds. The next request starts recovery. |
 | `HALF_OPEN` | Allow three probes. Two or three failures reopen the circuit. Otherwise close it and start a fresh window. |
 
-In `aircraft-service` and `maintenance-service` the circuit wraps Spring Retry. One completed
-operation contributes one outcome, even when it takes three attempts. A refusal skips retries.
-The other services retain their existing single attempt.
+In all five services the circuit wraps [Resilience4j Retry](ADR-015-retry-backoff-jitter.md).
+One completed operation contributes one outcome, even when it takes two attempts.
+A refusal skips retries.
 
 ## Failure handling
 

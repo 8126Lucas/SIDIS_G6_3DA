@@ -159,7 +159,7 @@ Execution steps:
 
 Notes:
 
-* Only `HttpClientErrorException.NotFound` is caught in `AircraftRestClientService`; any other downstream error (`403`, `5xx`, timeout) is retried up to 3 times and then becomes `500`. The call carries the service token (role `SERVICE`), which `aircraft-service` accepts, so the caller's role no longer matters here.
+* A missing aircraft returns `404`. The gRPC lookup retries `UNAVAILABLE` and `DEADLINE_EXCEEDED` once. Unhandled errors map to `500`. The call carries the service token (role `SERVICE`), which `aircraft-service` accepts, so the caller's role no longer matters here.
 
 ---
 
@@ -351,7 +351,7 @@ Notes:
 
 * With the seeded data (all completed yesterday, started 10, 5 and 2 days ago) the result is `737-800` → `6.5` (`CS-TUA` 9 days, `D-ABXA` 4 days) and `A320neo` → `1.0` (`F-HXKA`).
 * Unknown aircraft are grouped under `""`.
-* Any non-`404` error from `aircraft-service` is retried up to 3 times and then ends in `500`.
+* The model lookup retries transient errors once. Unhandled errors map to `500`.
 
 ---
 
@@ -397,7 +397,7 @@ Current behavior:
 Notes:
 
 * `AircraftRestClientService.findAll()` calls `GET /api/hangar/aircraft?size=1000`, so only the first 1000 aircraft are checked.
-* A `4xx` from `aircraft-service` returns an empty list (no alerts); other errors are retried up to 3 times and then end in `500`. `GET /api/hangar/aircraft` is called with the service token (role `SERVICE`), so the alert list no longer depends on the caller's role.
+* A `4xx` from `aircraft-service` returns an empty list (no alerts). Transient failures get one retry. Unhandled errors map to `500`. `GET /api/hangar/aircraft` is called with the service token (role `SERVICE`), so the alert list no longer depends on the caller's role.
 * An aircraft with `totalFlightHours = null` makes the threshold comparison throw (`500`).
 
 ---
@@ -474,5 +474,5 @@ Error payload model: `ErrorDetails`
 Notes:
 
 * `DomainException` is used both for missing resources and for business-rule rejections (for example invalid status transitions), so both are reported as `404`.
-* There is no dedicated handler for `RestClient` errors from `aircraft-service`; after the retries they map to `500`.
+* Resilience4j retries transient read failures once. Unhandled `RestClient` errors map to `500` and an open circuit maps to `503`.
 * `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` for a denied role is an `ErrorDetails` payload (`Access Denied`).

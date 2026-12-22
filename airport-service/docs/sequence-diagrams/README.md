@@ -112,7 +112,7 @@ Scenario 3 describes flows that depend on `route-service`:
 
 Note:
 
-* Calls have 2-second timeouts. The client methods are `@Retryable`, but retries are not enabled (`@EnableRetry` is missing), so any `route-service` error is returned as `500` on the first failure.
+* Calls to `route-service` have 2-second timeouts and one retry on transient failures. A persistent failure returns `500` and an open circuit returns `503`.
 
 ---
 

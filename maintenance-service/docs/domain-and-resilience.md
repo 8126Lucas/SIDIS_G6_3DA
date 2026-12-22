@@ -80,7 +80,7 @@ Synchronous `RestClient` integration with `aircraft-service` (Eureka load-balanc
 
 `AircraftClientDTO` maps `registrationNumber` (as `aircraftRegistration` through `@JsonProperty`), `modelName` and `totalFlightHours`, which matches `aircraft-service`'s response.
 
-Error handling in the client: `HttpClientErrorException.NotFound` (and, in `findAll()`, any `HttpClientErrorException`) is caught and turned into an empty result; other errors are retried (section 6) and then propagate as `500`.
+Error handling in the client: `HttpClientErrorException.NotFound` (and, in `findAll()`, any `HttpClientErrorException`) returns an empty result. Only transient failures trigger a retry (section 6).
 
 Inbound consumers of this service:
 
@@ -113,7 +113,7 @@ Outgoing calls:
 
 * [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `aircraftRest`, `aircraftGrpc`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
 * `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout on every `RestClient`.
-* `AircraftRestClientService` methods are `@Retryable` (any `Exception`, 3 attempts, backoff 1 s then 2 s); `@EnableRetry` is on `MaintenanceServiceApplication`. Exceptions caught inside a method (`404`, or any `4xx` in `findAll()`) are not retried. There is no `@Recover` method, so after the third failure the error becomes `500`.
+* [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries REST and gRPC reads once after a transient failure. The default backoff starts at 1 s with ±20% jitter. The client handles `404` and any `4xx` in `findAll()` without a retry.
 
 Peer forwarding (`PeerForwarder`):
 

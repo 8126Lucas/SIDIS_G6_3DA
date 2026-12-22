@@ -28,7 +28,7 @@ Important implementation notes:
 * `GET /api/airports/{iataCode}` answers `404` (`ResourceNotFoundException`) for an unknown airport. The other lookups of a missing airport (inside `AirportService`) still throw `DomainException` (`409 Conflict`).
 * `POST /api/airports` validates the request with Bean Validation (`@NotBlank`/`@NotNull` on the main fields, location and facilities); the certification request checks that the expiry is not before the start. Runways, certifications, contacts and photos may be omitted (`null` is treated as an empty list).
 * Every request (except `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, the OpenAPI paths and `/error`) needs a valid Keycloak token, otherwise `401`, also on direct calls to the service port.
-* Calls to `route-service` have 2-second timeouts. The client methods are marked `@Retryable`, but `@EnableRetry` is missing, so they are not retried.
+* Calls to `route-service` have 2-second timeouts. Resilience4j retries a read once on a transient failure.
 * The `UseCaseLoggingAdvice` pointcut does not match `AirportService` (see `domain-and-resilience.md`, section 6).
 
 ---

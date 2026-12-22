@@ -9,11 +9,10 @@ import com.sidis.grpc.route.GetRouteByIdRequest;
 import com.sidis.grpc.route.RouteGrpcServiceGrpc;
 import com.sidis.grpc.route.RouteResponse;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import org.springframework.context.annotation.Primary;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -40,7 +39,7 @@ public class RouteGrpcAdapter implements RouteClient {
 
     @Override
     @CircuitBreaker(name = "routeGrpc")
-    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "routeGrpc")
     public List<RouteClientDTO> getAllRoutes() {
         GetAllRoutesResponse response = blockingStub()
                 .getAllRoutes(GetAllRoutesRequest.getDefaultInstance());
@@ -51,7 +50,7 @@ public class RouteGrpcAdapter implements RouteClient {
 
     @Override
     @CircuitBreaker(name = "routeGrpc")
-    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "routeGrpc")
     public RouteClientDTO getRouteById(Long routeId) {
         try {
             RouteResponse response = blockingStub()
