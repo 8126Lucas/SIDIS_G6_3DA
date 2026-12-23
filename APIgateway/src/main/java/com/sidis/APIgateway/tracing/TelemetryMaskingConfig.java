@@ -15,6 +15,7 @@ import io.opentelemetry.api.common.ValueType;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -29,20 +30,35 @@ import java.util.List;
 @Configuration(proxyBeanMethods = false)
 public class TelemetryMaskingConfig {
 
+    /**
+     * Ordem dos BeanPostProcessors que embrulham o SpanExporter: primeiro este (fica por dentro), depois o
+     * {@link TraceVolumeLimitConfig} (fica por fora). Fixa a cadeia limite -> mascaramento -> OTLP, sem
+     * depender da ordem em que o Spring encontra as classes.
+     */
+    public static final int ORDER = Ordered.LOWEST_PRECEDENCE - 20;
+
     @Bean
-    static BeanPostProcessor telemetryMaskingPostProcessor() {
-        return new BeanPostProcessor() {
-            @Override
-            public Object postProcessAfterInitialization(Object bean, String beanName) {
-                if (bean instanceof SpanExporter exporter && !(bean instanceof MaskingSpanExporter)) {
-                    return new MaskingSpanExporter(exporter);
-                }
-                if (bean instanceof LogRecordExporter exporter && !(bean instanceof MaskingLogRecordExporter)) {
-                    return new MaskingLogRecordExporter(exporter);
-                }
-                return bean;
+    static MaskingPostProcessor telemetryMaskingPostProcessor() {
+        return new MaskingPostProcessor();
+    }
+
+    /** O tipo concreto no @Bean é o que deixa o Spring ver o Ordered antes de criar o bean. */
+    static final class MaskingPostProcessor implements BeanPostProcessor, Ordered {
+        @Override
+        public int getOrder() {
+            return ORDER;
+        }
+
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String beanName) {
+            if (bean instanceof SpanExporter exporter && !(bean instanceof MaskingSpanExporter)) {
+                return new MaskingSpanExporter(exporter);
             }
-        };
+            if (bean instanceof LogRecordExporter exporter && !(bean instanceof MaskingLogRecordExporter)) {
+                return new MaskingLogRecordExporter(exporter);
+            }
+            return bean;
+        }
     }
 
     /** Exportador de spans que mascara cada span antes de o entregar ao exportador real. */
@@ -51,6 +67,11 @@ public class TelemetryMaskingConfig {
 
         public MaskingSpanExporter(SpanExporter delegate) {
             this.delegate = delegate;
+        }
+
+        /** O exportador embrulhado (para testes). */
+        public SpanExporter delegate() {
+            return delegate;
         }
 
         @Override
@@ -133,7 +154,8 @@ public class TelemetryMaskingConfig {
             return (LogRecordData) Proxy.newProxyInstance(LogRecordData.class.getClassLoader(),
                     new Class<?>[]{LogRecordData.class}, (proxy, method, args) -> switch (method.getName()) {
                         case "getBodyValue" -> maskedBody;
-                        case "getBody" -> maskedBody == null ? Body.empty() : Body.string(maskedBody.asString());
+                        case "getBody" -> maskedBody != null && maskedBody.getType() == ValueType.STRING
+                                ? Body.string(maskedBody.asString()) : log.getBody();
                         case "getAttributes" -> maskedAttributes;
                         default -> invoke(method, log, args);
                     });

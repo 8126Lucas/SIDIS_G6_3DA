@@ -44,7 +44,8 @@ The Eureka nodes are not instrumented: they have no business requests.
 **Volume limits** (`TraceVolumeLimitConfig`, same package): an error that repeats in a loop must not fill Jaeger's memory.
 * Every attribute value, including the `exception.stacktrace` of exception events, is cut at **4 096 characters** (OpenTelemetry `SpanLimits`). The message and the first frames stay.
 * Each service instance exports at most **100 spans per trace**. The following spans of that trace are dropped, with one `WARN` line (`Trace <id> passou 100 spans nesta instância…`). A normal request stays far below that.
-* Why: a RabbitMQ event that cannot be projected into Redis is redelivered forever (no dead-letter queue). Every redelivery is a new span with a stack trace in the same trace, and Jaeger was killed for lack of memory. Without the limits one trace kept growing; `max_traces` caps the number of traces, not their size.
+* **Order of the wrappers:** both configurations wrap the `SpanExporter` bean with a BeanPostProcessor that implements `Ordered` (`TelemetryMaskingConfig.ORDER`, then `TraceVolumeLimitConfig.ORDER`). The chain is always limit → masking → OTLP exporter, so spans over the limit are dropped before they are masked, whatever order Spring finds the classes in.
+* Why: before the dead-letter queues ([ADR-014](architecture/decisions/ADR-014-rabbitmq-dead-letters.md)), a RabbitMQ event that could not be projected into Redis was redelivered forever. Every redelivery was a new span with a stack trace in the same trace, and Jaeger was killed for lack of memory. Without the limits one trace kept growing; `max_traces` caps the number of traces, not their size. Now a failing delivery is tried twice and then dead-lettered, so the loop ends. The limits stay as a safeguard against any other error that repeats inside one trace.
 
 ## 3. Centralized logs
 
@@ -81,6 +82,8 @@ The Eureka nodes are not instrumented: they have no business requests.
 | `key=value` with `password`, `passwd`, `pwd`, `secret`, `client_secret`, `access_token`, `refresh_token`, `id_token`, `token`, `api_key` | `/token?client_secret=xyz&grant_type=…` | `client_secret=[REDACTED]&grant_type=…` |
 | The same keys as JSON fields | `{"password":"x"}` | `{"password":"[REDACTED]"}` |
 
+The JSON row uses the same keys as the `key=value` row (including `pwd` and `api_key`/`apiKey`).
+
 The masker is applied to:
 * **Spans:** the string attributes (including arrays), the event attributes (such as exception messages and stack traces) and the status description.
 * **Logs:** the body and the string attributes.
@@ -106,8 +109,9 @@ The console output is not wrapped, but the code never logs headers, tokens or pa
 * `flight-service` `SensitiveDataMaskingTest`:
   * the masker on each pattern;
   * logs and spans exported through the wrappers carry no JWT, `Bearer`, `Basic`, password or client secret in the body, attributes, events or status;
+  * a log whose body is not text (a number, or no body) is exported unchanged;
   * the OTLP exporters created by Spring Boot are the wrapped ones.
-* `flight-service` `TraceVolumeLimitTest`: a long stack trace and a long attribute are cut at 4 096 characters; 300 spans of one trace export only 100, and another trace is not affected; the OTLP exporter of Spring Boot is the limited one.
+* `flight-service` `TraceVolumeLimitTest`: a long stack trace and a long attribute are cut at 4 096 characters; 300 spans of one trace export only 100, and another trace is not affected; the exporter chain built by Spring Boot is limit → masking → OTLP, even when the two configurations are imported in the opposite order.
 * `aircraft-service` `ObservabilityHttpTest.credentialsInTheRequestNeverReachJaegerOrLoki` (E2E, CI `java-tests`): sends a JWT in the query string of a real request and checks that neither the trace in Jaeger nor the logs in Loki contain it, and that no span has an `Authorization` header.
 
 ## 5. How to diagnose a request
@@ -121,7 +125,7 @@ The console output is not wrapped, but the code never logs headers, tokens or pa
    * In Grafana (`http://<IP_PC1>:3000`) → Explore → Loki, run `{service_name=~".+"} | trace_id="<traceId>"`.
    * Or click **Logs for this span** in the Jaeger view inside Grafana.
    * From a log line, the `trace_id` link opens the trace.
-4. **For a saga:** search `{service_name=~".+"} | sagaId="<sagaId>"`. It shows the steps and compensations of every participant. It needs the participants to put the `sagaId` in the MDC.
+4. **For a saga:** search `{service_name=~".+"} | sagaId="<sagaId>"`. It shows the steps and compensations of the participants (route, airport, aircraft), one line per step (`SFO RESERVE_SLOT -> SLOT_REJECTED`). Each line carries the saga's `trace_id`, which opens the whole saga in Jaeger (section 7). The `sagaId` is returned by `POST /api/v3/flights` and by `GET /api/v3/flights/sagas/{sagaId}`.
 5. **Nothing in Jaeger or Loki?**
    * Check `OTLP_TRACING_ENDPOINT` and `OTLP_LOGGING_ENDPOINT` in the container (`docker exec <c> env`).
    * Check that `curl http://<IP_PC1>:3100/ready` answers `ready`.
@@ -134,6 +138,37 @@ The console output is not wrapped, but the code never logs headers, tokens or pa
 * **Jaeger loses traces on restart** (in-memory storage), and it keeps only the last 5 000 traces.
 * **Very long traces are cut:** after 100 spans of one trace in one instance, the rest is not exported (see §2, volume limits). A trace in a redelivery loop shows only its first attempts.
 * **Memory:** the OpenTelemetry SDK adds memory to every JVM. The gateway and business containers in `docker-compose.yml` have a 400M limit (300M before #60, when services were already killed for lack of memory).
-* **Saga traces wait for the saga participants:**
-  * the participants in airport, route and aircraft (`route.validate`, `airport.reserve-slot`, …) and the `sagaId` in the MDC are still missing;
-  * until then the saga command spans end at the broker, and a search by `sagaId` returns nothing.
+* **The orchestrator's logs have no `sagaId`:** the flight-service orchestrator does not put the `sagaId` in the MDC (only the participants do), so a search by `sagaId` returns the participants' lines. The flight-service lines of the same saga are found by its `trace_id`.
+* **Example traces are from a local run:** the two traces of section 7.2 were recorded on a single machine with the CI setup, not on the five lab PCs.
+
+## 7. Saga traces (SFO)
+
+### 7.1. One trace per saga
+
+The "Schedule Flight Operation" saga (`POST /api/v3/flights`, [ADR-007](architecture/decisions/ADR-007-sfo-orchestrated-saga.md)) is one trace, from the request in the gateway to the last reply:
+
+* **HTTP:** gateway → flight-service, then the REST checks of the route (route-service) and of the aircraft (aircraft-service).
+* **AMQP:** every command (`sfo.commands`) and reply (`sfo.replies`) carries `traceparent`, so each step continues the trace: route `route.validate` (T2a), airport `airport.reserve-slot` (T2b, R0 curfew), aircraft `aircraft.reserve` (T3), and the compensations (`airport.release-slot`, flight `REJECTED`).
+* **Logs:** the participants log each step inside the saga's MDC (`sagaId`), with the same `trace_id` as the trace.
+
+### 7.2. Example traces for the report
+
+Recorded on 22 Dec 2026 with the CI setup on one machine (profile `test`, all services, Jaeger and Loki).
+
+| Case | `traceId` | `sagaId` | Result | Spans | Services |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| Success | `e332516608fd438b846e8742a2348969` | `06a31155-9e65-46e1-be24-6e9fcddcbac4` | `COMPLETED` | 23 | gateway, flight, route, airport, aircraft |
+| R0 curfew in T2 (departure 30 min after closing) | `4bc57e17d0fe4052be529809c89af28f` | `db6242e3-fafd-43a0-aaf6-b75cb403e2c0` | `REJECTED` (`CURFEW`) | 19 | gateway, flight, route, airport, aircraft (only the synchronous `GET /api/hangar/aircraft/{registrationNumber}` before the saga; the asynchronous T3 `aircraft-service.sfo.commands` did not run) |
+
+The compensation in the curfew trace:
+1. `route-service.sfo.commands receive` → `reply.route.validated send` (T2a passes).
+2. `airport-service.sfo.commands receive` → `reply.airport.slot-rejected send` (T2b: departure after closing).
+3. `flight-service.sfo.replies receive` → `flight.event.updated send`: the flight is set to `REJECTED`. The failure is before the pivot, and no slot was reserved, so the flight is the only step to compensate.
+
+Jaeger keeps traces in memory only, so both traces are saved in [`observability/traces/`](observability/traces/). To open them: Jaeger UI → **Search** → **JSON File** → choose the file.
+
+### 7.3. How it is tested
+
+`flight-service` `SfoSagaObservabilityHttpTest` (E2E, CI `java-tests`, skipped without `JAEGER_QUERY_URL` and `LOKI_URL`). It creates its own aircraft, because the Bootstrap aircraft are not ready to fly (expired certifications, inactive, in maintenance or in flight). It then picks an active route and a departure inside the hours and the certification of the origin airport.
+* `lokiQueryBySagaIdReturnsLogsOfTheThreeParticipants`: a successful SFO; the Loki query by `sagaId` returns logs of route-service, airport-service and aircraft-service.
+* `curfewCompensationIsOneTraceInJaeger`: an SFO that departs 30 minutes after closing is `REJECTED` with `CURFEW`. The `trace_id` of its logs in Loki leads to one Jaeger trace with the gateway, flight, route and airport, the slot rejection and the orchestrator receiving it.

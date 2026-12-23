@@ -2,7 +2,7 @@
 
 **Date:** December 20, 2026
 
-**Status:** Accepted (implemented in #60; saga traces wait for the saga participants)
+**Status:** Accepted (implemented in #60; saga traces and the search by `sagaId` verified with the SFO participants of #55)
 
 **Author:** Martim Ferreira (1230850)
 
@@ -79,4 +79,4 @@ The lab runs on five PCs with Docker Compose (memory limits of 300M per service 
 - **Not highly available:** Loki and Jaeger are single instances on PC1. If PC1 is down, the services keep working; spans and logs are dropped after the exporter's retries.
 - **OTLP is plain HTTP.** It is not covered by mTLS. The masking ensures that no credentials travel on it, but the logs do contain business data.
 - **100% sampling grows with load.** If the system is load-tested, lower `management.tracing.sampling.probability` first.
-- **sagaId:** the saga logs are only searchable by `sagaId` once the saga participants put it in the MDC. The appender already exports that key.
+- **sagaId:** the SFO participants (route, airport, aircraft) put the `sagaId` in the MDC, so the saga logs are searchable by `sagaId` and each line links to the saga's single trace. The flight-service orchestrator does not, so its lines are found by `trace_id`. Example traces of a success and of the R0 curfew compensation: [observability-tracing-and-logs.md, section 7](../../observability-tracing-and-logs.md#7-saga-traces-sfo).

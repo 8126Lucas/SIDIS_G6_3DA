@@ -1,8 +1,11 @@
 package com.sidis.flightservice.infrastructure.tracing;
 
 import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Value;
+import io.opentelemetry.api.common.ValueType;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
+import io.opentelemetry.sdk.logs.data.Body;
 import io.opentelemetry.sdk.logs.data.LogRecordData;
 import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import io.opentelemetry.sdk.logs.export.SimpleLogRecordProcessor;
@@ -63,6 +66,9 @@ class SensitiveDataMaskingTest {
                 SensitiveDataMasker.mask("/api/hangar/aircraft?access_token=" + JWT + "&model=A320"));
         assertEquals("{\"username\":\"planner\",\"password\":\"[REDACTED]\"}",
                 SensitiveDataMasker.mask("{\"username\":\"planner\",\"password\":\"ci-planner\"}"));
+        // as mesmas chaves que KEY_VALUE também em campos JSON
+        assertEquals("{\"pwd\":\"[REDACTED]\",\"api_key\":\"[REDACTED]\",\"apiKey\":\"[REDACTED]\"}",
+                SensitiveDataMasker.mask("{\"pwd\":\"x1\",\"api_key\":\"k1\",\"apiKey\":\"k2\"}"));
         // sem credenciais, o texto fica igual (incluindo o identificador técnico do utilizador)
         String plain = "HTTP GET /api/hangar/aircraft/D-ABXA -> 200 (12 ms) principal=planner";
         assertEquals(plain, SensitiveDataMasker.mask(plain));
@@ -90,6 +96,28 @@ class SensitiveDataMaskingTest {
         assertEquals("Keycloak rejected client_secret=[REDACTED] with Bearer [REDACTED]", body);
         assertEquals("invalid token [REDACTED]", record.getAttributes().get(AttributeKey.stringKey("exception.message")));
         assertEquals("saga-123", record.getAttributes().get(AttributeKey.stringKey("sagaId")));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation") // getBody() é deprecated no SDK, mas o exportador OTLP ainda o pode chamar
+    void logWithANonStringBodyIsExportedUnchanged() {
+        InMemoryLogRecordExporter memory = InMemoryLogRecordExporter.create();
+        SdkLoggerProvider provider = SdkLoggerProvider.builder()
+                .addLogRecordProcessor(SimpleLogRecordProcessor.create(
+                        new TelemetryMaskingConfig.MaskingLogRecordExporter(memory)))
+                .build();
+        provider.get("test").logRecordBuilder().setBody(Value.of(42L)).emit();
+        provider.get("test").logRecordBuilder().emit(); // sem body
+        List<LogRecordData> exported = memory.getFinishedLogRecordItems();
+        provider.close();
+
+        assertEquals(2, exported.size());
+        LogRecordData numeric = exported.get(0);
+        assertEquals(ValueType.LONG, numeric.getBodyValue().getType());
+        assertEquals(42L, numeric.getBodyValue().getValue());
+        // antes, getBody() chamava asString() num valor que não é texto
+        assertEquals(numeric.getBodyValue().asString(), numeric.getBody().asString());
+        assertEquals(Body.Type.EMPTY, exported.get(1).getBody().getType());
     }
 
     @Test
