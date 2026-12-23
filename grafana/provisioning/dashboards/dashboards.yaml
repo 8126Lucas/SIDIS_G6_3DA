@@ -1,0 +1,14 @@
+# Dashboards do Grafana como código (ticket #61). Os JSON vivem em deploy/helm/sidis/files/dashboards/
+# (o Helm só lê ficheiros dentro do chart); o Docker Compose monta essa pasta em /var/lib/grafana/dashboards.
+# Alterações feitas na UI não ficam guardadas: muda-se o JSON e reinicia-se o Grafana.
+apiVersion: 1
+
+providers:
+  - name: sidis
+    folder: SIDIS
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

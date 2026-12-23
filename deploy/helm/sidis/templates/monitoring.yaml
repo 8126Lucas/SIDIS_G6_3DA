@@ -217,6 +217,34 @@ data:
             customQuery: true
             query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
 ---
+# Ticket #61: dashboards como código. Os JSON vêm de files/dashboards/ (os mesmos que o Docker Compose monta)
+# e o provider é igual a grafana/provisioning/dashboards/dashboards.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-provider
+  namespace: {{ .Release.Namespace }}
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: sidis
+        folder: SIDIS
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: {{ .Release.Namespace }}
+data:
+{{ (.Files.Glob "files/dashboards/*.json").AsConfig | indent 2 }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -231,6 +259,9 @@ spec:
     metadata:
       labels:
         app: grafana
+      annotations:
+        # um dashboard alterado reinicia o Grafana, que só lê os ficheiros provisionados ao arrancar
+        checksum/dashboards: {{ (.Files.Glob "files/dashboards/*.json").AsConfig | sha256sum }}
     spec:
       securityContext:
         fsGroup: 472
@@ -261,6 +292,12 @@ spec:
           volumeMounts:
             - name: datasources
               mountPath: /etc/grafana/provisioning/datasources
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
             - name: pki
               mountPath: /etc/grafana/pki
               readOnly: true
@@ -284,6 +321,12 @@ spec:
         - name: datasources
           configMap:
             name: grafana-datasources
+        - name: dashboard-provider
+          configMap:
+            name: grafana-dashboard-provider
+        - name: dashboards
+          configMap:
+            name: grafana-dashboards
         - name: pki
           secret:
             secretName: grafana-pki
