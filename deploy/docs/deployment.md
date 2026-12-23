@@ -37,11 +37,11 @@ The deployment is a single Helm chart in `../helm/sidis`. Installing it creates 
 | `discovery-node2`                  | Deployment  | 1                              | `8762`                 | Eureka node 2 (peer of node 1)                                                                                                                                                    |
 | `keycloak`                         | Deployment  | 1                              | `8180`, mgmt `9000`    | Realm `aisafe`, imported at start                                                                                                                                                 |
 | `postgresql`                       | StatefulSet | 1                              | `5432`                 | Five databases created by `init.sql`; 1 Gi volume                                                                                                                                 |
-| `rabbitmq`                         | Deployment  | 1                              | `5671`, `15672`        | AMQPS; events for the CQRS projections                                                                                                                                             |
+| `rabbitmq`                         | Deployment  | 1                              | `5671`, `15672`, `15691` | AMQPS; events for the CQRS projections; metrics over HTTPS with mTLS (`15691`, #61)                                                                                                                                             |
 | `redis-ha-<service>` (×5)          | StatefulSet | 3 each (full) / 1 each (local) | `6379`                 | One primary and two replicas (full environment); standalone Redis (local environment)                                                                                             |
 | `redis-ha-<service>-sentinel` (×5) | StatefulSet | 3 each (full) / 1 each (local) | `26379`                | Sentinel monitors the primary and performs automatic failover                                                                                                                      |
-| `prometheus`                       | Deployment  | 1                              | `9090` (HTTPS)         | Scrapes pods through annotations over HTTPS with a client certificate; web endpoint also served over HTTPS (`web.yml`)                                                            |
-| `grafana`                          | Deployment  | 1                              | `3000` (HTTPS)         | Dashboards; Prometheus (`https://prometheus:9090`), Loki (`http://loki:3100`) and Jaeger (`http://jaeger:16686`) datasources provisioned from a ConfigMap; credentials from `grafana-secret`; certificate from `grafana-pki` |
+| `prometheus`                       | Deployment  | 1                              | `9090` (HTTPS)         | Scrapes pods through annotations and RabbitMQ (`rabbitmq:15691`) over HTTPS with a client certificate; evaluates the alert rules of `prometheus-rules`; web endpoint also served over HTTPS (`web.yml`)                                                            |
+| `grafana`                          | Deployment  | 1                              | `3000` (HTTPS)         | Dashboards of `files/dashboards/` (folder SIDIS); Prometheus (`https://prometheus:9090`), Loki (`http://loki:3100`) and Jaeger (`http://jaeger:16686`) datasources provisioned from a ConfigMap; credentials from `grafana-secret`; certificate from `grafana-pki` |
 | `jaeger`                           | Deployment  | 1                              | `4317`, `4318`, `16686` | Receives service and gateway spans (OTLP); UI on `16686`; in-memory storage (section 10.2)                                                                                        |
 | `loki`                             | StatefulSet | 1                              | `3100`                 | Receives service and gateway logs (OTLP); 2 Gi volume, 7-day retention (section 10.2)                                                                                              |
 
@@ -81,6 +81,8 @@ deploy/
     ├── values-local.yaml      # light environment (1 replica, lower requests)
     ├── files/
     │   ├── 20-tls.conf        # copy of rabbitmq/20-tls.conf
+    │   ├── alerts/            # Prometheus alert rules + promtool tests (#61), also mounted by docker-compose
+    │   ├── dashboards/        # Grafana dashboards (#61), also mounted by docker-compose
     │   ├── jaeger-config.yaml # copy of jaeger/jaeger-config.yaml
     │   ├── loki-config.yaml   # copy of loki/loki-config.yaml
     │   └── realm-aisafe.json  # copy of keycloak/realm-aisafe.json
@@ -114,14 +116,14 @@ deploy/
         ├── redis-sentinel.yaml # Sentinel StatefulSets
         ├── rabbitmq.yaml
         ├── keycloak.yaml
-        ├── monitoring.yaml     # Prometheus, Grafana and their RBAC / datasources
+        ├── monitoring.yaml     # Prometheus, Grafana and their RBAC / datasources / dashboards / alert rules
         ├── tracing.yaml        # Jaeger (Deployment + Service)
         ├── logging.yaml        # Loki (ConfigMap, StatefulSet, Service)
         ├── ingress.yaml        # Traefik IngressRouteTCP (TLS pass-through)
         └── NOTES.txt
 ```
 
-The `files/realm-aisafe.json`, `files/20-tls.conf`, `files/loki-config.yaml` and `files/jaeger-config.yaml` must be kept in sync with [keycloak/realm-aisafe.json](../../keycloak/realm-aisafe.json), [rabbitmq/20-tls.conf](../../rabbitmq/20-tls.conf), [loki/loki-config.yaml](../../loki/loki-config.yaml) and [jaeger/jaeger-config.yaml](../../jaeger/jaeger-config.yaml) (a Helm chart can only read files inside its own directory). The Loki and Jaeger pods carry a `checksum/config` annotation, so a change to their file restarts them on the next `helm upgrade`. A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
+The `files/realm-aisafe.json`, `files/20-tls.conf`, `files/loki-config.yaml` and `files/jaeger-config.yaml` must be kept in sync with [keycloak/realm-aisafe.json](../../keycloak/realm-aisafe.json), [rabbitmq/20-tls.conf](../../rabbitmq/20-tls.conf), [loki/loki-config.yaml](../../loki/loki-config.yaml) and [jaeger/jaeger-config.yaml](../../jaeger/jaeger-config.yaml) (a Helm chart can only read files inside its own directory). The Loki, Jaeger and RabbitMQ pods carry a `checksum/config` annotation, so a change to their file restarts them on the next `helm upgrade`. `files/dashboards/` and `files/alerts/` have no copy: `docker-compose.yml` mounts them from the chart. Prometheus restarts when its configuration or the rules change (`checksum/config`, `checksum/rules`) and Grafana when a dashboard changes (`checksum/dashboards`). A `.helmignore` with the line `tests/` keeps the test scripts out of the packaged chart.
 
 ---
 
@@ -229,8 +231,11 @@ docker run --rm -it --network k3d-sidis-local `
 | `keycloak-realm`      | Keycloak                                  | The `aisafe` realm, mounted in `/opt/keycloak/data/import`                                                                                                                                                   |
 | `postgres-init`       | PostgreSQL                                | `init.sql` that creates the five databases (runs only on the first start of an empty volume)                                                                                                                 |
 | `rabbitmq-tls-conf`   | RabbitMQ                                  | `20-tls.conf`, mounted in `/etc/rabbitmq/conf.d`                                                                                                                                                             |
-| `prometheus-config`   | Prometheus                                | Scrape configuration, one job per service plus the Eureka nodes, and `web.yml` (TLS server configuration)                                                                                                    |
+| `prometheus-config`   | Prometheus                                | Scrape configuration (one job per service, the Eureka nodes and two RabbitMQ jobs), `rule_files`, rule evaluation every 15 s, and `web.yml` (TLS server configuration)                                                                                                    |
 | `grafana-datasources` | Grafana                                   | `datasources.yaml`, mounted in `/etc/grafana/provisioning/datasources`: Prometheus (`https://prometheus:9090`) as the default datasource, Loki (`http://loki:3100`) and Jaeger (`http://jaeger:16686`), linked by `trace_id` |
+| `prometheus-rules`    | Prometheus                                | `sidis.rules.yml` (from `files/alerts/`), mounted in `/etc/prometheus/rules` |
+| `grafana-dashboard-provider` | Grafana                            | File provider for the folder SIDIS, mounted in `/etc/grafana/provisioning/dashboards` |
+| `grafana-dashboards`  | Grafana                                   | The JSON files of `files/dashboards/`, mounted in `/var/lib/grafana/dashboards` |
 | `loki-config`         | Loki                                      | `loki-config.yaml` (from `files/`): single binary, OTLP ingestion, `retention_period: 168h`                                                                                                                  |
 | `jaeger-config`       | Jaeger                                    | `config.yaml` (from `files/jaeger-config.yaml`): OTLP receivers, in-memory storage with `max_traces: 5000`, query UI                                                                                         |
 
@@ -577,7 +582,7 @@ All Deployments use `strategy: RollingUpdate` with `maxSurge: 25%` and `maxUnava
 | `liveness`  | `/actuator/health/liveness`  | Restarts the container if it stops answering                        |
 | `readiness` | `/actuator/health/readiness` | Removes the pod from the Service until it is ready                  |
 
-The business services require a client certificate (mTLS, `client-auth=need`) and the kubelet has none, so they use **`tcpSocket` probes** on their port (`probe: tcp` in `values.yaml`). The gateway uses `httpGet` probes with `scheme: HTTPS`; the Eureka nodes use plain `httpGet`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` (Redis and Sentinel), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`), and the health endpoints of Prometheus (`/-/ready`, `/-/healthy`) and Grafana (`/api/health`), both with `scheme: HTTPS`.
+Liveness depends on nothing external; readiness of the business services also checks PostgreSQL and RabbitMQ (`db`, `rabbit`), and of the gateway only its own state (#61, [observability-metrics-and-alerts.md](../../docs/observability-metrics-and-alerts.md) section 2). The business services require a client certificate (mTLS, `client-auth=need`) and the kubelet has none, so they use **`tcpSocket` probes** on their port (`probe: tcp` in `values.yaml`): their readiness group is not used by Kubernetes until a management port without mTLS is added. The gateway uses `httpGet` probes with `scheme: HTTPS`; the Eureka nodes use plain `httpGet`. The infrastructure uses native probes: `pg_isready` (PostgreSQL), `redis-cli ping` (Redis and Sentinel), `rabbitmq-diagnostics` (RabbitMQ), Keycloak's management port `9000` (`/health/started`, `/health/live`, `/health/ready`), and the health endpoints of Prometheus (`/-/ready`, `/-/healthy`) and Grafana (`/api/health`), both with `scheme: HTTPS`.
 
 Every container has CPU and memory `requests` and `limits` (`defaults.resources` for the business services and the gateway: request `150m` / `256Mi`, limit `1000m` / `512Mi`; `maintenance-service` has its own values). The JVM runs with `-Xmx256m` (from the Dockerfile), `-XX:TieredStopAtLevel=1` and `-XX:+UseSerialGC` (from `JAVA_TOOL_OPTIONS`) to start faster and use less memory.
 
@@ -631,7 +636,7 @@ Stop all port-forwards with `pkill -f "kubectl.*port-forward"`.
 
 ## 10. Observability
 
-Prometheus discovers the pods of the business services and of the gateway through the Kubernetes API (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and scrapes them over HTTPS with the client certificate of `prometheus-pki`. The two Eureka nodes are scraped over HTTP. The Prometheus web endpoint is served over HTTPS (`--web.config.file`, `tls_server_config` in `web.yml`) with the same `prometheus-pki` certificate. In `https://localhost:9090/targets` every target must be `UP`.
+Prometheus discovers the pods of the business services and of the gateway through the Kubernetes API (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and scrapes them over HTTPS with the client certificate of `prometheus-pki`. The two Eureka nodes are scraped over HTTP. RabbitMQ is scraped on `rabbitmq:15691` (HTTPS, client certificate): `/metrics` for the totals and `/metrics/detailed` for the depth of each queue. The alert rules (`SidisLatencyP95Above500ms`, `SidisCircuitBreakerOpen`) are under `https://localhost:9090/alerts`; their runbook is in [observability-metrics-and-alerts.md](../../docs/observability-metrics-and-alerts.md). The Prometheus web endpoint is served over HTTPS (`--web.config.file`, `tls_server_config` in `web.yml`) with the same `prometheus-pki` certificate. In `https://localhost:9090/targets` every target must be `UP`.
 
 | Query                                                                       | Shows                        |
 |:----------------------------------------------------------------------------|:-----------------------------|
@@ -653,6 +658,7 @@ Grafana is the dashboard layer on top of Prometheus. It runs as a single Deploym
 | Login       | `GF_SECURITY_USER` / `GF_SECURITY_PASSWORD` from the `.env`, stored in `grafana-secret`                                                                                    |
 | Protocol    | HTTPS (`GF_SERVER_PROTOCOL=https`), certificate and key from `grafana-pki`, mounted in `/etc/grafana/pki`                                                                  |
 | Datasources | Prometheus (default, `https://prometheus:9090`), Loki (`http://loki:3100`) and Jaeger (`http://jaeger:16686`), provisioned from the `grafana-datasources` ConfigMap       |
+| Dashboards  | *SIDIS - Serviços (HTTP)* and *SIDIS - RabbitMQ (filas)*, provisioned from `grafana-dashboards` (folder SIDIS, read-only in the UI)
 | Persistence | None. Dashboards created in the UI are lost when the pod restarts                                                                                                          |
 
 The credentials are not in `values.yaml`. `create-secrets.sh` creates `grafana-secret` with the keys that Grafana reads directly, and the Deployment takes them with `secretKeyRef`.
@@ -666,7 +672,7 @@ bash deploy/helm/sidis/scripts/create-secrets.sh
 kubectl -n sidis rollout restart deploy/grafana
 ```
 
-To build a dashboard, open `https://localhost:3000`, log in, and use **Explore** or **Dashboards → New** with the queries from the table above (for example `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})`).
+The provisioned dashboards are in **Dashboards → SIDIS**; to change one, edit its JSON in `files/dashboards/` and run `helm upgrade`. For ad-hoc queries, open `https://localhost:3000`, log in, and use **Explore** with the queries from the table above (for example `sum by (pod) (http_server_requests_seconds_count{app="aircraft-service"})`).
 
 ### 10.2. Traces and logs (Jaeger and Loki)
 

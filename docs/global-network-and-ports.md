@@ -90,8 +90,8 @@ The services' HTTP ports are published on their PC, so they can also be reached 
 | Component | Host ports | PC |
 | :--- | :--- | :--- |
 | PostgreSQL (`postgresql-1`) | `5432` | PC5 |
-| RabbitMQ AMQPS (TLS) / management | `5671` / `15672` (`rabbitmq-1`), `5675` / `15673` (`rabbitmq-2`) | PC5 |
-| RabbitMQ AMQPS (TLS) / management | `5676` / `15674` (`rabbitmq-3`) | PC3 |
+| RabbitMQ AMQPS (TLS) / management / metrics (HTTPS) | `5671` / `15672` / `15691` (`rabbitmq-1`), `5675` / `15673` / `15693` (`rabbitmq-2`) | PC5 |
+| RabbitMQ AMQPS (TLS) / management / metrics (HTTPS) | `5676` / `15674` / `15694` (`rabbitmq-3`) | PC3 |
 | Redis aircraft | `6379`, `6380`, `6381` | PC1, PC2, PC3 |
 | Redis maintenance | `6382`, `6383`, `6384` | PC1, PC2, PC3 |
 | Redis airport | `6385`, `6386`, `6387` | PC4, PC5, PC5 |
@@ -177,7 +177,7 @@ Details, procedures and tests: [`security-mtls-and-secrets.md`](security-mtls-an
 * **Gateway and services** (profile `mtls`): one SSL bundle `internal` (own keystore + truststore with only the CA). Services accept only clients with a certificate of the CA (`server.ssl.client-auth=need`); the gateway presents its certificate to the services but does not ask clients for one.
 * **gRPC:** server `TlsServerCredentials` with `ClientAuth.REQUIRE`, client `TlsChannelCredentials`, both from the same bundle.
 * **RabbitMQ:** plain listener off (`listeners.tcp = none`), AMQPS on `5671` inside the containers (host ports `5671`, `5675`, `5676`), client certificate required (`verify_peer`, `fail_if_no_peer_cert`), TLS 1.3/1.2. The services verify the broker's hostname.
-* **Prometheus:** scrapes over HTTPS with its own client certificate.
+* **Prometheus:** scrapes the gateway, the services and the RabbitMQ metrics (`15691`, #61) over HTTPS with its own client certificate.
 * **Still plain text:** Eureka, Keycloak (dev mode), PostgreSQL, Redis, RabbitMQ management (`15672 - 15674`) and HAProxy stats.
 
 ### 7.6. Secrets
@@ -216,6 +216,12 @@ Each of the five services with a database uses RabbitMQ to project its writes in
 ## 9. Monitoring
 
 `prometheus` (PC1, `9090`, `prometheus.yml`) discovers its targets in Eureka (`http://discovery-node1:8761/eureka`) and scrapes `/actuator/prometheus` every 15 seconds. It uses HTTPS for the gateways and for every instance registered as secure (`__meta_eureka_app_instance_secure_port_enabled`), presenting its own certificate (`tls_config`: `ca.crt`, `prometheus.crt`, `prometheus.key` mounted from `pki/out/`). All eight modules include `micrometer-registry-prometheus` and expose `/actuator/prometheus`, `/actuator/health` and `/actuator/info`; these three paths need no token, but with `mtls` they still need a client certificate of the CA.
+
+**Metrics, health checks, dashboards and alerts (#61):**
+* Every service has the `/actuator/health/liveness` and `/actuator/health/readiness` groups; readiness of the five business services depends on PostgreSQL and RabbitMQ.
+* Prometheus also scrapes the three RabbitMQ nodes (`rabbitmq-1:15691`, `rabbitmq-2:15693`, `rabbitmq-3:15694`, resolved through `extra_hosts`) and evaluates the alert rules of `deploy/helm/sidis/files/alerts/` every 15 seconds.
+* Grafana loads the dashboards of `deploy/helm/sidis/files/dashboards/` (folder **SIDIS**).
+* Details and runbook: [observability-metrics-and-alerts.md](observability-metrics-and-alerts.md).
 
 **Tracing and logs (#60):**
 * The gateway and the five business services send their spans to `jaeger` (`OTLP_TRACING_ENDPOINT=http://<IP_PC1>:4318/v1/traces`) and their logs to `loki` (`OTLP_LOGGING_ENDPOINT=http://<IP_PC1>:3100/otlp/v1/logs`), over plain HTTP.

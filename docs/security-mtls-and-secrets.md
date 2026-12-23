@@ -16,10 +16,11 @@ Decisions: [ADR-009 (mTLS in the application vs service mesh)](architecture/deci
 | Service → service (gRPC `:10081`, `:10131`) | gRPC over TLS (HTTP/2)                            | `aircraft-service` / `route-service` | calling service, **required** (`ClientAuth.REQUIRE`)    | `GrpcServerLifecycle`, `EurekaGrpcChannelManager`                                |
 | Services → RabbitMQ                         | AMQPS `:5671` (host ports `5671`, `5675`, `5676`) | `rabbitmq`                           | calling service (`verify_peer`, `fail_if_no_peer_cert`) | `rabbitmq/20-tls.conf`, `spring.rabbitmq.ssl.*`                                  |
 | Prometheus → gateway and services           | HTTPS (`/actuator/prometheus`)                    | gateway / service                    | `prometheus`                                            | `prometheus.yml` (`tls_config`)                                                  |
+| Prometheus → RabbitMQ metrics (#61)         | HTTPS `:15691` (host ports `15691`, `15693`, `15694`) | `rabbitmq`                       | `prometheus` (`verify_peer`, `fail_if_no_peer_cert`)    | `rabbitmq/20-tls.conf` (`prometheus.ssl.*`), `prometheus.yml`                    |
 
 Every business service runs its HTTP port with `server.ssl.client-auth=need`: a TLS client without a certificate of the group's CA is refused during the handshake, and a plain HTTP request to the port gets `400`. The JWT checks (`401`/`403`) happen afterwards, so a caller needs **both** a group certificate and a valid token.
 
-**Not covered (still plain text):** Eureka (`8761/8762`), Keycloak (`8180`, dev mode), PostgreSQL (`5432`), Redis (`6379 - 6393`), the RabbitMQ management UI (`15672 - 15674`), the HAProxy stats page (`8404`), and the spans and logs sent over OTLP to Jaeger (`4318`) and Loki (`3100`) (#60; credentials are masked before sending, see [observability-tracing-and-logs.md](observability-tracing-and-logs.md)). See section 8.
+**Not covered (still plain text):** Eureka (`8761/8762`), Keycloak (`8180`, dev mode), PostgreSQL (`5432`), Redis (`6379 - 6393`), the RabbitMQ management UI (`15672 - 15674`; the plain metrics listener `15692` is bound to `127.0.0.1` inside the container), the HAProxy stats page (`8404`), and the spans and logs sent over OTLP to Jaeger (`4318`) and Loki (`3100`) (#60; credentials are masked before sending, see [observability-tracing-and-logs.md](observability-tracing-and-logs.md)). See section 8.
 
 ### 1.1. Spring profiles
 

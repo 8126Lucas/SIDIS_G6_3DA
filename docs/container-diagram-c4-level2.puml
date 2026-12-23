@@ -31,12 +31,12 @@ System_Boundary(aisafe_boundary, "AISafe Flight Management System") {
     ContainerDb(redis, "Redis Clusters", "Redis 7, 3 nodes per service", "Read model (Query side),\none cluster per service.")
     ContainerQueue(rabbitmq, "RabbitMQ", "RabbitMQ 3.12", "Topic exchanges and sync queues\nthat project writes into Redis.")
 
-    Container(prometheus, "Prometheus", "Prometheus 2.53 (PC1)", "Scrapes /actuator/prometheus of the\ninstances found in Eureka.")
+    Container(prometheus, "Prometheus", "Prometheus 2.53 (PC1)", "Scrapes /actuator/prometheus of the\ninstances found in Eureka and the\nRabbitMQ queues; evaluates the alert\nrules (p95, circuit breakers, #61).")
 
     ' Observability (#60, ADR-011)
     Container(jaeger, "Jaeger", "Jaeger 2.13 (PC1, in memory)", "Distributed traces (OTLP :4318),\nUI on :16686.")
     ContainerDb(loki, "Loki", "Grafana Loki 3.6 (PC1)", "Centralized logs (OTLP :3100),\nindexed by service_name; trace_id and\nsagaId as metadata. 7-day retention.")
-    Container(grafana, "Grafana", "Grafana 11.2 (PC1, :3000)", "Dashboards; links a log line to its trace\nand a trace to its logs.")
+    Container(grafana, "Grafana", "Grafana 11.2 (PC1, :3000)", "Dashboards as code (HTTP per service,\nRabbitMQ queues); links a log line to its\ntrace and a trace to its logs.")
 }
 
 ' Entry
@@ -74,6 +74,7 @@ Rel_D(flight_service, redis, "Queries", "Redis")
 ' Monitoring
 Rel_U(prometheus, discovery_service, "Finds targets", "Eureka SD")
 ' Prometheus then scrapes every instance over HTTPS with its own client certificate (mTLS)
+Rel_U(prometheus, rabbitmq, "Queue metrics (:15691)", "HTTPS + mTLS")
 
 ' Observability: every gateway and business service exports like flight_service does
 Rel_R(flight_service, jaeger, "Spans (W3C traceparent propagated over HTTP, gRPC, AMQP)", "OTLP/HTTP")
@@ -95,7 +96,7 @@ note as N1
   service token (role SERVICE); calls to a peer instance relay the user's token.
 
   Transport (ADR-009, profile mtls): gateway -> services, service -> service
-  (REST and gRPC), services -> RabbitMQ and Prometheus -> services use mutual
+  (REST and gRPC), services -> RabbitMQ and Prometheus -> services/RabbitMQ use mutual
   TLS with certificates of the group's private CA (pki/generate-certs.sh).
   Eureka, Keycloak, PostgreSQL, Redis and OTLP (to Jaeger and Loki) are
   still plain text; tokens and passwords are masked before export (ADR-011).

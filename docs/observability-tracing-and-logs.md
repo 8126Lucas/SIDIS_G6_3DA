@@ -1,6 +1,6 @@
 # AISafe Flight Management System — Observability: Distributed Tracing, Centralized Logs and RGPD
 
-WP2, issue #60. Decision and alternatives: [ADR-011](architecture/decisions/ADR-011-loki-jaeger-vs-elk-zipkin.md).
+WP2, issue #60. Decision and alternatives: [ADR-011](architecture/decisions/ADR-011-loki-jaeger-vs-elk-zipkin.md). Metrics, dashboards and alerts (#61): [observability-metrics-and-alerts.md](observability-metrics-and-alerts.md).
 
 ---
 
@@ -10,7 +10,7 @@ WP2, issue #60. Decision and alternatives: [ADR-011](architecture/decisions/ADR-
 | :--- | :--- | :--- | :--- | :--- |
 | **Jaeger** | `jaegertracing/jaeger:2.13.0` | PC1 (`jaeger`, `jaeger/jaeger-config.yaml`), Helm `tracing.yaml` | `4318` OTLP HTTP (`4317` OTLP gRPC), `16686` UI | Receives the spans of every service; in-memory storage, at most 5 000 traces |
 | **Loki** | `grafana/loki:3.6.3` | PC1 (`loki`, volume `loki-data`), Helm `logging.yaml` (StatefulSet, 2Gi PVC) | `3100` (OTLP `/otlp/v1/logs`, query API) | Receives the logs of every service; 7-day retention |
-| **Grafana** | `grafana/grafana:11.2.0` | PC1 (`grafana`), Helm `monitoring.yaml` | `3000` | Prometheus, Loki and Jaeger datasources, linked by `trace_id` |
+| **Grafana** | `grafana/grafana:11.2.0` | PC1 (`grafana`), Helm `monitoring.yaml` | `3000` | Prometheus, Loki and Jaeger datasources, linked by `trace_id`; dashboards of #61 in the folder SIDIS |
 
 ```
 gateway, aircraft, airport, flight, maintenance, route

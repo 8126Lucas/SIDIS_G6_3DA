@@ -25,7 +25,10 @@ In iteration 2 the system runs on **five PCs**, with **two instances of every co
 * **Flight Operations Service (`8111 - 8120`):** Handles flight schedules, route assignments, real-time status transitions, and utilization metrics. CQRS: PostgreSQL + Redis + RabbitMQ.
 * **Data and messaging:** PostgreSQL 15 (PC5) as write store, one Redis cluster per business service as read store, RabbitMQ 3.12 for the synchronisation events (AMQPS only, port `5671` in the containers).
 * **Transport security (WP4 #59):** REST and gRPC between the gateway and the services and between services, the RabbitMQ connections and the Prometheus scrape use **mutual TLS** with certificates of the group's private CA (`pki/generate-certs.sh`, Spring profile `mtls`). Passwords and keys come from `.env`, never from Git, and CI scans every commit with gitleaks ([security-mtls-and-secrets.md](security-mtls-and-secrets.md)).
-* **Monitoring:** Prometheus (`9090`, PC1) scrapes the Spring Boot Actuator metrics of the instances registered in Eureka.
+* **Metrics, health checks and alerts (WP2 #61):** Prometheus (`9090`, PC1) scrapes the Actuator metrics of the instances registered in Eureka and the RabbitMQ queues (over mTLS).
+  * Every service has liveness and readiness groups; readiness of the business services depends on PostgreSQL and RabbitMQ.
+  * Grafana has two dashboards as code: HTTP per service (request rate, errors, p50/p95/p99) and RabbitMQ queues (depth, DLQs).
+  * Versioned alert rules with `promtool` tests: p95 above 500 ms and a circuit breaker open for more than 1 minute, with a runbook ([observability-metrics-and-alerts.md](observability-metrics-and-alerts.md), [ADR-015](architecture/decisions/ADR-015-metrics-dashboards-and-alerts-as-code.md)).
 * **Tracing and centralized logs (WP2 #60):** with OpenTelemetry, every request gets one trace across HTTP, gRPC and RabbitMQ.
   * **Jaeger** (`16686`, PC1) stores the traces.
   * **Loki** (`3100`, PC1) stores the logs, searchable by `trace_id` and `sagaId` and kept for 7 days.
@@ -53,8 +56,10 @@ docs/
 ├── security-mtls-and-secrets.md           # Private CA, certificate management, mTLS, RabbitMQ TLS, secrets, gitleaks, tests
 ├── ci-cd-pipelines.md                     # GitHub Actions CI (secret scan, E2E and mTLS tests) and CD (Docker images)
 ├── observability-tracing-and-logs.md      # OpenTelemetry tracing (Jaeger), centralized logs (Loki), Grafana, RGPD, diagnosis guide
+├── observability-metrics-and-alerts.md    # Health groups, latency histogram, Grafana dashboards, alert rules, runbook, evidence
+├── observability/                         # Saved Jaeger traces (traces/) and dashboard/alert screenshots (metrics/)
 ├── wp1-sagas.md                           # SFO and GAUM workflows, diagrams and comparison
-├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 observability, 012 GAUM)
+├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 traces/logs, 012 GAUM, 013 circuit breakers, 014 DLQs, 015 metrics/alerts)
 └── postman/
     ├── README.md                                     # How to run the collection and how it is organised
     ├── AISafe-Global-System.postman_collection.json  # Global Postman integration collection
@@ -107,6 +112,14 @@ docs/
   * RGPD: credential masking in spans and logs, pseudonymization (`preferred_username` only), retention (Loki 7 days, Jaeger in memory) and the tests that check it.
   * A step-by-step guide to diagnose a request.
 
+### 3.9.1. Observability — Metrics, Health Checks, Dashboards and Alerts
+* **File:** `observability-metrics-and-alerts.md` (decision in ADR-015)
+* **Scope:**
+  * Liveness and readiness groups, and why Kubernetes does not use the business services' readiness yet (TCP probes because of mTLS).
+  * The HTTP latency histogram with a bound at 500 ms, the Resilience4j and RabbitMQ metrics, and where Prometheus finds its targets (Eureka in Compose, Kubernetes pod discovery in Helm).
+  * The two Grafana dashboards, the alert rules and their runbook.
+  * How each alert was fired on purpose (`promtool` tests and live experiments), with screenshots.
+
 ### 3.10. WP1 — Sagas
 * [SFO and GAUM](wp1-sagas.md) compares the workflows and their failure handling.
 * [ADR-007](architecture/decisions/ADR-007-sfo-orchestrated-saga.md) describes flight scheduling with orchestration.
@@ -134,7 +147,7 @@ All microservices run within designated port ranges to facilitate cloning and sc
 | **Maintenance Service** | `8121` / `8122` (range `8121 - 8130`) | HTTPS + mTLS / Spring Web / JPA / Redis / AMQP |
 | **Route Service** | `8131` / `8132` (range `8131 - 8140`) | HTTPS + mTLS / Spring Web / JPA |
 | **PostgreSQL** | `5432` (PC5) | JDBC |
-| **RabbitMQ** | `5671`, `5675` (PC5), `5676` (PC3) | AMQPS (TLS + client certificate; plain `5672` disabled) |
+| **RabbitMQ** | `5671`, `5675` (PC5), `5676` (PC3); metrics `15691`, `15693` (PC5), `15694` (PC3) | AMQPS (TLS + client certificate; plain `5672` disabled); metrics HTTPS + client certificate |
 | **Redis** | `6379 - 6393` (3 nodes per service) | Redis cluster |
 | **Prometheus** | `9090` (PC1) | HTTP |
 | **Grafana** | `3000` (PC1) | HTTP |

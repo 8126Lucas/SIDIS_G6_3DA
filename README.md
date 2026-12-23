@@ -14,7 +14,7 @@ Microservices architecture monorepo for the _Sistemas Distribuídos_ (SIDIS) cou
 | **`maintenance-service`**      | `8121 - 8130`                                      |                 |
 | **`route-service`**            | `8131 - 8140`                                      | `10131 - 10140` |
 | **`postgresql`**               | `5432`                                             |                 |
-| **`rabbitmq`**                 | `5671`, `5675`, `5676` (AMQPS), `15672 - 15674` (management) |       |
+| **`rabbitmq`**                 | `5671`, `5675`, `5676` (AMQPS), `15672 - 15674` (management), `15691`, `15693`, `15694` (metrics, HTTPS) | |
 | **`redis`**                    | `6379 - 6393` (3 nodes per service)                |                 |
 | **`keycloak`** (OAuth2 / OIDC) | `8180`                                             |                 |
 | **`prometheus`**               | `9090`                                             |                 |
@@ -57,6 +57,7 @@ Taken from the profiles in `docker-compose.yml` (each PC starts its own profile)
 - **Access Eureka (Discovery):** `http://<IP_PC1>:8761` or `http://<IP_PC3>:8762`
 - **HAProxy dashboard:** http://192.168.137.1:8404/stats
 - **Traces and logs (#60):** Jaeger at `http://<IP_PC1>:16686`, Grafana at `http://<IP_PC1>:3000` (account from `GF_SECURITY_USER`/`GF_SECURITY_PASSWORD`; Loki and Jaeger are already configured). Search the logs of one request with `{service_name=~".+"} | trace_id="<traceId>"`, and the logs of one SFO saga with `{service_name=~".+"} | sagaId="<sagaId>"` (each saga is one trace; example traces of a success and of a curfew compensation in [docs/observability/traces/](docs/observability/traces/)). Tokens and passwords are masked before they leave the services, and Loki keeps logs for 7 days: [docs/observability-tracing-and-logs.md](docs/observability-tracing-and-logs.md).
+- **Metrics, dashboards and alerts (#61):** Prometheus at `http://<IP_PC1>:9090` (rules under **Alerts**), Grafana folder **SIDIS** with the dashboards *Serviços (HTTP)* (request rate, errors, p50/p95/p99 per service) and *RabbitMQ (filas)* (queue depth, DLQs). Alerts: p95 above 500 ms for 5 minutes, circuit breaker not closed for 1 minute. Health: `/actuator/health/liveness` and `/actuator/health/readiness` on every service. Runbook and evidence: [docs/observability-metrics-and-alerts.md](docs/observability-metrics-and-alerts.md).
 - **Run on one machine (as CI does):** start PostgreSQL (with the five `*_db` databases), RabbitMQ, one Redis per service and Keycloak (`keycloak/realm-aisafe.json`, port `8180`, the variables of `.env.example`), then run each jar with `-Dspring.profiles.active=test` (discovery with `test,node1`). See [docs/ci-cd-pipelines.md](docs/ci-cd-pipelines.md).
 - **Kubernetes (k3d + Helm):** chart in `deploy/helm/sidis`, with Prometheus, Grafana, Jaeger and Loki included: [deploy/README.md](deploy/README.md).
 - **Postman:** collections and environments in [docs/postman](docs/postman/README.md).
@@ -85,8 +86,9 @@ This repository implements automated workflows via GitHub Actions:
 
 ## Known Limitations
 - **Keycloak in dev mode:** single instance, embedded store, HTTP; changes made in the admin console are lost on restart.
-- **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape. Spans and logs also go to Jaeger and Loki over plain HTTP (credentials masked).
+- **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape (services and RabbitMQ metrics). Spans and logs also go to Jaeger and Loki over plain HTTP (credentials masked).
 - **Observability:** Jaeger and Loki run once on PC1; Jaeger keeps the last 5 000 traces in memory (lost on restart). Each service instance exports at most 100 spans per trace and cuts stack traces at 4 096 characters, so a trace stuck in a redelivery loop shows only its first attempts. The SFO participants include `sagaId` in their logs so you can follow a Saga across services in Loki.
+- **Metrics and alerts:** no Alertmanager, so alerts show in Prometheus and Grafana but are not sent anywhere. In Kubernetes the business services are probed by TCP (mTLS), so their readiness group is not used yet. The Saga dashboard and the Saga compensation alert are still pending.
 - **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services register in Eureka by Service name, which is in the certificates.
 - **Old secrets in the Git history:** removed from the code in #59 but not from old commits; never reuse those values.
 - **Projection errors** can leave Redis stale. Inspect the [dead-letter queue](docs/architecture/decisions/ADR-014-rabbitmq-dead-letters.md) after listener retries run out.
@@ -118,17 +120,18 @@ SIDIS_G6_3DA/
 ├── data/                  # volumes mounted by docker-compose (not tracked)
 ├── deploy/
 │   └── helm/sidis/        # Kubernetes Helm chart (guide in deploy/docs/deployment.md)
+│       └── files/         # dashboards/ (Grafana JSON) and alerts/ (Prometheus rules + promtool tests), also used by docker-compose
 ├── pki/
 │   ├── generate-certs.sh  # private CA + one certificate per component (output in pki/out/, not tracked)
 │   └── out/               # generated locally, never committed
 ├── rabbitmq/
-│   └── 20-tls.conf        # RabbitMQ: AMQPS only, client certificate required
+│   └── 20-tls.conf        # RabbitMQ: AMQPS only, client certificate required; metrics over HTTPS (mTLS) on 15691
 ├── jaeger/
 │   └── jaeger-config.yaml # Jaeger: OTLP in, in-memory storage capped at 5 000 traces
 ├── loki/
 │   └── loki-config.yaml   # Loki: OTLP logs, 7-day retention
 ├── grafana/
-│   └── provisioning/      # Grafana datasources (Prometheus, Loki, Jaeger)
+│   └── provisioning/      # Grafana datasources (Prometheus, Loki, Jaeger) and dashboard provider
 ├── keycloak/
 │   └── realm-aisafe.json  # realm, roles, clients and seed users (secrets as ${ENV} placeholders)
 ├── docs/
