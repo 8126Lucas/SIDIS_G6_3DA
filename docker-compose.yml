@@ -366,6 +366,8 @@ services:
       - IP_PC5=${IP_PC5}
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      # Regras de alerta (ticket #61): as mesmas que o Helm usa
+      - ./deploy/helm/sidis/files/alerts:/etc/prometheus/rules:ro
       - ./pki/out/ca/ca.crt:/etc/prometheus/pki/ca.crt:ro
       - ./pki/out/prometheus/prometheus.crt:/etc/prometheus/pki/prometheus.crt:ro
       - ./pki/out/prometheus/prometheus.key:/etc/prometheus/pki/prometheus.key:ro

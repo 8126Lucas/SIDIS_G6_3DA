@@ -1,0 +1,84 @@
+# Testes das regras de alerta (ticket #61): cada alerta é disparado de propósito com séries sintéticas, e há um
+# caso "no limite" que não pode disparar. Correr com:
+#   promtool test rules deploy/helm/sidis/files/alerts/sidis.rules.test.yml
+rule_files:
+  - sidis.rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # --- p95 ------------------------------------------------------------------------------------------------------
+  # flight-service: por cada 100 pedidos, 10 passam dos 500 ms (90 % até 500 ms) -> p95 entre 0.5 e 0.75 s.
+  # route-service: exatamente 95 % até 500 ms -> p95 = 0.5 s, não passa o limite.
+  # airport-service: só pedidos ao /actuator, todos acima de 750 ms (p95 de 0.75 s): não contam, não pode disparar.
+  - name: p95 acima de 500 ms durante 5 minutos dispara
+    interval: 15s
+    input_series:
+      - series: 'http_server_requests_seconds_bucket{application="flight-service",uri="/api/flights",le="0.5"}'
+        values: '0+90x80'
+      - series: 'http_server_requests_seconds_bucket{application="flight-service",uri="/api/flights",le="0.75"}'
+        values: '0+100x80'
+      - series: 'http_server_requests_seconds_bucket{application="flight-service",uri="/api/flights",le="+Inf"}'
+        values: '0+100x80'
+      - series: 'http_server_requests_seconds_bucket{application="route-service",uri="/api/routes",le="0.5"}'
+        values: '0+95x80'
+      - series: 'http_server_requests_seconds_bucket{application="route-service",uri="/api/routes",le="0.75"}'
+        values: '0+100x80'
+      - series: 'http_server_requests_seconds_bucket{application="route-service",uri="/api/routes",le="+Inf"}'
+        values: '0+100x80'
+      - series: 'http_server_requests_seconds_bucket{application="airport-service",uri="/actuator/prometheus",le="0.5"}'
+        values: '0+0x80'
+      - series: 'http_server_requests_seconds_bucket{application="airport-service",uri="/actuator/prometheus",le="0.75"}'
+        values: '0+0x80'
+      - series: 'http_server_requests_seconds_bucket{application="airport-service",uri="/actuator/prometheus",le="+Inf"}'
+        values: '0+100x80'
+    alert_rule_test:
+      # aos 4 min a condição ainda não durou 5 min (a janela de 5m só fica cheia ao fim de 5 min de dados)
+      - eval_time: 4m
+        alertname: SidisLatencyP95Above500ms
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: SidisLatencyP95Above500ms
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              ticket: "61"
+              application: flight-service
+            exp_annotations:
+              summary: "p95 de flight-service acima de 500 ms"
+              description: "O p95 da latência HTTP de flight-service está em 625ms há mais de 5 minutos (limite 500 ms)."
+              runbook: docs/observability-metrics-and-alerts.md#sidislatencyp95above500ms
+
+  # --- circuit breaker ------------------------------------------------------------------------------------------
+  # routeRest do flight-service: open 30 s, half_open 15 s (tentativa falhada), open outra vez -> o alerta tem de
+  # disparar porque o CB nunca fechou. airportRest abre só 45 s e fecha: não pode disparar.
+  - name: circuit breaker sem fechar durante mais de 1 minuto dispara, mesmo a passar por half_open
+    interval: 15s
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{application="flight-service",instance="f1",name="routeRest",state="closed"}'
+        values: '1 0 0 0 0 0 0 0 0 0'
+      - series: 'resilience4j_circuitbreaker_state{application="flight-service",instance="f1",name="routeRest",state="open"}'
+        values: '0 1 1 0 1 1 1 1 1 1'
+      - series: 'resilience4j_circuitbreaker_state{application="flight-service",instance="f1",name="routeRest",state="half_open"}'
+        values: '0 0 0 1 0 0 0 0 0 0'
+      - series: 'resilience4j_circuitbreaker_state{application="flight-service",instance="f1",name="airportRest",state="closed"}'
+        values: '1 0 0 0 1 1 1 1 1 1'
+      - series: 'resilience4j_circuitbreaker_state{application="flight-service",instance="f1",name="airportRest",state="open"}'
+        values: '0 1 1 1 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: SidisCircuitBreakerOpen
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: SidisCircuitBreakerOpen
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              ticket: "61"
+              application: flight-service
+              instance: f1
+              name: routeRest
+            exp_annotations:
+              summary: "Circuit breaker routeRest de flight-service aberto"
+              description: "O circuit breaker routeRest de flight-service (f1) não fecha há mais de 1 minuto: as chamadas a esse destino estão a ser cortadas."
+              runbook: docs/observability-metrics-and-alerts.md#sidiscircuitbreakeropen

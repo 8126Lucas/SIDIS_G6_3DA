@@ -1,5 +1,12 @@
 global:
   scrape_interval: 15s
+  # Ticket #61: as regras de alerta são avaliadas ao ritmo do scrape (por omissão seria 1 min, e o "for: 1m" do
+  # alerta de circuit breaker passava a demorar até 2 min)
+  evaluation_interval: 15s
+
+# Regras de alerta (ticket #61), montadas de deploy/helm/sidis/files/alerts pelo docker-compose
+rule_files:
+  - /etc/prometheus/rules/*.rules.yml
 
 scrape_configs:
   - job_name: 'spring-boot-microservices'

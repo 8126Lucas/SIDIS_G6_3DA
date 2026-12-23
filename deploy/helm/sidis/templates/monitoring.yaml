@@ -33,6 +33,10 @@ roleRef:
 {{- define "sidis.prometheusYml" }}
     global:
       scrape_interval: 15s
+      evaluation_interval: 15s
+    # Ticket #61: regras de alerta de files/alerts/ (ConfigMap prometheus-rules)
+    rule_files:
+      - /etc/prometheus/rules/*.rules.yml
     scrape_configs:
       {{- range $name, $svc := .Values.services }}
       - job_name: {{ printf "sidis-%s" $name | quote }}
@@ -116,6 +120,16 @@ data:
       cert_file: /etc/prometheus/pki/prometheus.crt
       key_file: /etc/prometheus/pki/prometheus.key
 ---
+# Ticket #61: regras de alerta versionadas (as mesmas que o Docker Compose monta). Os testes (*.rules.test.yml)
+# ficam de fora: só correm com o promtool.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: {{ .Release.Namespace }}
+data:
+{{ (.Files.Glob "files/alerts/*.rules.yml").AsConfig | indent 2 }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -132,6 +146,7 @@ spec:
         app: prometheus
       annotations:
         checksum/config: {{ include "sidis.prometheusYml" . | sha256sum }}
+        checksum/rules: {{ (.Files.Glob "files/alerts/*.rules.yml").AsConfig | sha256sum }}
     spec:
       serviceAccountName: prometheus
       securityContext:
@@ -154,6 +169,9 @@ spec:
               readOnly: true
             - name: pki
               mountPath: /etc/prometheus/pki
+              readOnly: true
+            - name: rules
+              mountPath: /etc/prometheus/rules
               readOnly: true
           readinessProbe:
             httpGet:
@@ -179,6 +197,9 @@ spec:
           secret:
             secretName: prometheus-pki
             defaultMode: 0440
+        - name: rules
+          configMap:
+            name: prometheus-rules
 
 ---
 apiVersion: v1

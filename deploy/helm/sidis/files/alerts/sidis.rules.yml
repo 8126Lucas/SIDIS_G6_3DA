@@ -1,0 +1,44 @@
+# Regras de alerta do Prometheus (ticket #61). Fonte única: o Helm lê-as daqui (o Helm só lê ficheiros dentro do
+# chart) e o Docker Compose monta esta pasta em /etc/prometheus/rules. Testes: sidis.rules.test.yml, com
+#   promtool test rules deploy/helm/sidis/files/alerts/sidis.rules.test.yml
+# O que fazer quando cada alerta dispara: runbook em docs/observability-metrics-and-alerts.md.
+groups:
+  - name: sidis-latency
+    rules:
+      # p95 da latência HTTP de um serviço acima de 500 ms. O histograma tem uma fronteira exatamente em 0.5 s,
+      # por isso "p95 > 0.5" é exato: equivale a menos de 95 % dos pedidos terem demorado até 500 ms.
+      # Os pedidos ao /actuator (scrape do Prometheus, probes) não contam.
+      - alert: SidisLatencyP95Above500ms
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, application) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          ticket: "61"
+        annotations:
+          summary: "p95 de {{ $labels.application }} acima de 500 ms"
+          description: >-
+            O p95 da latência HTTP de {{ $labels.application }} está em {{ $value | humanizeDuration }}
+            há mais de 5 minutos (limite 500 ms).
+          runbook: docs/observability-metrics-and-alerts.md#sidislatencyp95above500ms
+
+  - name: sidis-resilience
+    rules:
+      # Circuit breaker do Resilience4j (45 % de falhas numa janela de 16 chamadas, ADR-013) aberto há mais de 1 min.
+      # Conta open, half_open e forced_open: um CB aberto passa a half_open ao fim de 10 s e, se a chamada de teste
+      # falhar, volta a open. Olhar só para "open" reiniciava o minuto a cada tentativa de recuperação.
+      - alert: SidisCircuitBreakerOpen
+        expr: |
+          sum without (state) (resilience4j_circuitbreaker_state{state=~"open|half_open|forced_open"}) > 0
+        for: 1m
+        labels:
+          severity: critical
+          ticket: "61"
+        annotations:
+          summary: "Circuit breaker {{ $labels.name }} de {{ $labels.application }} aberto"
+          description: >-
+            O circuit breaker {{ $labels.name }} de {{ $labels.application }} ({{ $labels.instance }}) não fecha
+            há mais de 1 minuto: as chamadas a esse destino estão a ser cortadas.
+          runbook: docs/observability-metrics-and-alerts.md#sidiscircuitbreakeropen
