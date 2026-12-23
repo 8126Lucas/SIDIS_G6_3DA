@@ -28,13 +28,9 @@ roleRef:
   name: prometheus
   apiGroup: rbac.authorization.k8s.io
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: prometheus-config
-  namespace: {{ .Release.Namespace }}
-data:
-  prometheus.yml: |
+{{- /* prometheus.yml num template com nome: o ConfigMap usa-o e o Deployment faz o checksum do texto final,
+       para qualquer alteração (um job novo, ticket #61) reiniciar o Prometheus, que não relê a configuração. */}}
+{{- define "sidis.prometheusYml" }}
     global:
       scrape_interval: 15s
     scrape_configs:
@@ -89,6 +85,32 @@ data:
               {{- range $node, $port := .Values.discovery.nodes }}
               - {{ printf "discovery-%s:%v" $node $port | quote }}
               {{- end }}
+      # Ticket #61: RabbitMQ (plugin rabbitmq_prometheus) por HTTPS/mTLS na 15691.
+      # Totais do nó e, no segundo job, a profundidade de cada fila.
+      {{- range $job := list (dict "name" "sidis-rabbitmq" "path" "/metrics") (dict "name" "sidis-rabbitmq-queues" "path" "/metrics/detailed") }}
+      - job_name: {{ $job.name }}
+        scheme: https
+        metrics_path: {{ $job.path }}
+        {{- if eq $job.path "/metrics/detailed" }}
+        params:
+          family: [queue_coarse_metrics, queue_consumer_count]
+        {{- end }}
+        tls_config:
+          ca_file: /etc/prometheus/pki/ca.crt
+          cert_file: /etc/prometheus/pki/prometheus.crt
+          key_file: /etc/prometheus/pki/prometheus.key
+          server_name: {{ printf "rabbitmq.%s.svc.cluster.local" $.Release.Namespace | quote }}
+        static_configs:
+          - targets: ["rabbitmq:15691"]
+      {{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: {{ .Release.Namespace }}
+data:
+  prometheus.yml: |{{ include "sidis.prometheusYml" . }}
   web.yml: |
     tls_server_config:
       cert_file: /etc/prometheus/pki/prometheus.crt
@@ -109,7 +131,7 @@ spec:
       labels:
         app: prometheus
       annotations:
-        checksum/config: {{ printf "%s-%s" (toYaml .Values.services) (toYaml .Values.discovery.nodes) | sha256sum }}
+        checksum/config: {{ include "sidis.prometheusYml" . | sha256sum }}
     spec:
       serviceAccountName: prometheus
       securityContext:

@@ -274,6 +274,7 @@ services:
     ports:
       - "5671:5671"   # AMQPS (TLS); 5672 em claro desativada
       - "15672:15672" # Web Interface
+      - "15691:15691" # Métricas Prometheus por HTTPS/mTLS (ticket #61)
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
@@ -293,6 +294,7 @@ services:
     ports:
       - "5675:5671"
       - "15673:15672"
+      - "15693:15691"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
@@ -312,6 +314,7 @@ services:
     ports:
       - "5676:5671"
       - "15674:15672"
+      - "15694:15691"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
@@ -350,6 +353,11 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--enable-feature=expand-env'
+    # Ticket #61: nós do RabbitMQ (métricas na 15691, publicada como 15691/15693/15694); os nomes estão nos SANs
+    extra_hosts:
+      - "rabbitmq-1:${IP_PC5}"
+      - "rabbitmq-2:${IP_PC5}"
+      - "rabbitmq-3:${IP_PC3}"
     environment:
       - IP_PC1=${IP_PC1}
       - IP_PC2=${IP_PC2}

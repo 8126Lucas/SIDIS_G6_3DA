@@ -33,3 +33,26 @@ scrape_configs:
         regex: '192\.168\.137\.1:(\d+);(.+)'
         target_label: __address__
         replacement: '${2}:${1}'
+
+  # RabbitMQ (ticket #61): plugin rabbitmq_prometheus por HTTPS/mTLS na 15691 dos três nós do cluster.
+  # rabbitmq-1/2/3 resolvem para IP_PC5/IP_PC3 pelos extra_hosts do docker-compose (o expand-env do Prometheus
+  # só substitui variáveis nas external_labels, não nos targets); os nomes estão nos SANs do certificado.
+  # Totais do nó (mensagens publicadas, entregues, dead-lettered, ligações)
+  - job_name: 'rabbitmq'
+    scheme: https
+    metrics_path: /metrics
+    tls_config: &rabbitmq_tls
+      ca_file: /etc/prometheus/pki/ca.crt
+      cert_file: /etc/prometheus/pki/prometheus.crt
+      key_file: /etc/prometheus/pki/prometheus.key
+    static_configs: &rabbitmq_nodes
+      - targets: ['rabbitmq-1:15691', 'rabbitmq-2:15693', 'rabbitmq-3:15694']
+  # Profundidade de cada fila (prontas, por confirmar, consumidores). O dashboard agrega por fila com max by (queue),
+  # para uma fila não contar a dobrar se mais de um nó do cluster a reportar.
+  - job_name: 'rabbitmq-queues'
+    scheme: https
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics, queue_consumer_count]
+    tls_config: *rabbitmq_tls
+    static_configs: *rabbitmq_nodes

@@ -24,6 +24,9 @@ spec:
     metadata:
       labels:
         app: rabbitmq
+      annotations:
+        # o RabbitMQ só lê conf.d ao arrancar: uma alteração ao 20-tls.conf reinicia o pod
+        checksum/config: {{ .Files.Get "files/20-tls.conf" | sha256sum }}
     spec:
       containers:
         - name: rabbitmq
@@ -31,6 +34,8 @@ spec:
           ports:
             - containerPort: 5671
             - containerPort: 15672
+            # Ticket #61: métricas do plugin rabbitmq_prometheus por HTTPS/mTLS (files/20-tls.conf)
+            - containerPort: 15691
           env:
             - name: RABBITMQ_DEFAULT_USER
               valueFrom:
@@ -97,3 +102,6 @@ spec:
     - name: management
       port: 15672
       targetPort: 15672
+    - name: metrics
+      port: 15691
+      targetPort: 15691
