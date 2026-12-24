@@ -4,6 +4,7 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Scope;
+import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
@@ -106,10 +107,16 @@ class TraceVolumeLimitTest {
     }
 
     @Test
-    void springBootOtlpExporterIsLimited() {
+    void springBootOtlpExporterIsLimitedThenMasked() {
+        // ordem fixa pelos BeanPostProcessors (Ordered): limite (por fora) -> mascaramento -> OTLP do Spring Boot,
+        // seja qual for a ordem do @Import abaixo
         List<SpanExporter> spanExporters = context.getBeanProvider(SpanExporter.class).orderedStream().toList();
         assertFalse(spanExporters.isEmpty(), "o exportador OTLP de spans não foi criado");
-        spanExporters.forEach(e -> assertInstanceOf(TraceVolumeLimitConfig.SpansPerTraceLimitingExporter.class, e));
+        for (SpanExporter exporter : spanExporters) {
+            var limited = assertInstanceOf(TraceVolumeLimitConfig.SpansPerTraceLimitingExporter.class, exporter);
+            var masked = assertInstanceOf(TelemetryMaskingConfig.MaskingSpanExporter.class, limited.delegate());
+            assertInstanceOf(OtlpHttpSpanExporter.class, masked.delegate());
+        }
     }
 
     /** Exceção com um stack trace muito comprido, como o de uma falha dentro de um listener do RabbitMQ. */
@@ -126,7 +133,7 @@ class TraceVolumeLimitTest {
             OpenTelemetryTracingAutoConfiguration.class,
             OtlpTracingAutoConfiguration.class
     })
-    @Import(TraceVolumeLimitConfig.class)
+    @Import({TraceVolumeLimitConfig.class, TelemetryMaskingConfig.class}) // ao contrário da ordem final, de propósito
     static class LimitTestApp {
     }
 }

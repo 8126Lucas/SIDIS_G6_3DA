@@ -19,7 +19,7 @@ Decisions: [ADR-009 (mTLS in the application vs service mesh)](architecture/deci
 
 Every business service runs its HTTP port with `server.ssl.client-auth=need`: a TLS client without a certificate of the group's CA is refused during the handshake, and a plain HTTP request to the port gets `400`. The JWT checks (`401`/`403`) happen afterwards, so a caller needs **both** a group certificate and a valid token.
 
-**Not covered (still plain text):** Eureka (`8761/8762`), Keycloak (`8180`, dev mode), PostgreSQL (`5432`), Redis (`6379 - 6393`), the RabbitMQ management UI (`15672 - 15674`) and the HAProxy stats page (`8404`). See section 8.
+**Not covered (still plain text):** Eureka (`8761/8762`), Keycloak (`8180`, dev mode), PostgreSQL (`5432`), Redis (`6379 - 6393`), the RabbitMQ management UI (`15672 - 15674`), the HAProxy stats page (`8404`), and the spans and logs sent over OTLP to Jaeger (`4318`) and Loki (`3100`) (#60; credentials are masked before sending, see [observability-tracing-and-logs.md](observability-tracing-and-logs.md)). See section 8.
 
 ### 1.1. Spring profiles
 
@@ -179,7 +179,17 @@ The Git **history was not rewritten** (shared repository), so those old values a
 
 ### 5.4. Kubernetes
 
-The SANs already include the Kubernetes Service names (section 2.1). Creating the Kubernetes Secrets from the local `.env` is the remaining part of #59; the choice of Kubernetes Secrets over Vault is in [ADR-010](architecture/decisions/ADR-010-kubernetes-secrets-vs-vault.md).
+The same `.env` and `pki/out/` feed the Kubernetes deployment. Nothing secret is in the Helm chart or in `values.yaml`; the choice of Kubernetes Secrets over Vault is in [ADR-010](architecture/decisions/ADR-010-kubernetes-secrets-vs-vault.md).
+
+* **Creation:** `deploy/helm/sidis/scripts/create-secrets.sh` checks that every variable of the `.env` and every certificate exists, then creates or updates 14 Secrets with `kubectl create secret ... --dry-run=client -o yaml | kubectl apply -f -` (namespace `sidis`):
+  * `pki-password` (`PKI_STORE_PASSWORD`);
+  * `<service>-pki` for the gateway and the five services (`keystore.p12` + `truststore.p12`, mounted in `/pki`);
+  * `rabbitmq-pki`, `prometheus-pki` and `grafana-pki` (PEM certificate, key and `ca.crt`);
+  * `database-secret`, `rabbitmq-secret`, `application-secret` (Keycloak admin, client secrets, seed passwords) and `grafana-secret`.
+* **The CA key stays out:** `pki/out/ca/ca.key` is never put in a Secret.
+* **mTLS in the cluster:** the chart runs the services with the profiles `docker,mtls`. Each pod registers in Eureka with the **Service name** as hostname (`EUREKA_INSTANCE_HOSTNAME`, `PREFER_IP_ADDRESS=false`), which is in the certificate SANs, so hostname verification works although pod IPs change.
+* **Rotation:** change the `.env` or renew the certificate (section 4), run the script again and restart the Deployments (`kubectl -n sidis rollout restart deployment`).
+* Step-by-step guide: [deploy/README.md](../deploy/README.md#secrets-step-by-step); Secret table: [deployment guide, section 7.2](../deploy/docs/deployment.md#72-secrets).
 
 ---
 
@@ -256,8 +266,8 @@ Verified on 2026-12-15 on one machine with the `mtls` profile: gateway → servi
 
 ## 8. Known limitations
 
-* **Kubernetes pod IPs are not in the SANs.** In Kubernetes the services would still register in Eureka by pod IP, and hostname verification would fail; they must register by Service name (or the certificates must be issued per pod) before mTLS works there.
-* **Only part of the traffic is encrypted** (section 1): Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are still plain text.
+* **Kubernetes Secrets are only base64 in etcd.** They are not encrypted at rest in the local k3d cluster, and anyone with `get secrets` on the namespace can read them (ADR-010).
+* **Only part of the traffic is encrypted** (section 1): Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI, the HAProxy stats page and OTLP (spans and logs to Jaeger and Loki) are still plain text.
 * **No revocation** (no CRL/OCSP) and **no automatic renewal**: certificates are renewed by hand (section 4) and every component must be restarted to load them.
 * **Not tested end to end:** `docker compose` across the five real PCs, the `mtls-tests` CI job on GitHub (CI runs only on `push` to `main`/`1241008` or pull requests to `main`), and the Postman collections against an `mtls` system.
 * **Clients of the API** (Postman, Newman, browser) see the gateway's certificate from the private CA: import `pki/out/ca/ca.crt` as trusted, or keep SSL verification off (`-k`/`--insecure`).

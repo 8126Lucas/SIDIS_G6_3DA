@@ -24,6 +24,9 @@ spec:
     metadata:
       labels:
         app: loki
+      annotations:
+        # reinicia o pod quando files/loki-config.yaml muda (como no Jaeger)
+        checksum/config: {{ .Files.Get "files/loki-config.yaml" | sha256sum }}
     spec:
       securityContext:
         fsGroup: 10001

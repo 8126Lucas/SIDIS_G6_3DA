@@ -8,14 +8,14 @@ Routes are defined in `application.properties` (`spring.cloud.gateway.server.web
 
 | Route Id | Path Predicate | Target |
 | :--- | :--- | :--- |
-| `aircraft-service` | `/api/hangar/**`, `/api/catalog/**` | `lb://aircraft-service` |
+| `aircraft-service` | `/api/hangar/**`, `/api/catalog/**`, `/api/v3/aircraft/**` | `lb://aircraft-service` |
 | `airport-service` | `/api/airports/**` | `lb://airport-service` |
 | `maintenance-service` | `/api/maintenance/**` | `lb://maintenance-service` |
 | `route-service` | `/api/routes/**` | `lb://route-service` |
-| `flight-service` | `/api/flights/**` | `lb://flight-service` |
+| `flight-service` | `/api/flights/**`, `/api/v3/flights/**` (SFO saga) | `lb://flight-service` |
 
 * All five routes use the `spring.cloud.gateway.server.webflux.routes[n].*` keys.
-* The `test` profile (`application-test.properties`, used by CI) declares the same five routes and points Eureka to `http://localhost:8761/eureka/`.
+* The `test` profile (`application-test.properties`, used by CI) declares the same five routes (including `/api/v3/flights/**`, needed by the SFO saga E2E test) and points Eureka to `http://localhost:8761/eureka/`.
 * Paths are forwarded unchanged (no `StripPrefix` / `RewritePath`), and so is the `Authorization` header.
 * With a valid token, a path under `/api/` that matches no route returns `404 Not Found`; without a token it returns `401` first.
 * `lb://` names are resolved through the Eureka registry; if no instance is registered, the gateway returns `503 Service Unavailable`.

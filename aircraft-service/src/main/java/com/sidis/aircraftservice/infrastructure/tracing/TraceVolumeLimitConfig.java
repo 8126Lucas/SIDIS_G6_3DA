@@ -10,6 +10,7 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.actuate.autoconfigure.tracing.SdkTracerProviderBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -48,17 +49,31 @@ public class TraceVolumeLimitConfig {
                 .build());
     }
 
+    /**
+     * Corre depois do BeanPostProcessor de {@link TelemetryMaskingConfig}: este exportador fica por fora, e os
+     * spans acima do limite são descartados antes de serem mascarados.
+     */
+    public static final int ORDER = TelemetryMaskingConfig.ORDER + 10;
+
     @Bean
-    static BeanPostProcessor traceVolumeLimitPostProcessor() {
-        return new BeanPostProcessor() {
-            @Override
-            public Object postProcessAfterInitialization(Object bean, String beanName) {
-                if (bean instanceof SpanExporter exporter && !(bean instanceof SpansPerTraceLimitingExporter)) {
-                    return new SpansPerTraceLimitingExporter(exporter, MAX_SPANS_PER_TRACE, TRACKED_TRACES);
-                }
-                return bean;
+    static VolumeLimitPostProcessor traceVolumeLimitPostProcessor() {
+        return new VolumeLimitPostProcessor();
+    }
+
+    /** O tipo concreto no @Bean é o que deixa o Spring ver o Ordered antes de criar o bean. */
+    static final class VolumeLimitPostProcessor implements BeanPostProcessor, Ordered {
+        @Override
+        public int getOrder() {
+            return ORDER;
+        }
+
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String beanName) {
+            if (bean instanceof SpanExporter exporter && !(bean instanceof SpansPerTraceLimitingExporter)) {
+                return new SpansPerTraceLimitingExporter(exporter, MAX_SPANS_PER_TRACE, TRACKED_TRACES);
             }
-        };
+            return bean;
+        }
     }
 
     /** Exportador que deixa passar no máximo {@code maxSpansPerTrace} spans de cada trace. */
@@ -78,6 +93,11 @@ public class TraceVolumeLimitConfig {
                     return size() > trackedTraces;
                 }
             };
+        }
+
+        /** O exportador embrulhado (para testes). */
+        public SpanExporter delegate() {
+            return delegate;
         }
 
         @Override

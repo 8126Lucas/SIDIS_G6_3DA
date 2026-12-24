@@ -20,6 +20,8 @@ Seed user passwords come from `AISAFE_<USER>_PASSWORD` (see `.env.example`); the
 * A valid token without one of the roles listed for the endpoint → **`403`**.
 * `ADMIN` is on every endpoint; `AUDITOR` is on every `GET` that has a role rule.
 * ¹ No `@PreAuthorize`: any valid token from the realm is enough (any role, including `SERVICE`).
+* ² The annotation also lists `ATCC`, `BACKOFFICE`, `MAINTENANCE_SUPERVISOR` and `MAINTENANCE_TECHNICIAN`, old role names that do not exist in the realm. They have no effect; the table shows the roles that work.
+* `/api/v3/**`: reached through the gateway (`/api/v3/aircraft/**` → aircraft-service, `/api/v3/flights/**` → flight-service). Same JWT validation as the other endpoints. The saga started by `POST /api/v3/flights` carries the user (`principal`) in every SFO command and reply (body and header `x-principal`), and `SfoSagaInstance.principal` records who started it.
 * Public without a token: `/actuator/health`, `/actuator/info`, `/actuator/prometheus` and the OpenAPI pages.
 
 ## 3. Matrix
@@ -47,6 +49,7 @@ Seed user passwords come from `AISAFE_<USER>_PASSWORD` (see `.env.example`); the
 | `GET` | `/api/hangar/aircraft-features` | ✓ |  |  | ✓ |  |
 | `GET` | `/api/hangar/view/utilization` | ✓ |  |  | ✓ |  |
 | `GET` | `/api/welcome` ¹ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET` | `/api/v3/aircraft/{id}/state` ² | ✓ | ✓ | ✓ | ✓ |  |
 
 ### airport-service
 
@@ -71,6 +74,8 @@ Seed user passwords come from `AISAFE_<USER>_PASSWORD` (see `.env.example`); the
 | `POST` | `/api/flights/scheduled` | ✓ | ✓ |  |  |  |
 | `GET` | `/api/flights/aircraft/{registrationNumber}` | ✓ | ✓ |  | ✓ | ✓ |
 | `GET` | `/api/flights/reports/route-utilization` | ✓ |  |  | ✓ |  |
+| `POST` | `/api/v3/flights` (starts the SFO saga) | ✓ | ✓ |  |  |  |
+| `GET` | `/api/v3/flights/sagas/{sagaId}` | ✓ | ✓ |  | ✓ |  |
 
 ### maintenance-service
 
