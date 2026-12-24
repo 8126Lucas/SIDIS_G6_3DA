@@ -22,11 +22,13 @@ service configures the policy under `resilience4j.retry.configs.default`.
 
 The initial delay of 1 s, multiplier of 2 and jitter of ±20% are configurable design choices.
 The base delay for retry number `n` is `1 s × 2^(n − 1)`. Group 6 therefore observes one
-random wait between 800 and 1200 ms. The caller thread remains occupied during that wait.
+random wait between 800 and 1200 ms. The caller releases its [bulkhead permit](ADR-016-timeout-bulkhead-fallback.md)
+before waiting on the same thread. Each retry gets fresh 900 ms REST connect and read timeouts or a fresh
+900 ms gRPC deadline. The backoff is additional to the time spent on the two attempts.
 
 | Operation | When to retry |
 | --- | --- |
-| REST GET | Connection and read errors other than TLS failures or interruptions, and HTTP 500, 502, 503 or 504. |
+| REST GET | Empty service discovery, connection and read errors other than TLS failures or interruptions, and HTTP 500, 502, 503 or 504. |
 | gRPC read | `UNAVAILABLE` or `DEADLINE_EXCEEDED`. Methods delegated to REST use only the REST policy. |
 | Route PATCH | Never. The first request may have applied the update even if its response was lost. |
 

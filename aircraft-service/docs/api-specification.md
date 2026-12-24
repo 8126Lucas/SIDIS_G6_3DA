@@ -33,22 +33,22 @@ All endpoints additionally return `401` when the JWT is missing or invalid and `
 |:--------|:--------------------------------------------------------------|:-----------------------------------------------------------|:-------------|:---------------------------|
 | `POST`  | `/api/catalog/model`                                          | Add an aircraft model to the catalog                       | US101, US202 | `201`, `400`, `409`, `500` |
 | `PATCH` | `/api/catalog/model/{modelName}`                              | Update an aircraft model                                   | US201        | `200`, `404`, `409`, `500` |
-| `GET`   | `/api/catalog/rankings?mode=`                                 | Top 5 models by assignments or flight hours                | US204        | `200`, `500`               |
+| `GET`   | `/api/catalog/rankings?mode=`                                 | Top 5 models by assignments or flight hours                | US204        | `200`, `500`, `503`        |
 | `GET`   | `/api/catalog/{modelName}`                                    | Get one aircraft model                                     | —            | `200`, `404`               |
 | `POST`  | `/api/hangar/aircraft`                                        | Register a new aircraft in the hangar                      | US102        | `201`, `400`, `404`, `500` |
 | `GET`   | `/api/hangar/aircraft/{registrationNumber}`                   | Get one aircraft                                           | US103        | `200`, `404`               |
 | `GET`   | `/api/hangar/aircraft`                                        | List aircraft with optional filters and paging             | US104        | `200`, `400`               |
 | `PATCH` | `/api/hangar/aircraft/{registrationNumber}`                   | Change aircraft availability                               | US105        | `200`, `400`, `404`, `409` |
-| `GET`   | `/api/hangar/aircraft/{registrationNumber}/compatible-routes` | Routes compatible with the aircraft                        | US203        | `200`, `404`, `500`        |
+| `GET`   | `/api/hangar/aircraft/{registrationNumber}/compatible-routes` | Routes compatible with the aircraft                        | US203        | `200`, `404`, `500`, `503` |
 | `GET`   | `/api/hangar/aircraft/{registrationNumber}/status`            | Current availability of one aircraft                       | US205        | `200`, `404`               |
 | `GET`   | `/api/hangar/analytics/aircraft-availability`                 | Registrations grouped by availability                      | US205        | `200`                      |
 | `GET`   | `/api/hangar/analytics/status-summary`                        | Count of aircraft per availability                         | US205        | `200`                      |
 | `GET`   | `/api/hangar/analytics/operational-hours`                     | Aircraft ordered by operational hours                      | US206        | `200`                      |
 | `GET`   | `/api/hangar/analytics/fuel-efficiency/aircraft`              | Fuel consumption (L/km) per aircraft                       | US227        | `200`                      |
-| `GET`   | `/api/hangar/analytics/fuel-efficiency/routes`                | Estimated fuel per route                                   | US227        | `200`, `500`               |
-| `GET`   | `/api/hangar/analytics/fuel-efficiency`                       | Legacy combined fuel efficiency map                        | —            | `200`, `500`               |
+| `GET`   | `/api/hangar/analytics/fuel-efficiency/routes`                | Estimated fuel per route                                   | US227        | `200`, `500`, `503`        |
+| `GET`   | `/api/hangar/analytics/fuel-efficiency`                       | Legacy combined fuel efficiency map                        | —            | `200`, `500`, `503`        |
 | `GET`   | `/api/hangar/aircraft-features`                               | Aircraft having all requested features                     | —            | `200`, `400`               |
-| `GET`   | `/api/hangar/view/utilization`                                | Thymeleaf utilization page (placeholder)                   | —            | `200`, `500`               |
+| `GET`   | `/api/hangar/view/utilization`                                | Thymeleaf utilization page (placeholder)                   | —            | `200`, `500`, `503`        |
 | `GET`   | `/api/welcome`                                                | Landing message (not routed by the gateway)                | —            | `200`                      |
 | `GET`   | `/api/v3/aircraft/{id}/state?at={instant}`                    | Reconstruct temporal aircraft state at an ISO-8601 instant | WP1 (SIDIS)  | `200`, `400`, `403`, `404` |
 
@@ -181,7 +181,7 @@ Validations:
 Notes:
 
 * `mode` is a required `@RequestParam`; omitting it raises `MissingServletRequestParameterException`, which falls into the generic handler (`500`).
-* `mode=assignments` calls `GET /api/flights` on `flight-service` and counts flights per aircraft registration (mapped from `aircraftRegistrationNumber` through `@JsonAlias`). If `flight-service` remains unavailable after one retry, the request returns `500`.
+* `mode=assignments` calls `GET /api/flights` on `flight-service` and counts flights per aircraft registration (mapped from `aircraftRegistrationNumber` through `@JsonAlias`). If `flight-service` remains unavailable after one retry, the request returns `503`.
 
 ---
 
@@ -449,7 +449,7 @@ The timestamp is `Instant.now()` truncated to minutes.
 
 Note:
 
-* Depends on `GET /api/flights` in `flight-service` and a gRPC route lookup in `route-service`. If either remains unavailable after one retry, the request returns `500`.
+* Depends on `GET /api/flights` in `flight-service` and a gRPC route lookup in `route-service`. If either remains unavailable after one retry, the request returns `503`.
 * The L/km is taken from each aircraft's model specs (`fuelCapacityLiters / maximumRangeKm`); aircraft that are not in this service count as `0.0` in the average.
 * `originIata` and `destinationIata` are always `null` (see `domain-and-resilience.md`, section 4).
 
@@ -459,7 +459,7 @@ Note:
 
 * `GET /api/hangar/analytics/fuel-efficiency`: legacy map mixing per-aircraft L/km and `"Flight {id}:"` entries; `page`/`size` are accepted but not used. For every flight from `GET /api/flights` it divides by `flight.range()`, which `flight-service` never returns (`null`), so the endpoint ends in `500` as soon as there is at least one flight.
 * `GET /api/hangar/aircraft-features`: GET with a JSON body `{"features": ["Wi-Fi"]}`; an empty or missing list throws `IllegalArgumentException` (`"Feature list cannot be empty!"`) → `400`.
-* `GET /api/hangar/view/utilization`: `CalculationsService` calls `GET /api/flights/aircraft/{registration}` on `flight-service` for every aircraft and builds 12 months of utilization (`flightHours / hoursInMonth × 100`, rounded to 2 decimals). The `utilization.html` template is a placeholder ("in progress") that does not render `utilizationData`. `departure` is now mapped from `scheduledDeparture`, but `flight-service` does not return `flightHours`, so every flight is skipped and every rate is `0.0`. Any downstream failure ends in `500`.
+* `GET /api/hangar/view/utilization`: `CalculationsService` calls `GET /api/flights/aircraft/{registration}` on `flight-service` for every aircraft and builds 12 months of utilization (`flightHours / hoursInMonth × 100`, rounded to 2 decimals). The `utilization.html` template is a placeholder ("in progress") that does not render `utilizationData`. `departure` is now mapped from `scheduledDeparture`, but `flight-service` does not return `flightHours`, so every flight is skipped and every rate is `0.0`. If the flight lookup times out or the service remains unavailable, the request returns `503`.
 
 ---
 
@@ -538,9 +538,10 @@ Error payload model: `ErrorDetails`
 | `DomainException` | `409 Conflict` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` (`"The record was modified by another user."`) |
 | `IllegalStateException` | `409 Conflict` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` (`ErrorDetails`) |
 | `Exception` | `500 Internal Server Error` |
 
 Notes:
 
-* Resilience4j retries transient read failures once. Unhandled `RestClient` errors map to `500` and an open circuit maps to `503`.
+* Resilience4j retries transient read failures once. A persistent downstream `5xx` or gRPC outage maps to `503`.
 * `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` for a denied role is an `ErrorDetails` payload (`Access Denied`).

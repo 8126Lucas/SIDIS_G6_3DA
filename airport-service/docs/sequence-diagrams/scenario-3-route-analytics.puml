@@ -94,6 +94,6 @@ deactivate controller
 gateway --> client : 200 OK Response
 deactivate gateway
 
-note over route_client, route_api : 2 s timeouts. Transient failures get one retry.\nUnhandled errors return 500 and an open circuit returns 503.
+note over route_client, route_api : 900 ms connect and read timeouts. Transient failures get one retry.\nDependency outages, timeouts, full bulkheads and open circuits return 503.
 
 @enduml

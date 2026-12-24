@@ -33,10 +33,11 @@ public class GlobalRestClientConfig {
     public RestClient.Builder globalLoadBalancedBuilder(ServiceTokenProvider serviceTokens,
                                                         SslBundles sslBundles,
                                                         @Value("${aisafe.mtls.bundle:}") String clientBundle,
+                                                        @Value("${aisafe.resilience.timeout}") Duration timeout,
                                                         ObjectProvider<RestClientBuilderConfigurer> bootConfigurer) {
         ClientHttpRequestFactorySettings settings = ClientHttpRequestFactorySettings.defaults()
-                .withConnectTimeout(Duration.ofSeconds(2))
-                .withReadTimeout(Duration.ofSeconds(2));
+                .withConnectTimeout(timeout)
+                .withReadTimeout(timeout);
         if (StringUtils.hasText(clientBundle)) {
             settings = settings.withSslBundle(sslBundles.getBundle(clientBundle));
         }

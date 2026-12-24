@@ -114,8 +114,9 @@ Exception handling:
 
 Outgoing calls:
 
-* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
-* `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout.
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`.
+* A [semaphore bulkhead](../../docs/architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) limits concurrency per destination and protocol. A full bulkhead rejects the attempt immediately. The circuit ignores this local rejection. Both a full bulkhead and an open circuit return `503` with `ErrorDetails` immediately. The same response applies if a dependency times out or remains unavailable after the allowed attempts.
+* `GlobalRestClientConfig` sets 900 ms connect and read timeouts.
 * [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries route lookups once after a transient failure. The default backoff starts at 1 s with ±20% jitter.
 * `PeerForwarder` (forward a GET to other instances of a service) exists but is not used by any controller.
 

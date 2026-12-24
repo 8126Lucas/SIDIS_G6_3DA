@@ -41,7 +41,7 @@ The `airport-service` currently exposes one controller and the following main ap
 External integration clients:
 
 * `RouteRestClientService` -> `route-service`
-* Built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`).
+* Built from the shared `GlobalRestClientConfig` builder (900 ms connect and read timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`).
 
 ---
 

@@ -4,6 +4,7 @@ import com.sidis.flightservice.Flight.infrastructure.client.route.RouteClientDTO
 import com.sidis.flightservice.Flight.infrastructure.client.route.RouteResponse;
 import com.sidis.flightservice.Flight.infrastructure.client.route.UpdateRouteRequest;
 import com.sidis.flightservice.exceptions.DomainException;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Component
+@Bulkhead(name = "routeRest")
 @CircuitBreaker(name = "routeRest")
 public class RouteRestClientService {
     private final RestClient routesClient;

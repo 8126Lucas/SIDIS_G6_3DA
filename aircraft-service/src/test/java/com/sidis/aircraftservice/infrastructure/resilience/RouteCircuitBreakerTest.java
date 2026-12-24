@@ -1,14 +1,18 @@
 package com.sidis.aircraftservice.infrastructure.resilience;
 
+import com.sidis.aircraftservice.exceptions.GlobalExceptionHandler;
 import com.sidis.aircraftservice.infrastructure.client.FlightRestClientService;
 import com.sidis.aircraftservice.infrastructure.client.RouteClient;
 import com.sidis.aircraftservice.infrastructure.client.RouteRestClientService;
 import com.sidis.aircraftservice.infrastructure.grpc.BearerTokenClientInterceptor;
 import com.sidis.aircraftservice.infrastructure.grpc.EurekaGrpcChannelManager;
 import com.sidis.aircraftservice.infrastructure.grpc.RouteGrpcAdapter;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.RetryRegistry;
+import io.github.resilience4j.springboot3.bulkhead.autoconfigure.BulkheadAutoConfiguration;
 import io.github.resilience4j.springboot3.circuitbreaker.autoconfigure.CircuitBreakerAutoConfiguration;
 import io.github.resilience4j.springboot3.retry.autoconfigure.RetryAutoConfiguration;
 import io.grpc.Status;
@@ -17,6 +21,7 @@ import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.aop.AopAutoConfiguration;
+import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -25,6 +30,7 @@ import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -46,12 +52,36 @@ class RouteCircuitBreakerTest {
     private final EurekaGrpcChannelManager channels = mock(EurekaGrpcChannelManager.class);
     private final RestClient.Builder builder = RestClient.builder();
     private final ApplicationContextRunner clients = new ApplicationContextRunner()
+            .withInitializer(ctx -> ctx.getBeanFactory().setConversionService(ApplicationConversionService.getSharedInstance()))
             .withConfiguration(AutoConfigurations.of(AopAutoConfiguration.class,
-                    CircuitBreakerAutoConfiguration.class, RetryAutoConfiguration.class))
+                    BulkheadAutoConfiguration.class, CircuitBreakerAutoConfiguration.class, RetryAutoConfiguration.class))
             .withPropertyValues("resilience4j.retry.configs.default.wait-duration=10ms")
             .withUserConfiguration(Clients.class)
             .withBean(RestClient.Builder.class, () -> builder);
     private final ApplicationContextRunner runner = clients.withBean(EurekaGrpcChannelManager.class, () -> channels);
+
+    @Test
+    void fullGrpcBulkheadLeavesRestUsableAndDoesNotCountAsADownstreamFailure() {
+        var server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://route-service/api/routes/aircraft/CS-TQB"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        runner.withPropertyValues("resilience4j.bulkhead.instances.routeGrpc.max-concurrent-calls=1")
+                .run(context -> {
+                    var client = context.getBean(RouteClient.class);
+                    var grpc = context.getBean(BulkheadRegistry.class).bulkhead("routeGrpc");
+                    grpc.acquirePermission();
+                    try {
+                        assertThrows(BulkheadFullException.class, client::getAllRoutes);
+                        verifyNoInteractions(channels);
+                        var circuit = context.getBean(CircuitBreakerRegistry.class).circuitBreaker("routeGrpc");
+                        assertEquals(0, circuit.getMetrics().getNumberOfBufferedCalls());
+                        assertTrue(client.getRoutesByAircraft("CS-TQB").isEmpty());
+                    } finally {
+                        grpc.releasePermission();
+                    }
+                    server.verify();
+                });
+    }
 
     @Test
     void retriesEmptyDiscoveryButNotMissingGrpcPort() {
@@ -63,6 +93,8 @@ class RouteCircuitBreakerTest {
             var client = context.getBean(RouteClient.class);
             var unavailable = assertThrows(StatusRuntimeException.class, client::getAllRoutes);
             assertEquals(Status.Code.UNAVAILABLE, unavailable.getStatus().getCode());
+            var response = new GlobalExceptionHandler().handleGrpc(unavailable, new MockHttpServletRequest());
+            assertEquals(503, response.getStatusCode().value());
             verify(discovery, times(2)).getInstances("route-service");
 
             when(discovery.getInstances("route-service")).thenReturn(List.of(mock(ServiceInstance.class)));

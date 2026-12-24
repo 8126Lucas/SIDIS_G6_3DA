@@ -2,8 +2,10 @@ package com.sidis.airportservice.infrastructure.resilience;
 
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 
 import javax.net.ssl.SSLException;
+import java.net.SocketTimeoutException;
 import java.util.function.Predicate;
 
 public final class TransientReadFailure implements Predicate<Throwable> {
@@ -15,7 +17,20 @@ public final class TransientReadFailure implements Predicate<Throwable> {
                 default -> false;
             };
         }
-        return error instanceof ResourceAccessException io
-                && !io.contains(SSLException.class) && !io.contains(InterruptedException.class);
+        if (error instanceof ResourceAccessException io) {
+            return !io.contains(SSLException.class) && !io.contains(InterruptedException.class);
+        }
+        return isBodyTimeout(error) || isMissingInstance(error);
+    }
+
+    // RestClient wraps timeouts after receiving the headers in a plain RestClientException.
+    public static boolean isBodyTimeout(Throwable error) {
+        return error instanceof RestClientException rest && rest.contains(SocketTimeoutException.class);
+    }
+
+    // BlockingLoadBalancerClient reports empty discovery with a generic IllegalStateException.
+    public static boolean isMissingInstance(Throwable error) {
+        return error instanceof IllegalStateException && error.getMessage() != null
+                && error.getMessage().startsWith("No instances available for ");
     }
 }

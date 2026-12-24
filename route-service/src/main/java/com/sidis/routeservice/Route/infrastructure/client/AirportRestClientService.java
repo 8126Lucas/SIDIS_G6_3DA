@@ -2,6 +2,7 @@ package com.sidis.routeservice.Route.infrastructure.client;
 
 import com.sidis.routeservice.Route.infrastructure.client.airport.AirportClientDTO;
 import com.sidis.routeservice.exceptions.DomainException;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -12,6 +13,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 @Component
+@Bulkhead(name = "airportRest")
 @CircuitBreaker(name = "airportRest")
 public class AirportRestClientService {
     private final RestClient airportClient;

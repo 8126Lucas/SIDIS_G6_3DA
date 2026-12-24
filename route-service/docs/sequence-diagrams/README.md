@@ -122,6 +122,7 @@ Note:
 | `DomainException` | `409 Conflict` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` |
 | `IllegalStateException` | `409 Conflict` |
-| `Exception` (incl. `RestClient` errors other than `4xx` from `airport-service`) | `500 Internal Server Error` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` |
+| `Exception` | `500 Internal Server Error` |
 
-Optimistic locking exists (`@Version` on `Route`) and conflicts map to `409`. Calls to `airport-service` have 2-second timeouts and one retry on transient failures. The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).
+Optimistic locking exists (`@Version` on `Route`) and conflicts map to `409`. Calls to `airport-service` have 900 ms connect and read timeouts and one retry on transient failures. The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).

@@ -111,8 +111,9 @@ Exception handling:
 
 Outgoing calls:
 
-* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `aircraftRest`, `aircraftGrpc`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
-* `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout on every `RestClient`.
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `aircraftRest`, `aircraftGrpc`.
+* A [semaphore bulkhead](../../docs/architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) limits concurrency per destination and protocol. A full bulkhead rejects the attempt immediately. The circuit ignores this local rejection. Both a full bulkhead and an open circuit return `503` with `ErrorDetails` immediately. The same response applies if a dependency times out or remains unavailable after the allowed attempts.
+* `GlobalRestClientConfig` sets 900 ms connect and read timeouts. Each gRPC attempt has a 900 ms deadline.
 * [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries REST and gRPC reads once after a transient failure. The default backoff starts at 1 s with ±20% jitter. The client handles `404` and any `4xx` in `findAll()` without a retry.
 
 Peer forwarding (`PeerForwarder`):
@@ -125,7 +126,6 @@ Peer forwarding (`PeerForwarder`):
 Current gaps:
 
 * `DomainException` is used for both missing resources and rule violations, so rule violations are reported as `404` instead of `409`.
-* Clients have no fallback when a dependency is unavailable.
 * Costs by model and turnaround call `aircraft-service` once per record (no caching).
 
 ## 7. Security

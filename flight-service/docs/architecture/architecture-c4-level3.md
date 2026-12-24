@@ -40,7 +40,7 @@ External integration clients:
 * `RouteRestClientService` -> `route-service`
 * `AirportRestClientService` -> `airport-service`
 * `PeerForwarder` -> other instances of a service (not used)
-* All are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`). Resilience4j retries a read once on a transient failure. Route updates use a single `PATCH` attempt.
+* All are built from the shared `GlobalRestClientConfig` builder (900 ms connect and read timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`). Resilience4j retries a read once on a transient failure. Route updates use a single `PATCH` attempt.
 
 ---
 

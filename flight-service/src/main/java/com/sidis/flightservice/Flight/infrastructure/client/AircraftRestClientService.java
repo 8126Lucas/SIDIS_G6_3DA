@@ -4,6 +4,7 @@ import com.sidis.flightservice.Flight.infrastructure.client.aircraft.AircraftAva
 import com.sidis.flightservice.Flight.infrastructure.client.aircraft.AircraftAvailableResponse;
 import com.sidis.flightservice.Flight.infrastructure.client.aircraft.AircraftClientDTO;
 import com.sidis.flightservice.Flight.infrastructure.client.aircraft.AircraftModelDTO;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -15,6 +16,7 @@ import org.springframework.web.client.RestClient;
 import java.util.*;
 
 @Component
+@Bulkhead(name = "aircraftRest")
 @CircuitBreaker(name = "aircraftRest")
 public class AircraftRestClientService {
     private final RestClient aircraftRestClient;

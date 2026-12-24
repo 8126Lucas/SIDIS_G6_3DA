@@ -107,7 +107,7 @@ deactivate gateway
 mq -> projector : maintenance.sync.queue
 projector -> redis : save MaintenanceRecord:<recordId>
 
-note over aircraft_client, aircraft_api : Client calls have 2 s timeouts and one retry on transient failures.\nUnhandled errors return 500 and an open circuit returns 503.
+note over aircraft_client, aircraft_api : REST connect/read timeouts and gRPC deadlines are 900 ms. Reads retry once on transient failures.\nDependency outages, timeouts, full bulkheads and open circuits return 503.
 
 == Advance Status (US119) ==
 

@@ -28,7 +28,7 @@ Important implementation notes:
 * `GET /api/airports/{iataCode}` answers `404` (`ResourceNotFoundException`) for an unknown airport. The other lookups of a missing airport (inside `AirportService`) still throw `DomainException` (`409 Conflict`).
 * `POST /api/airports` validates the request with Bean Validation (`@NotBlank`/`@NotNull` on the main fields, location and facilities); the certification request checks that the expiry is not before the start. Runways, certifications, contacts and photos may be omitted (`null` is treated as an empty list).
 * Every request (except `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, the OpenAPI paths and `/error`) needs a valid Keycloak token, otherwise `401`, also on direct calls to the service port.
-* Calls to `route-service` have 2-second timeouts. Resilience4j retries a read once on a transient failure.
+* Calls to `route-service` have 900 ms connect and read timeouts. Resilience4j retries a read once on a transient failure.
 * The `UseCaseLoggingAdvice` pointcut does not match `AirportService` (see `domain-and-resilience.md`, section 6).
 
 ---
@@ -51,7 +51,7 @@ Important implementation notes:
 | Token issuer / JWKS | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI`, `aisafe.security.jwk-set-uri` | Default `http://localhost:8180/realms/aisafe`; Docker `http://${IP_PC1}:8180/realms/aisafe` |
 | Audience | `aisafe.security.audience=airport-service` | Tokens without it in `aud` get `401` |
 | Client Credentials | `aisafe.security.client-id=airport-service`, `client-secret` ← `AIRPORT_SERVICE_CLIENT_SECRET` | Token endpoint `aisafe.security.token-uri` (default `<issuer>/protocol/openid-connect/token`) |
-| Outgoing Call Timeouts | `2000` ms connect / `2000` ms read | `GlobalRestClientConfig` |
+| Outgoing Call Timeouts | `900` ms connect / `900` ms read | `GlobalRestClientConfig` |
 | mTLS (profile `mtls`) | SSL bundle `internal`: `PKI_KEYSTORE_LOCATION` (default `file:/pki/keystore.p12`), `PKI_TRUSTSTORE_LOCATION` (default `file:/pki/truststore.p12`), `PKI_STORE_PASSWORD` | `server.ssl.client-auth=need`; the load-balanced `RestClient` presents the service certificate; registers in Eureka as secure (`https`). Certificates from `pki/generate-certs.sh`, see [`docs/security-mtls-and-secrets.md`](../../docs/security-mtls-and-secrets.md) |
 | Tracing and logs (#60) | `OTLP_TRACING_ENDPOINT` (default `http://localhost:4318/v1/traces`), `OTLP_LOGGING_ENDPOINT` (default `http://localhost:3100/otlp/v1/logs`), `management.tracing.sampling.probability=1.0` | Spans to Jaeger and logs to Loki over OTLP HTTP, in one trace with the gateway and the other services: HTTP server, `RestClient`, RabbitMQ publish and listen. `AccessLogFilter` writes one line per request (method, path without query, status, ms); logs carry `trace_id`, `span_id` and the MDC key `sagaId`. `TelemetryMaskingConfig` masks JWTs, `Bearer`/`Basic` credentials, passwords and secrets before export (RGPD). `TraceVolumeLimitConfig` cuts attribute values (stack traces) at 4 096 characters and exports at most 100 spans per trace per instance, so a redelivery loop cannot fill Jaeger. Package `com.sidis.airportservice.Airport.infrastructure.tracing`; see [`docs/observability-tracing-and-logs.md`](../../docs/observability-tracing-and-logs.md) |
 

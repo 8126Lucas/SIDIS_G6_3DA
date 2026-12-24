@@ -107,7 +107,7 @@ Scenario 3 describes flows that depend on other microservices:
 Note:
 
 * `FlightClientDTO` maps `aircraftRegistrationNumber` through `@JsonAlias`, so aircraft lookups by registration work.
-* REST calls have 2-second timeouts and gRPC calls have a 3-second deadline. Transient failures get one retry. A persistent failure returns `500` and an open circuit returns `503`.
+* REST connect and read timeouts are 900 ms each. Each gRPC attempt has a 900 ms deadline. Transient failures get one retry.
 * Flow A reads capacity from `routeRequirements.requiredCapacity`; `originAirportIata` and `destinationAirportIata` are still `null` in the response.
 
 ---
@@ -123,6 +123,7 @@ Note:
 | `DomainException` | `409 Conflict` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` (`"The record was modified by another user."`) |
 | `IllegalStateException` | `409 Conflict` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` |
 | `Exception` | `500 Internal Server Error` |
 
-Optimistic concurrency on `Aircraft` is enforced by the Event Store (`UNIQUE (aggregate_id, version)` in `aircraft_events`, mapping `DataIntegrityViolationException` to `DomainException` → `409`). Downstream `RestClient` reads have 2-second timeouts and one retry on transient failures. Unhandled failures map to `500`. The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).
+Optimistic concurrency on `Aircraft` is enforced by the Event Store (`UNIQUE (aggregate_id, version)` in `aircraft_events`, mapping `DataIntegrityViolationException` to `DomainException` → `409`). The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).

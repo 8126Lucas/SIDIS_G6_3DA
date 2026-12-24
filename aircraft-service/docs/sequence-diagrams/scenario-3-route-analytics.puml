@@ -121,6 +121,6 @@ deactivate controller
 gateway --> client : 200 OK Response
 deactivate gateway
 
-note over route_client, flight_api : Client calls have 2 s timeouts and one retry on transient failures.\nFlightClientDTO maps aircraftRegistrationNumber via @JsonAlias.\nRoute capacity maps from routeRequirements.requiredCapacity; origin/destination IATA stay null.
+note over route_client, flight_api : REST connect/read timeouts and gRPC deadlines are 900 ms. Reads retry once on transient failures.\nFlightClientDTO maps aircraftRegistrationNumber via @JsonAlias.\nRoute capacity maps from routeRequirements.requiredCapacity; origin/destination IATA stay null.
 
 @enduml

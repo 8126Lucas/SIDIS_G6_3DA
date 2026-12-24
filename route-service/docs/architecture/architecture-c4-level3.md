@@ -25,7 +25,7 @@ The `route-service` currently exposes one controller and the following main appl
 * **`RouteEventPublisher`** / **`RouteRedisProjector`** / **`RabbitMQConfig`**
    * After the transaction commits, the publisher sends the event to `route.exchange` (`route.event.updated`); the projector (`route.sync.queue`, concurrency 1) stores it in Redis unless Redis already holds the same or a newer version.
 * **`AirportRestClientService`** / **`AircraftRestClientService`** / **`FlightRestClientService`**
-   * `RestClient` adapters for `airport-service` (used), `aircraft-service` (not injected), and `flight-service` (no methods), built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`). Resilience4j retries a read once on a transient failure.
+   * `RestClient` adapters for `airport-service` (used), `aircraft-service` (not injected), and `flight-service` (no methods), built from the shared `GlobalRestClientConfig` builder (900 ms connect and read timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`). Resilience4j retries a read once on a transient failure.
 * **`PeerForwarder`**
    * Forwards a GET to other instances of a service; not used by any controller.
 * **`RouteRepository`**

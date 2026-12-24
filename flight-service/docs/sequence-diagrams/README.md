@@ -61,8 +61,8 @@ Scenario 2 describes `POST /api/flights/scheduled` (US212), which checks `aircra
 
 Notes:
 
-* Every outgoing call goes through `ServiceTokenInterceptor` (Keycloak service token) and has a 2-second timeout. Transient `GET` failures get one retry. Route updates use a single `PATCH` attempt.
-* Downstream errors that the clients do not turn into `DomainException` (unavailable service, timeout, `5xx`) → `500`.
+* Every outgoing call goes through `ServiceTokenInterceptor` (Keycloak service token) and has 900 ms connect and read timeouts. Transient `GET` failures get one retry. Route updates use a single `PATCH` attempt.
+* If a required service remains unavailable, the HTTP handler returns `503` and the flight is not saved.
 
 ---
 
@@ -77,6 +77,7 @@ Notes:
 | `DomainException` | `409 Conflict` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` |
 | `IllegalStateException` | `409 Conflict` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` |
 | `Exception` | `500 Internal Server Error` |
 
 Optimistic locking exists (`@Version` on `Flight`) and conflicts map to `409`. The `401` from the gateway or from the service (missing or invalid token) is not an `ErrorDetails` payload; a denied role answers `403` as `ErrorDetails` (`Access Denied`).

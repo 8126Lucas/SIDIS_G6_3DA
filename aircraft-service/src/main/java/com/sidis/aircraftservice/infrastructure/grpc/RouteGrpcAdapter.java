@@ -8,13 +8,16 @@ import com.sidis.grpc.route.GetAllRoutesResponse;
 import com.sidis.grpc.route.GetRouteByIdRequest;
 import com.sidis.grpc.route.RouteGrpcServiceGrpc;
 import com.sidis.grpc.route.RouteResponse;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.TimeUnit;
@@ -23,21 +26,24 @@ import java.util.concurrent.TimeUnit;
 @Primary
 public class RouteGrpcAdapter implements RouteClient {
     private static final String TARGET_SERVICE = "route-service";
-    private static final long DEADLINE_SECONDS = 3L;
     private final EurekaGrpcChannelManager channelManager;
     private final RouteRestClientService restFallback;
+    private final Duration timeout;
 
-    public RouteGrpcAdapter(EurekaGrpcChannelManager channelManager, RouteRestClientService restFallback) {
+    public RouteGrpcAdapter(EurekaGrpcChannelManager channelManager, RouteRestClientService restFallback,
+                            @Value("${aisafe.resilience.timeout}") Duration timeout) {
         this.channelManager = channelManager;
         this.restFallback = restFallback;
+        this.timeout = timeout;
     }
 
     private RouteGrpcServiceGrpc.RouteGrpcServiceBlockingStub blockingStub() {
         return RouteGrpcServiceGrpc.newBlockingStub(channelManager.getChannel(TARGET_SERVICE))
-                .withDeadlineAfter(DEADLINE_SECONDS, TimeUnit.SECONDS);
+                .withDeadlineAfter(timeout.toNanos(), TimeUnit.NANOSECONDS);
     }
 
     @Override
+    @Bulkhead(name = "routeGrpc")
     @CircuitBreaker(name = "routeGrpc")
     @Retry(name = "routeGrpc")
     public List<RouteClientDTO> getAllRoutes() {
@@ -49,6 +55,7 @@ public class RouteGrpcAdapter implements RouteClient {
     }
 
     @Override
+    @Bulkhead(name = "routeGrpc")
     @CircuitBreaker(name = "routeGrpc")
     @Retry(name = "routeGrpc")
     public RouteClientDTO getRouteById(Long routeId) {

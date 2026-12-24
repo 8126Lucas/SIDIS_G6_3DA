@@ -4,6 +4,7 @@ import com.sidis.routeservice.Route.infrastructure.client.AircraftRestClientServ
 import com.sidis.routeservice.Route.infrastructure.client.AirportRestClientService;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.RetryRegistry;
+import io.github.resilience4j.springboot3.bulkhead.autoconfigure.BulkheadAutoConfiguration;
 import io.github.resilience4j.springboot3.circuitbreaker.autoconfigure.CircuitBreakerAutoConfiguration;
 import io.github.resilience4j.springboot3.retry.autoconfigure.RetryAutoConfiguration;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,7 @@ class RouteCircuitBreakerTest {
 
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(AopAutoConfiguration.class,
-                        CircuitBreakerAutoConfiguration.class, RetryAutoConfiguration.class))
+                        BulkheadAutoConfiguration.class, CircuitBreakerAutoConfiguration.class, RetryAutoConfiguration.class))
                 .withPropertyValues("resilience4j.retry.configs.default.wait-duration=10ms")
                 .withUserConfiguration(Clients.class)
                 .withBean("globalLoadBalancedBuilder", RestClient.Builder.class, () -> builder)

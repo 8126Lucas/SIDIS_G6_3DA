@@ -8,6 +8,7 @@ import com.sidis.maintenanceservice.infrastructure.grpc.EurekaGrpcChannelManager
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.RetryRegistry;
+import io.github.resilience4j.springboot3.bulkhead.autoconfigure.BulkheadAutoConfiguration;
 import io.github.resilience4j.springboot3.circuitbreaker.autoconfigure.CircuitBreakerAutoConfiguration;
 import io.github.resilience4j.springboot3.retry.autoconfigure.RetryAutoConfiguration;
 import io.grpc.Status;
@@ -16,6 +17,7 @@ import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.aop.AopAutoConfiguration;
+import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -43,8 +45,9 @@ class AircraftCircuitBreakerTest {
     private final EurekaGrpcChannelManager channels = mock(EurekaGrpcChannelManager.class);
     private final RestClient.Builder builder = RestClient.builder();
     private final ApplicationContextRunner clients = new ApplicationContextRunner()
+            .withInitializer(ctx -> ctx.getBeanFactory().setConversionService(ApplicationConversionService.getSharedInstance()))
             .withConfiguration(AutoConfigurations.of(AopAutoConfiguration.class,
-                    CircuitBreakerAutoConfiguration.class, RetryAutoConfiguration.class))
+                    BulkheadAutoConfiguration.class, CircuitBreakerAutoConfiguration.class, RetryAutoConfiguration.class))
             .withPropertyValues("resilience4j.retry.configs.default.wait-duration=10ms")
             .withUserConfiguration(Clients.class)
             .withBean(RestClient.Builder.class, () -> builder);
