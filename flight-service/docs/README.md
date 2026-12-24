@@ -25,7 +25,7 @@ Important implementation notes:
 * There is optimistic locking on `Flight` via `@Version`; conflicts map to `409`.
 * Every request (except `/actuator/health`, `/actuator/info`, `/actuator/prometheus` and the OpenAPI paths) needs a valid token, otherwise `401`, also when port `8111` is called directly (see `domain-and-resilience.md`, section 6).
 * Outgoing calls carry the service's own Keycloak token (Client Credentials, client `flight-service`) and published RabbitMQ messages carry the user in `x-principal` (Saga hook).
-* Flights are only created as `SCHEDULED`; there are no endpoints to start, complete or cancel a flight.
+* The synchronous endpoint creates a `SCHEDULED` flight. `POST /api/v3/flights` starts the SFO Saga with a `PENDING` flight that becomes `SCHEDULED` or `REJECTED`. See [SFO metrics and PromQL](../../docs/wp1-sagas.md#sfo-metrics).
 * The utilization report counts flights per route; it does not sum flight hours.
 * Outgoing calls have 900 ms connect and read timeouts. Resilience4j retries a read once on a transient failure. Route updates use a single `PATCH` attempt.
 * There is no `maintenance-service` integration.
