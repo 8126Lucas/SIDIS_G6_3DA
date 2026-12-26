@@ -1,0 +1,10 @@
+{
+  "messageId": "00000000-0000-4000-8000-000000000008",
+  "sagaId": "11111111-1111-4111-8111-111111111111",
+  "flightId": 1,
+  "type": "AIRCRAFT_RESERVED",
+  "schemaVersion": 1,
+  "principal": "planner",
+  "occurredAt": 1798200000.5,
+  "payload": {}
+}
