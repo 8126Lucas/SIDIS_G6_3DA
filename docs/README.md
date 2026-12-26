@@ -115,6 +115,9 @@ docs/
 ### 3.11. WP3 — Resilience
 * [ADR-013](architecture/decisions/ADR-013-circuit-breakers.md) describes the REST and gRPC circuit breakers, the group 6 threshold and the recovery tests.
 * [ADR-014](architecture/decisions/ADR-014-rabbitmq-dead-letters.md) covers RabbitMQ listener retries, queue migration, dead-letter inspection and integration tests.
+* [ADR-015](architecture/decisions/ADR-015-retry-backoff-jitter.md) defines which reads can be retried and how backoff and jitter limit retries.
+* [ADR-016](architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) covers the 900 ms timeout, concurrency limits and HTTP 503 fallback.
+* [SFO and resilience validation](sfo-resilience-validation.md) lists the scenarios, group 6 checks and commands to reproduce the integration tests.
 
 ---
 

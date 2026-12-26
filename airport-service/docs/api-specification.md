@@ -36,8 +36,8 @@ All endpoints additionally return `401` when the JWT is missing or invalid and `
 | `GET` | `/api/airports` | List airports with optional filters | `200` |
 | `PATCH` | `/api/airports/{iataCode}/status` | Change airport status | `200`, `400`, `409`, `500` |
 | `PATCH` | `/api/airports/{iataCode}/details` | Update name, operational hours and contacts | `200`, `400`, `409` |
-| `GET` | `/api/airports/{iataCode}/routes` | Routes departing from or arriving at the airport | `200`, `409`, `500` |
-| `GET` | `/api/airports/busiest` | Airports ranked by number of routes | `200`, `500` |
+| `GET` | `/api/airports/{iataCode}/routes` | Routes departing from or arriving at the airport | `200`, `409`, `500`, `503` |
+| `GET` | `/api/airports/busiest` | Airports ranked by number of routes | `200`, `500`, `503` |
 | `GET` | `/api/airports/grouped` | Airports grouped by country, city or region | `200`, `409` |
 
 ---
@@ -337,7 +337,7 @@ Notes:
 
 * Both departing and arriving routes are included; the filtering is done in this service.
 * Field names are renamed by `RouteResponse.from(...)` (`status` → `routeStatus`, `originIataCode` → `originAirportIata`, etc.).
-* Any `route-service` error (unavailable, timeout after 2 s, `4xx`/`5xx`) is returned as `500`.
+* A `route-service` timeout, outage or `5xx` after the allowed attempts returns `503`. Unhandled downstream `4xx` errors still map to `500`.
 
 ---
 
@@ -410,10 +410,11 @@ Error payload model: `ErrorDetails`
 | `DomainException` | `409 Conflict` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` (`"Concurrent modification detected. Please retry the operation."`) |
 | `IllegalStateException` | `409 Conflict` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` (`ErrorDetails`) |
 | `Exception` | `500 Internal Server Error` |
 
 Notes:
 
 * `ResourceNotFoundException` is never raised by the service's own lookups; `MethodArgumentNotValidException` is only raised by the certification date check.
-* There is no dedicated handler for `RestClient` errors from `route-service`; they map to `500`.
+* Resilience4j retries transient reads from `route-service` once. If it remains unavailable, the response is `503`.
 * `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` for a denied role is an `ErrorDetails` payload (`Access Denied`).

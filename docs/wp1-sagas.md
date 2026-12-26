@@ -12,6 +12,38 @@ stay grounded while the maintenance team investigates, even if flight operations
 substitute. The [GAUM design](architecture/decisions/ADR-012-gaum-choreographed-saga.md) therefore
 lets the services react separately to the same grounding event.
 
+## SFO metrics
+
+Each `flight-service` replica exposes the following Micrometer meters at `/actuator/prometheus`.
+The meters start at zero. The listener records changes after the database transaction commits.
+Duplicate replies, command retries, rollbacks and failed lookups before T1 add no samples.
+
+| Micrometer | Prometheus | When recorded |
+| --- | --- | --- |
+| `saga.started` | `saga_started_total` | T1 creates the Saga and a pending flight. |
+| `saga.completed` | `saga_completed_total` | T4 confirms the flight. |
+| `saga.compensated` | `saga_compensated_total{reason="…"}` | The Saga reaches `REJECTED`. R0 uses `CURFEW`. After a T3 rejection, the listener counts the original reason once the slot is released. |
+| `saga.duration` | `saga_duration_seconds_count`, `saga_duration_seconds_sum`, `saga_duration_seconds_max` | One timer sample per terminal Saga, with `outcome="completed"` or `outcome="compensated"`. |
+
+The timer measures the interval from the persisted creation time to the terminal transition,
+even if another replica finishes the Saga. Unknown reasons share the label `OTHER`.
+Use logs to look up individual Saga IDs. Counters reset on restart.
+
+For the 5% alert, divide compensations by all **terminal** outcomes in the same five minutes.
+Apply `increase` per replica before summing. The final condition excludes windows with no outcomes.
+
+```promql
+(
+  sum(increase(saga_duration_seconds_count{outcome="compensated"}[5m]))
+  / sum(increase(saga_duration_seconds_count[5m])) > 0.05
+)
+and (sum(increase(saga_duration_seconds_count[5m])) > 0)
+```
+
+For the dashboard, group `sum by (reason) (increase(saga_compensated_total[5m]))` by rejection
+reason. Run `./mvnw -pl flight-service test -Dtest=SfoSagaMetricsTest` to verify the exported
+series and the transaction boundaries with H2 and a Prometheus registry.
+
 ## GAUM event flow
 
 Each dashed arrow represents an event delivered through RabbitMQ. The arrows identify the publisher

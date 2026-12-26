@@ -6,14 +6,16 @@ import com.sidis.grpc.aircraft.GetAircraftByRegistrationRequest;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClient;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftClientDTO;
 import com.sidis.maintenanceservice.infrastructure.client.AircraftRestClientService;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -22,18 +24,20 @@ import java.util.concurrent.TimeUnit;
 @Primary
 public class AircraftGrpcAdapter implements AircraftClient {
     private static final String TARGET_SERVICE = "aircraft-service";
-    private static final long DEADLINE_SECONDS = 3L;
     private final EurekaGrpcChannelManager channelManager;
     private final AircraftRestClientService restFallback;
+    private final Duration timeout;
 
-    public AircraftGrpcAdapter(EurekaGrpcChannelManager channelManager, AircraftRestClientService restFallback) {
+    public AircraftGrpcAdapter(EurekaGrpcChannelManager channelManager, AircraftRestClientService restFallback,
+                               @Value("${aisafe.resilience.timeout}") Duration timeout) {
         this.channelManager = channelManager;
         this.restFallback = restFallback;
+        this.timeout = timeout;
     }
 
     private AircraftGrpcServiceGrpc.AircraftGrpcServiceBlockingStub blockingStub() {
         return AircraftGrpcServiceGrpc.newBlockingStub(channelManager.getChannel(TARGET_SERVICE))
-                .withDeadlineAfter(DEADLINE_SECONDS, TimeUnit.SECONDS);
+                .withDeadlineAfter(timeout.toNanos(), TimeUnit.NANOSECONDS);
     }
 
     @Override
@@ -42,8 +46,9 @@ public class AircraftGrpcAdapter implements AircraftClient {
     }
 
     @Override
+    @Bulkhead(name = "aircraftGrpc")
     @CircuitBreaker(name = "aircraftGrpc")
-    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftGrpc")
     public Optional<AircraftClientDTO> findAircraftByRegistration(String registrationNumber) {
         try {
             AircraftResponse response = blockingStub()
@@ -60,8 +65,9 @@ public class AircraftGrpcAdapter implements AircraftClient {
     }
 
     @Override
+    @Bulkhead(name = "aircraftGrpc")
     @CircuitBreaker(name = "aircraftGrpc")
-    @Retryable(retryFor = StatusRuntimeException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "aircraftGrpc")
     public String findAircraftModelNameByRegistrationNumber(String registrationNumber) {
         return findAircraftByRegistration(registrationNumber)
                 .map(AircraftClientDTO::modelName)

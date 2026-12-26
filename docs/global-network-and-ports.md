@@ -190,7 +190,7 @@ No password, key or secret is stored in Git: every one comes from `.env` (variab
 
 ### 8.1. Synchronous (HTTPS and gRPC)
 
-All REST calls go through a shared `@LoadBalanced` `RestClient` (2-second connect and read timeouts, client certificate from the `internal` bundle with the `mtls` profile). `ServiceTokenInterceptor` adds the calling service's Keycloak service token (section 7.3).
+All REST calls go through a shared `@LoadBalanced` `RestClient` (900 ms connect and read timeouts, client certificate from the `internal` bundle with the `mtls` profile). `ServiceTokenInterceptor` adds the calling service's Keycloak service token (section 7.3).
 
 | Caller | Callee | Calls | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -203,9 +203,11 @@ All REST calls go through a shared `@LoadBalanced` `RestClient` (2-second connec
 | `aircraft-service` | `flight-service` | `GET /api/flights`, `GET /api/flights/aircraft/{reg}` | Model rankings, fuel per route, utilization view |
 | `maintenance-service` | `aircraft-service` | gRPC `GetAircraftByRegistration` (list: REST `GET /api/hangar/aircraft?size=1000`) | Aircraft checks, model names, alerts |
 
-gRPC calls (ADR-008) use `EurekaGrpcChannelManager` and, with `mtls`, TLS with the caller's certificate.
+gRPC calls (ADR-008) use `EurekaGrpcChannelManager` and, with `mtls`, TLS with the caller's certificate. Each attempt has a 900 ms deadline.
 
-Each domain service uses [Resilience4j circuit breakers](architecture/decisions/ADR-013-circuit-breakers.md) for outgoing REST and gRPC calls. The threshold is 45% over 16 calls. In `aircraft-service` and `maintenance-service`, Spring Retry allows up to three attempts per operation inside the circuit. The other three services make a single attempt.
+A [semaphore bulkhead](architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) per destination and protocol limits concurrent calls. Saturation, an open circuit or a persistent dependency outage returns HTTP `503` with `ErrorDetails`.
+
+Each domain service uses [Resilience4j circuit breakers](architecture/decisions/ADR-013-circuit-breakers.md) for outgoing REST and gRPC calls. The threshold is 45% over 16 calls. A transient read failure allows [one retry with jitter](architecture/decisions/ADR-015-retry-backoff-jitter.md). The circuit records only the final outcome.
 
 ### 8.2. Asynchronous (RabbitMQ)
 

@@ -103,6 +103,6 @@ gateway --> client : 200 OK Response
 deactivate controller
 deactivate gateway
 
-note over aircraft_client, aircraft_api : Client calls: 2 s timeouts, @Retryable (3 attempts); other errors end in 500.\nAn aircraft with totalFlightHours = null makes the comparison throw (500).
+note over aircraft_client, aircraft_api : REST connect/read timeouts and gRPC deadlines are 900 ms. Reads retry once on transient failures.\nAn aircraft with totalFlightHours = null makes the comparison throw (500).
 
 @enduml

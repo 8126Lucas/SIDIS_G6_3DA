@@ -43,9 +43,9 @@ package "Maintenance Service [Container]" {
         component "MaintenanceRecordRedisProjector\n<<@RabbitListener>>" as record_projector
     }
 
-    component "AircraftRestClientService\n<<RestClient Adapter>>\n@Retryable x3" as aircraft_client
+    component "AircraftRestClientService\n<<RestClient Adapter>>\nResilience4j Retry (1 retry)" as aircraft_client
     component "PeerForwarder\n<<DiscoveryClient + RestClient>>" as peer_forwarder
-    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider\n(shared builder, 2 s timeouts)" as jwt_interceptor
+    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider\n(shared builder, 900 ms connect/read)" as jwt_interceptor
 
     component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
     component "GlobalExceptionHandler\n<<@RestControllerAdvice>>" as exception_handler

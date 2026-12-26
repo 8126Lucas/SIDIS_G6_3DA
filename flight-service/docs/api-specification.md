@@ -30,7 +30,7 @@ All endpoints additionally return `401` when the JWT is missing or invalid and `
 | Method | Endpoint Path | Description | User Story | Status Codes |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/flights` | List all flights | — | `200` |
-| `POST` | `/api/flights/scheduled` | Schedule a new flight after synchronous checks | US212 | `201`, `400`, `409`, `500` |
+| `POST` | `/api/flights/scheduled` | Schedule a new flight after synchronous checks | US212 | `201`, `400`, `409`, `500`, `503` |
 | `GET` | `/api/flights/aircraft/{registrationNumber}` | List the flights of one aircraft | US213 | `200` |
 | `GET` | `/api/flights/reports/route-utilization` | Number of flights per route | US229 | `200` |
 
@@ -102,7 +102,7 @@ Notes:
 * The overlap check (5.7) also counts cancelled and arrived flights, because it does not filter by status.
 * The route usage is updated before the flight is saved; if saving fails, the counter is not rolled back.
 * A model without `specs` makes the capacity check throw `NullPointerException` (`500`).
-* Other downstream errors (unavailable service, timeout, `5xx`) are returned as `500`.
+* An unavailable dependency, timeout or downstream `5xx` after the allowed attempts returns `503`. The route `PATCH` is never retried.
 
 ---
 
@@ -178,10 +178,11 @@ Error payload model: `ErrorDetails`
 | `DomainException` | `409 Conflict` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` (`"Concurrent modification detected. Please retry the operation."`) |
 | `IllegalStateException` | `409 Conflict` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` (`ErrorDetails`) |
 | `Exception` | `500 Internal Server Error` |
 
 Notes:
 
 * `ResourceNotFoundException` is only thrown by the unused `PeerForwarder`.
-* There is no dedicated handler for `RestClient` errors from downstream services; errors that the clients do not turn into `DomainException` map to `500`.
+* If the orchestrator cannot reach the route or aircraft service before starting the SFO Saga (`POST /api/v3/flights`), it returns `503` without creating a flight or sending a command.
 * `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` (`AccessDeniedException`) is mapped by `GlobalExceptionHandler` to `ErrorDetails`.

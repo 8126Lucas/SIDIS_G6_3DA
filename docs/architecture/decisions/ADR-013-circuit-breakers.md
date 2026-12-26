@@ -41,9 +41,11 @@ The recovery settings are local design choices in each service's `application.pr
 | `OPEN` | Refuse calls for 10 seconds. The next request starts recovery. |
 | `HALF_OPEN` | Allow three probes. Two or three failures reopen the circuit. Otherwise close it and start a fresh window. |
 
-In `aircraft-service` and `maintenance-service` the circuit wraps Spring Retry. One completed
-operation contributes one outcome, even when it takes three attempts. A refusal skips retries.
-The other services retain their existing single attempt.
+In all five services the circuit wraps [Resilience4j Retry](ADR-015-retry-backoff-jitter.md).
+A [semaphore bulkhead](ADR-016-timeout-bulkhead-fallback.md) limits concurrent attempts.
+The circuit ignores local bulkhead rejections.
+One completed operation contributes one outcome, even when it takes two attempts.
+A refusal skips retries.
 
 ## Failure handling
 
@@ -53,7 +55,7 @@ The other services retain their existing single attempt.
   that already returns an empty result for a missing resource completes successfully.
 * A refused call throws `CallNotPermittedException` before the client contacts the dependency.
   The HTTP exception handler returns `503 Service Unavailable` with the existing `ErrorDetails`
-  format. The call that trips the circuit retains its original error.
+  format. A dependency outage or timeout that trips the circuit also maps to HTTP `503`.
 * RabbitMQ delivery, Saga compensation and forwarding to another replica are outside these
   circuits. This change adds no fallback data or retries to writes.
 

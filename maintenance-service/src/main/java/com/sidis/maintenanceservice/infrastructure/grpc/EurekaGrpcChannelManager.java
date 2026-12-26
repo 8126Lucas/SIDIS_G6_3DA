@@ -5,6 +5,7 @@ import io.grpc.ChannelCredentials;
 import io.grpc.Grpc;
 import io.grpc.InsecureChannelCredentials;
 import io.grpc.ManagedChannel;
+import io.grpc.Status;
 import io.grpc.TlsChannelCredentials;
 import io.micrometer.core.instrument.binder.grpc.ObservationGrpcClientInterceptor;
 import io.micrometer.observation.ObservationRegistry;
@@ -57,7 +58,8 @@ public class EurekaGrpcChannelManager {
     public Channel getChannel(String serviceId) {
         List<ServiceInstance> instances = discoveryClient.getInstances(serviceId);
         if (instances == null || instances.isEmpty()) {
-            throw new IllegalStateException("No instances available in Eureka for service: " + serviceId);
+            throw Status.UNAVAILABLE.withDescription("No instances available in Eureka for service: " + serviceId)
+                    .asRuntimeException();
         }
 
         int index = Math.floorMod(roundRobinCounter.getAndIncrement(), instances.size());
@@ -76,6 +78,7 @@ public class EurekaGrpcChannelManager {
                 return existing;
             }
             return Grpc.newChannelBuilderForAddress(instance.getHost(), grpcPort, credentials)
+                    .disableRetry()
                     .intercept(bearerTokenInterceptor, observationInterceptor)
                     .build();
         });

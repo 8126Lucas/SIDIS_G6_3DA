@@ -16,6 +16,8 @@ import com.sidis.flightservice.Saga.domain.SfoSagaInstance;
 import com.sidis.flightservice.Saga.infrastructure.SfoSagaRepository;
 import com.sidis.flightservice.Saga.infrastructure.messaging.SagaCommandPublisher;
 import com.sidis.flightservice.exceptions.DomainException;
+import io.github.resilience4j.bulkhead.Bulkhead;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +26,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.ResourceAccessException;
 
+import java.net.SocketTimeoutException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +78,25 @@ class SfoSagaOrchestratorTest {
     void startRefusesArrivalBeforeDeparture() {
         assertThrows(DomainException.class, () -> orchestrator.start(10L, "CS-TQA", ARR, DEP, "planner"));
         verifyNoInteractions(flightRepository, commandPublisher);
+    }
+
+    @Test
+    void fullRouteBulkheadStopsBeforeAircraftLookupAndT1() {
+        when(routeClient.findByRouteId(10L))
+                .thenThrow(BulkheadFullException.createBulkheadFullException(Bulkhead.ofDefaults("routeRest")));
+
+        assertThrows(BulkheadFullException.class, () -> orchestrator.start(10L, "CS-TQA", DEP, ARR, "planner"));
+        verifyNoInteractions(aircraftSearchService, flightRepository, sagaRepository, commandPublisher, eventPublisher);
+    }
+
+    @Test
+    void aircraftTimeoutStopsBeforeT1() {
+        stubRoute();
+        when(aircraftSearchService.spotAircraftInHangar("CS-TQA"))
+                .thenThrow(new ResourceAccessException("Read timed out", new SocketTimeoutException()));
+
+        assertThrows(ResourceAccessException.class, () -> orchestrator.start(10L, "CS-TQA", DEP, ARR, "planner"));
+        verifyNoInteractions(flightRepository, sagaRepository, commandPublisher, eventPublisher);
     }
 
     // ---------------------------------------------------------------- success path
@@ -258,12 +281,16 @@ class SfoSagaOrchestratorTest {
 
     // ---------------------------------------------------------------- helpers
 
-    private void stubReadsAndSave() {
+    private void stubRoute() {
         RouteResponse route = new RouteResponse(10L, "OPO-LIS", "ACTIVE", "DOMESTIC", "OPO", "LIS",
                 1.0, 300.0, null, null);
+        when(routeClient.findByRouteId(10L)).thenReturn(route);
+    }
+
+    private void stubReadsAndSave() {
+        stubRoute();
         AircraftClientDTO aircraft = new AircraftClientDTO("CS-TQA", "A320", "AVAILABLE",
                 null, 0.0, 0.0, List.of(), null);
-        when(routeClient.findByRouteId(10L)).thenReturn(route);
         when(aircraftSearchService.spotAircraftInHangar("CS-TQA")).thenReturn(Optional.of(aircraft));
         when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> {
             flight = inv.getArgument(0);

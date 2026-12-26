@@ -47,9 +47,9 @@ The `maintenance-service` currently exposes two controllers and the following ma
 
 External integration clients:
 
-* `AircraftRestClientService` -> `aircraft-service` (methods are `@Retryable`, 3 attempts)
+* `AircraftRestClientService` -> `aircraft-service` (one Resilience4j retry on transient read failures)
 * `PeerForwarder` -> other instances of the given service id (template lookup on a local miss; called with `aircraft-service`)
-* Both are built from the shared `GlobalRestClientConfig` builder (2 s timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`).
+* Both are built from the shared `GlobalRestClientConfig` builder (900 ms connect and read timeouts, `ServiceTokenInterceptor` adding the Keycloak service token from `ServiceTokenProvider`).
 
 ---
 

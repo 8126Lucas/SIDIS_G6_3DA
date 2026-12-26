@@ -1,8 +1,8 @@
 package com.sidis.aircraftservice.infrastructure.client;
 
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
+import io.github.resilience4j.retry.annotation.Retry;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 
 @Component
+@Bulkhead(name = "flightRest")
 @CircuitBreaker(name = "flightRest")
 public class FlightRestClientService {
     private final RestClient flightClient;
@@ -18,7 +19,7 @@ public class FlightRestClientService {
         this.flightClient = globalBuilder.baseUrl("http://flight-service").build();
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "flightRest")
     public List<FlightClientDTO> getAllFlights() {
         FlightClientDTO[] flights = flightClient.get()
                 .uri("/api/flights")
@@ -27,7 +28,7 @@ public class FlightRestClientService {
         return flights != null ? Arrays.asList(flights) : List.of();
     }
 
-    @Retryable(retryFor = Exception.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Retry(name = "flightRest")
     public List<FlightClientDTO> getFlightsByAircraft(String registration) {
         FlightClientDTO[] flights = flightClient.get()
                 .uri("/api/flights/aircraft/" + registration)

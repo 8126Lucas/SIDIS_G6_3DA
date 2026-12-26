@@ -1,6 +1,9 @@
 package com.sidis.maintenanceservice.exceptions;
 
+import com.sidis.maintenanceservice.infrastructure.resilience.TransientReadFailure;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.grpc.StatusRuntimeException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +14,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.List;
@@ -18,10 +23,19 @@ import java.util.List;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler(CallNotPermittedException.class)
-    public ResponseEntity<ErrorDetails> handleOpenCircuit(HttpServletRequest request) {
+    @ExceptionHandler({CallNotPermittedException.class, BulkheadFullException.class,
+            ResourceAccessException.class, HttpServerErrorException.class})
+    public ResponseEntity<ErrorDetails> handleUnavailable(HttpServletRequest request) {
         return buildError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable",
                 "A required service is temporarily unavailable.", request.getRequestURI(), null);
+    }
+
+    @ExceptionHandler(StatusRuntimeException.class)
+    public ResponseEntity<ErrorDetails> handleGrpc(StatusRuntimeException ex, HttpServletRequest request) {
+        return switch (ex.getStatus().getCode()) {
+            case UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED, INTERNAL -> handleUnavailable(request);
+            default -> handleOther(ex, request);
+        };
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -109,6 +123,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorDetails> handleOther(Exception ex,
                                                     HttpServletRequest request) {
 
+        if (TransientReadFailure.isBodyTimeout(ex)) {
+            return handleUnavailable(request);
+        }
         ex.printStackTrace();
 
         return buildError(
@@ -175,6 +192,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorDetails> handleIllegalState(IllegalStateException ex, HttpServletRequest request) {
+        if (TransientReadFailure.isMissingInstance(ex)) {
+            return handleUnavailable(request);
+        }
         return buildError(HttpStatus.CONFLICT, "Conflict", ex.getMessage(), request.getRequestURI(), null);
     }
 }
