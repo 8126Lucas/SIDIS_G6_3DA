@@ -103,6 +103,20 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      # Os testes de DLQ e SFO usam os nomes de filas reais e simulam os participantes.
+      # O broker dos microsserviços E2E não pode consumir essas mensagens.
+      rabbitmq-sfo:
+        image: rabbitmq:3.12-management-alpine
+        ports:
+          - 5672
+        env:
+          RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 5672"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
       redis-aircraft:
         image: redis:7-alpine
         ports:
@@ -228,7 +242,20 @@ jobs:
           sleep 120
 
       - name: Validar Todos os Módulos (Testes Java E2E)
+        env:
+          SIDIS_TEST_RABBIT_PORT: ${{ job.services.rabbitmq-sfo.ports['5672'] }}
         run: ./mvnw verify
+
+      - name: Confirmar execução dos testes com RabbitMQ isolado
+        shell: pwsh
+        run: |
+          foreach ($name in 'DeadLetterIntegrationTest', 'SfoBrokerIntegrationTest') {
+              $report = Get-Content -Path "flight-service/target/surefire-reports/TEST-*.$name.xml" -Raw
+              $suite = ([xml]$report).testsuite
+              if ([int]$suite.tests -lt 1 -or [int]$suite.skipped) {
+                  throw "$name com testes em falta ou ignorados."
+              }
+          }
 
       - name: Mostrar logs em caso de falha
         if: failure()

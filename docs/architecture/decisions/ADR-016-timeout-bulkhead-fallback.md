@@ -33,16 +33,27 @@ This keeps a slow dependency from holding an unbounded number of concurrent requ
 The limit is a tuning choice. Adjust `resilience4j.bulkhead.configs.default.max-concurrent-calls`
 or a single instance after measuring throughput and rejection rates under load.
 
-1. The circuit breaker checks the call and records one final outcome.
-2. Retry handles eligible reads. Each attempt acquires a permit and releases it on success
-   or failure, before any backoff. A full bulkhead fails immediately. Retry skips this
-   failure and the circuit ignores it because no downstream call took place.
-3. If the operation cannot complete, the HTTP exception handler returns `503 Service Unavailable`
-   with the existing `ErrorDetails` format for an open circuit, saturation, missing instances,
-   connection failures, timeouts, HTTP 5xx or gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED`,
-   `RESOURCE_EXHAUSTED` and `INTERNAL`. Business errors keep their existing handling.
+The parent POM imports Resilience4j 2.4.0 so Spring can bind
+`resilience4j.bulkhead.bulkhead-aspect-order`. The five services set the same aspect order.
+
+1. CircuitBreaker (100) checks the call and sees only its final outcome.
+2. Retry (200) repeats eligible reads after backoff.
+3. Bulkhead (300) acquires a permit for each attempt and releases it on success or failure,
+   before any backoff. A full bulkhead rejects the attempt immediately.
+
+The HTTP exception handler returns `503 Service Unavailable` with the existing `ErrorDetails`
+format for an open circuit, saturation, missing instances, connection failures, timeouts,
+HTTP 500, 502, 503 or 504, and gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED`
+or `INTERNAL`. Other downstream 5xx responses go to `handleOther` and return HTTP 500.
+Business errors keep their existing handling.
 
 ## Consequences
+
+Keeping the bulkhead inside Retry lets other callers use the permit during backoff.
+If attempt one receives HTTP 503 and attempt two finds the bulkhead full, only the first
+request reaches the dependency. Retry propagates `BulkheadFullException`. The
+[circuit breaker](ADR-013-circuit-breakers.md) ignores this local rejection, so the first
+503 goes uncounted even though the caller receives 503.
 
 The fallback refuses operations that need unavailable data. The [SFO orchestrator](ADR-007-sfo-orchestrated-saga.md)
 does both lookups before T1, so a failed lookup creates no flight, Saga or message.
@@ -58,10 +69,14 @@ Run the focused tests from the project root with Java 21.
 ./mvnw -pl aircraft-service,airport-service,flight-service,maintenance-service,route-service test -Dtest='*CircuitBreakerTest,*GrpcAdapterTest,RetryPolicyTest,RestTimeoutTest,SfoSagaOrchestratorTest,MtlsRestTest'
 ```
 
-The tests exercise a slow local HTTP server, pending in-process RPCs, concurrent calls,
+The REST tests use a slow local HTTP server with Apache HttpComponents in `flight-service`
+and the simple request factory in `route-service`. The latter also checks both 900 ms
+timeouts on the prepared HTTP connection. `FlightCircuitBreakerTest` checks the effective
+aspect order and takes the last permit during backoff to reproduce the 503 followed by a
+local rejection. Other tests cover pending in-process RPCs, concurrent calls,
 isolation of REST and gRPC permits, recovery of capacity, HTTP error mapping, and refusal
 of SFO before T1. The concurrency tests lower one instance's limit to one to force saturation.
 The mTLS tests check that the REST clients still present their service certificates.
 
-On December 24, 2026, the five modules passed all 65 selected tests with JDK 25 targeting
-Java 21. The run used local test servers and simulated dependencies.
+On December 26, 2026, all 75 selected tests passed across the five modules with JDK 25
+targeting Java 21. The run used local test servers and simulated dependencies.
