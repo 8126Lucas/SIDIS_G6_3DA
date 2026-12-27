@@ -42,3 +42,26 @@ groups:
             O circuit breaker {{ $labels.name }} de {{ $labels.application }} ({{ $labels.instance }}) não fecha
             há mais de 1 minuto: as chamadas a esse destino estão a ser cortadas.
           runbook: docs/observability-metrics-and-alerts.md#sidiscircuitbreakeropen
+
+  - name: sidis-sagas
+    rules:
+      # Mais de 5 % das Sagas SFO terminadas nos últimos 5 min foram compensadas (métricas em docs/wp1-sagas.md).
+      # A janela de 5 min já está no increase, por isso não há "for": somar os dois atrasava o alerta para além dos 5 min.
+      # O increase é feito por réplica antes da soma, para o reinício de um pod não estragar a conta.
+      # Sem Sagas terminadas na janela não há taxa e o alerta não dispara.
+      - alert: SidisSagaCompensationRateAbove5Percent
+        expr: |
+          (
+            sum(increase(saga_duration_seconds_count{outcome="compensated"}[5m]))
+            / sum(increase(saga_duration_seconds_count[5m])) > 0.05
+          )
+          and (sum(increase(saga_duration_seconds_count[5m])) > 0)
+        labels:
+          severity: warning
+          ticket: "61"
+        annotations:
+          summary: "Taxa de compensação das Sagas SFO acima de 5 %"
+          description: >-
+            {{ $value | humanizePercentage }} das Sagas SFO terminadas nos últimos 5 minutos foram compensadas
+            (limite 5 %). Os motivos estão no dashboard SIDIS - Sagas (SFO).
+          runbook: docs/observability-metrics-and-alerts.md#sidissagacompensationrateabove5percent

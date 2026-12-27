@@ -82,3 +82,78 @@ tests:
               summary: "Circuit breaker routeRest de flight-service aberto"
               description: "O circuit breaker routeRest de flight-service (f1) não fecha há mais de 1 minuto: as chamadas a esse destino estão a ser cortadas."
               runbook: docs/observability-metrics-and-alerts.md#sidiscircuitbreakeropen
+
+  # --- taxa de compensação das Sagas ----------------------------------------------------------------------------
+  # Duas réplicas do flight-service: f1 sem compensações, f2 com 12 % -> no conjunto 6 %, dispara. Quando as
+  # compensações param (aos 10 min), deixa de disparar assim que saem da janela de 5 min.
+  - name: mais de 5 % de Sagas compensadas em 5 minutos dispara, somando as réplicas, e depois passa
+    interval: 15s
+    input_series:
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="completed"}'
+        values: '0+50x80'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="compensated"}'
+        values: '0+0x80'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f2",outcome="completed"}'
+        values: '0+44x80'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f2",outcome="compensated"}'
+        values: '0+6x40 240+0x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SidisSagaCompensationRateAbove5Percent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              ticket: "61"
+            exp_annotations:
+              summary: "Taxa de compensação das Sagas SFO acima de 5 %"
+              description: "6% das Sagas SFO terminadas nos últimos 5 minutos foram compensadas (limite 5 %). Os motivos estão no dashboard SIDIS - Sagas (SFO)."
+              runbook: docs/observability-metrics-and-alerts.md#sidissagacompensationrateabove5percent
+      - eval_time: 16m
+        alertname: SidisSagaCompensationRateAbove5Percent
+        exp_alerts: []
+
+  # Exatamente 5 % (5 em cada 100): não passa o limite.
+  - name: exatamente 5 % não dispara
+    interval: 15s
+    input_series:
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="completed"}'
+        values: '0+95x40'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="compensated"}'
+        values: '0+5x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SidisSagaCompensationRateAbove5Percent
+        exp_alerts: []
+
+  # Contadores a zero, ou parados com compensações antigas: não há Sagas terminadas na janela.
+  - name: sem Sagas terminadas na janela não dispara
+    interval: 15s
+    input_series:
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="completed"}'
+        values: '0+0x40'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="compensated"}'
+        values: '0+0x40'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f2",outcome="completed"}'
+        values: '10+0x40'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f2",outcome="compensated"}'
+        values: '90+0x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SidisSagaCompensationRateAbove5Percent
+        exp_alerts: []
+
+  # f1 reinicia aos 5 min (contadores voltam a 0) com 2 % de compensações: o reinício não pode disparar o alerta.
+  - name: reinício de uma réplica não dispara
+    interval: 15s
+    input_series:
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="completed"}'
+        values: '9800+98x19 0+98x20'
+      - series: 'saga_duration_seconds_count{application="flight-service",pod="f1",outcome="compensated"}'
+        values: '200+2x19 0+2x20'
+    alert_rule_test:
+      - eval_time: 5m15s
+        alertname: SidisSagaCompensationRateAbove5Percent
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: SidisSagaCompensationRateAbove5Percent
+        exp_alerts: []
