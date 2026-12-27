@@ -1,80 +1,126 @@
 @startuml
 skinparam linetype polyline
-skinparam nodesep 40
-skinparam ranksep 60
+skinparam nodesep 30
+skinparam ranksep 55
 skinparam shadowing false
 skinparam componentStyle uml2
 
-title Component Diagram (C4 - Level 3) - Flight Operations Service (As Implemented, CQRS)
+title Component Diagram (C4 - Level 3) - Flight Operations Service (As Implemented: CQRS, SFO Orchestrator, WP3)
 
 component "API Gateway\n<<Spring Cloud Gateway>>" as api_gateway
-database "PostgreSQL\nflight_db\n<<Write model>>" as flight_pg
+database "PostgreSQL (flight_db)\n<<Write model & SFO state>>" as flight_pg
 database "Redis Cluster\nFlight:<flightId>\n<<Read model>>" as flight_redis
-queue "RabbitMQ\nflight.exchange" as rabbit
-component "Aircraft Service\n<<Microservice>>" as aircraft_service
-component "Route Service\n<<Microservice>>" as route_service
-component "Airport Service\n<<Microservice>>" as airport_service
+queue "RabbitMQ (AMQPS :5671)\nflight.exchange, sfo.commands,\nsfo.replies, sidis.dlx" as rabbit
+component "Aircraft Service\n<<REST & SFO T3>>" as aircraft_service
+component "Route Service\n<<REST & SFO T2a>>" as route_service
+component "Airport Service\n<<REST & SFO T2b>>" as airport_service
+component "Prometheus\n<<mTLS Scrape>>" as prometheus
+component "Jaeger :4318 &\nLoki :3100\n<<OTLP/HTTP>>" as otlp_backends
 
 package "Flight Operations Service [Container]" {
-    component "FlightSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
-    component "FlightController\n<<Spring REST Controller>>" as flight_controller
+    component "AccessLogFilter +\nFlightSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
+    component "FlightController\n<<Spring REST v2>>" as flight_controller
+    component "SfoSagaController\n<<Spring REST v3>>" as sfo_controller
 
     package "Command side" {
         component "FlightService\n<<UseCase>>" as flight_svc
-        component "AircraftSearchService\n<<Spring Service>>" as aircraft_search_svc
+        component "AircraftSearchService" as aircraft_search_svc
         component "FlightRepository\n<<Spring Data JPA>>" as flight_repo
     }
 
+    package "SFO Saga Orchestrator (ADR-007)" {
+        component "SfoSagaOrchestrator\n<<Pre-T1 checks, T1 PENDING,\nT4 SCHEDULED, compensations>>" as sfo_orch
+        component "SagaStuckRetrier\n<<Scheduled recovery>>" as saga_retrier
+        component "SfoSagaInstance (@Version)\n+ SfoSagaRepository\n<<Spring Data JPA>>" as saga_repo
+        component "SagaCommandPublisher\n<<sfo.commands, x-principal>>" as saga_pub
+        component "SfoReplyListener\n<<@RabbitListener>>" as saga_reply_listener
+        component "SfoSagaMetrics\n<<@TransactionalEventListener\nAFTER_COMMIT>>" as saga_metrics
+    }
+
     package "Query side" {
-        component "FlightQueryService\n<<Spring Service>>" as query_svc
+        component "FlightQueryService" as query_svc
         component "FlightReadRepository\n<<Spring Data Redis>>" as read_repo
     }
 
-    package "Synchronisation" {
+    package "Synchronisation & Messaging" {
+        component "RabbitMQConfig\n<<max-attempts=2 w/ jitter,\nsidis.dlx & 2 quorum DLQs>>" as rabbit_config
         component "FlightReadModelMapper" as mapper
         component "FlightEventPublisher\n<<@TransactionalEventListener\nAFTER_COMMIT>>" as publisher
-        component "FlightRedisProjector\n<<@RabbitListener>>\n(version check)" as projector
+        component "FlightRedisProjector\n<<@RabbitListener (version check)>>" as projector
     }
 
-    component "AircraftRestClientService\n<<RestClient Adapter>>" as aircraft_client
-    component "RouteRestClientService\n<<RestClient Adapter>>" as route_client
-    component "AirportRestClientService\n<<RestClient Adapter>>" as airport_client
-    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider" as jwt_interceptor
+    package "Outgoing Clients (WP3: CB 100 -> Retry 200 -> Bulkhead 300)" {
+        component "AircraftRestClientService\n<<aircraftRest, 1 retry>>" as aircraft_client
+        component "RouteRestClientService\n<<routeRest, GET 1 retry;\nPATCH no retry>>" as route_client
+        component "AirportRestClientService\n<<airportRest, 1 retry>>" as airport_client
+        component "GlobalRestClientConfig\n<<Apache HttpComponents,\n900 ms connect/read/pool,\ndisableAutomaticRetries()>>\n+ ServiceTokenInterceptor" as jwt_interceptor
+    }
+
     component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
+    component "GlobalExceptionHandler\n<<@RestControllerAdvice:\n409, 503 transient/CB/BH, 500>>" as exception_handler
+    component "Observability Exporters\n<<TraceVolumeLimit (outer) ->\nTelemetryMasking (inner) +\nOtlpLogExportConfig>>" as obs
 }
 
-api_gateway --> security_filter : "Routes /api/flights/~**\n(user JWT, forwarded unchanged)"
-aircraft_service --> security_filter : "GET /api/flights,\n/aircraft/{registration}\n(service token)"
+api_gateway --> security_filter : "/api/flights/~**, /api/v3/flights/~**\n[HTTPS + mTLS, Bearer JWT]"
+aircraft_service --> security_filter : "GET /api/flights, /aircraft/{reg}\n[HTTPS + mTLS, SERVICE token]"
 security_filter --> flight_controller : "token + role OK"
+security_filter --> sfo_controller : "POST /api/v3/flights,\nGET /sagas/{sagaId}"
 
-' --- commands ---
+' --- sync commands ---
 flight_controller --> aircraft_search_svc : "aircraft + model lookup"
 flight_controller --> flight_svc : "POST /scheduled"
 aircraft_search_svc --> aircraft_client : "aircraft, model"
 flight_svc --> route_client : "route by id, PATCH usage"
 flight_svc --> airport_client : "airport by IATA"
 flight_svc --> flight_repo : "overlap query + save"
-flight_svc --> mapper : "FlightChangedEvent\n(Spring event)"
+flight_svc --> mapper : "FlightChangedEvent"
+
+' --- SFO Saga orchestration ---
+sfo_controller --> sfo_orch : "start() -> 202 Accepted /\nfind(sagaId)"
+sfo_orch --> route_client : "pre-T1 route lookup\n(503 if unavailable)"
+sfo_orch --> aircraft_search_svc : "pre-T1 aircraft lookup\n(503 if unavailable)"
+sfo_orch --> flight_repo : "T1 PENDING / T4 SCHEDULED /\nREJECTED"
+sfo_orch --> saga_repo : "persist state & dedup replies"
+sfo_orch --> saga_pub : "VALIDATE_ROUTE, RESERVE_SLOT,\nRESERVE_AIRCRAFT, RELEASE_SLOT"
+sfo_orch --> mapper : "FlightChangedEvent"
+sfo_orch --> saga_metrics : "SfoSagaEvent\n(AFTER_COMMIT)"
+saga_retrier --> saga_repo : "find stuck Sagas"
+saga_retrier --> sfo_orch : "resend / giveUp (TIMEOUT)"
+saga_pub --> rabbit : "sfo.commands\n[AMQPS, x-principal]"
+rabbit --> saga_reply_listener : "flight-service.sfo.replies\n(.dlq on invalid/exhausted)"
+saga_reply_listener --> sfo_orch : "handleReply(SagaMessage)"
+
+' --- projections & queries ---
 mapper ..> publisher
 publisher --> rabbit : "flight.event.updated\n(after commit)"
-rabbit --> projector : "flight.sync.queue"
+rabbit --> projector : "flight.sync.queue\n(.dlq on exhaustion)"
 projector --> read_repo : "save if newer version"
-
-' --- queries ---
-flight_controller --> query_svc : "GET /, GET /aircraft/{registration},\nGET /reports/route-utilization"
+flight_controller --> query_svc : "GET /, /aircraft/{reg},\n/reports/route-utilization"
 query_svc --> read_repo : "findAll / findByAircraftRegistrationNumber"
+rabbit_config ..> rabbit : "declares exchanges,\nqueues & sidis.dlx"
 
 ' --- stores ---
-flight_repo --> flight_pg : "company_flights\n[JDBC/JPA]"
+flight_repo --> flight_pg : "company_flights"
+saga_repo --> flight_pg : "sfo_saga &\nsfo_processed_replies"
 read_repo --> flight_redis
 bootstrapper --> flight_repo : "seeds if empty"
-bootstrapper --> publisher : "republishes every\nflight on start"
+bootstrapper --> publisher : "republishes on start"
 
+' --- outgoing HTTP & observability ---
 aircraft_client --> jwt_interceptor
 route_client --> jwt_interceptor
 airport_client --> jwt_interceptor
-jwt_interceptor --> aircraft_service : "HTTP RestClient"
-jwt_interceptor --> route_service : "HTTP RestClient"
-jwt_interceptor --> airport_service : "HTTP RestClient"
+jwt_interceptor --> aircraft_service : "HTTPS + mTLS (900 ms)"
+jwt_interceptor --> route_service : "HTTPS + mTLS (900 ms)"
+jwt_interceptor --> airport_service : "HTTPS + mTLS (900 ms)"
+prometheus --> saga_metrics : "scrape /actuator/prometheus\n(saga_*_total, saga_duration_seconds)"
+obs --> otlp_backends : "Spans (100/trace, 4096 chars)\n& masked logs [HTTP]"
+
+note bottom of exception_handler
+  WP3 (ADR-013..016): CB (45%/16, order 100) -> Retry (2 attempts, jitter, order 200)
+  -> Bulkhead (10 permits, 0 ms, order 300). Route PATCH is never retried.
+  Observability: orchestrator does not put sagaId in MDC (correlate via trace_id).
+  Kubernetes (Variant D0): deployed as track=stable + track=canary behind one Service.
+end note
 
 @enduml
