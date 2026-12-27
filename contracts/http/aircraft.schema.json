@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GET /api/hangar/aircraft/{registrationNumber}",
+  "type": "object",
+  "required": [
+    "registrationNumber",
+    "modelName",
+    "status",
+    "manufacturingDate",
+    "totalOperationalHours",
+    "totalFlightHours",
+    "meanRange",
+    "features"
+  ],
+  "properties": {
+    "registrationNumber": {
+      "type": "string",
+      "minLength": 1
+    },
+    "modelName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "AVAILABLE",
+        "IN_FLIGHT",
+        "MAINTENANCE",
+        "INACTIVE"
+      ]
+    },
+    "manufacturingDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "totalOperationalHours": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "totalFlightHours": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "meanRange": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "features": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

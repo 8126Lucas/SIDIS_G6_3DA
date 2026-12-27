@@ -55,7 +55,7 @@ Rules in `validateFlightSchedule(...)` (all `DomainException` → `409`):
 
 ## 4. External Integrations
 
-Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 2-second timeouts and `ServiceTokenInterceptor`):
+Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 900 ms connect and read timeouts and `ServiceTokenInterceptor`):
 
 | Client | Downstream Call | Used By | Error Handling |
 | :--- | :--- | :--- | :--- |
@@ -67,7 +67,7 @@ Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced`
 
 Declared but not called by any endpoint: `AircraftRestClientService.findAll()` (`GET /api/hangar/aircraft`) and `countByStatus(...)` (`GET /api/hangar/analytics/status-summary`); `RouteRestClientService.getRoutes()`, `getRoutesFromAirport(...)` and the origin/destination search.
 
-The unused route client methods also turn any `4xx` into `DomainException(<status text>)`; `5xx` and timeouts are not caught (`500`).
+The unused route client methods also turn any `4xx` into `DomainException(<status text>)`. A downstream `5xx` or timeout after the allowed attempts returns `503`.
 
 `ServiceTokenInterceptor` adds `Authorization: Bearer <service token>` to every outgoing call. The token comes from `ServiceTokenProvider` (Client Credentials on the confidential client `flight-service`, cached until it expires) and has role `SERVICE` and audiences `airport-service`, `route-service` and `aircraft-service`. A request that already has an `Authorization` header (only `PeerForwarder`, which relays the user's token to another flight instance) keeps it. See [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md).
 
@@ -101,9 +101,11 @@ Exception handling:
 
 Outgoing calls:
 
-* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`, `aircraftRest`, `airportRest`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
-* `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout.
-* Most client methods are annotated `@Retryable` (3 attempts, backoff 1 s then 2 s), but `FlightServiceApplication` has no `@EnableRetry`, so each call is made once. `findByRouteId` and `update` are not annotated at all.
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`, `aircraftRest`, `airportRest`.
+* A [semaphore bulkhead](../../docs/architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) limits concurrency per destination and protocol. A full bulkhead rejects the attempt immediately. The circuit ignores this local rejection. Both a full bulkhead and an open circuit return `503` with `ErrorDetails` immediately. The same response applies if a dependency times out or remains unavailable after the allowed attempts.
+* `GlobalRestClientConfig` sets 900 ms connect and read timeouts.
+* [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries REST reads once after a transient failure. The default backoff starts at 1 s with ±20% jitter. `RouteRestClientService.update` sends the `PATCH` at most once to avoid repeating a write.
+* If a route or aircraft lookup fails before T1 of the SFO Saga, the orchestrator creates neither a pending flight nor a Saga. It sends no commands.
 * `PeerForwarder` (forward a GET to other instances of a service) exists but is not used.
 
 Current gaps:

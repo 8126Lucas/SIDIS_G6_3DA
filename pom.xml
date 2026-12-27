@@ -19,6 +19,7 @@
 
         <spring-boot.version>3.5.16</spring-boot.version>
         <spring-cloud.version>2025.0.3</spring-cloud.version>
+        <resilience4j.version>2.4.0</resilience4j.version>
         <!-- Appender Logback -> OpenTelemetry (ticket #60); 2.15.0-alpha usa a API OpenTelemetry 1.49.0 do Spring Boot 3.5 -->
         <opentelemetry-instrumentation.version>2.15.0-alpha</opentelemetry-instrumentation.version>
 
@@ -43,6 +44,15 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
                 <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <!-- Import before Spring Cloud so all Resilience4j modules support bulkhead-aspect-order. -->
+            <dependency>
+                <groupId>io.github.resilience4j</groupId>
+                <artifactId>resilience4j-bom</artifactId>
+                <version>${resilience4j.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>

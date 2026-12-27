@@ -504,6 +504,16 @@ sum by (track) (rate(http_server_requests_seconds_count{app="flight-service"}[1m
 sum by (track) (rate(http_server_requests_seconds_count{app="flight-service",status=~"5.."}[1m]))
 ```
 
+**Contracts during a canary**
+
+Stable and canary pods of `flight-service` (the Saga orchestrator) run at the same time and share the reply queue `flight-service.sfo.replies`, so a reply to a command sent by one version may be consumed by the other. For this reason:
+
+* a new version may add optional fields, but must not remove or rename fields, or change their types;
+* `schemaVersion` stays `1` during a rollout: both the orchestrator and `aircraft-service` reject any other value, so a new version needs consumers that accept both versions to be deployed first;
+* the contract tests (`contracts/README.md`) must pass in CI before the canary image is released.
+
+The contract tests check each version against the contracts in its own commit; they do not replace the canary validation.
+
 **Release procedure (`tests/test-canary.sh`)**
 
 Both tags must exist in the cluster (section 5, step 4).
@@ -832,4 +842,4 @@ Limits to keep in mind:
 
 ## 14. CI/CD
 
-The existing `ci.yml` and `cd.yml` workflows are unchanged: CI compiles and runs the end-to-end and Postman tests on the runner, and CD publishes the images to GHCR. Deploying to a cluster reachable from the runner (or a CI job that creates a throw-away k3d cluster, runs `helm install --wait` and then `tests/run-all.sh`) is a possible next step.
+CI tests every pull request and every push to `main`. CD publishes the images, deploys them to a temporary k3d cluster, and runs `tests/run-all.sh --postman`. See [`docs/ci-cd-pipelines.md`](../../docs/ci-cd-pipelines.md).

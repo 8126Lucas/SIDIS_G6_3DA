@@ -1,0 +1,838 @@
+{
+  "components": {
+    "schemas": {
+      "AddAirportRequest": {
+        "properties": {
+          "airportPhotos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "airportType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "certifications": {
+            "items": {
+              "$ref": "#/components/schemas/CertificationRequest"
+            },
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ContactRequest"
+            },
+            "type": "array"
+          },
+          "facilities": {
+            "$ref": "#/components/schemas/FacilitiesRequest"
+          },
+          "iataCode": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/AirportLocationRequest"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "routeDistance": {
+            "format": "double",
+            "type": "number"
+          },
+          "runways": {
+            "items": {
+              "$ref": "#/components/schemas/RunwayRequest"
+            },
+            "type": "array"
+          },
+          "status": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "airportType",
+          "facilities",
+          "iataCode",
+          "location",
+          "name",
+          "routeDistance",
+          "runways",
+          "status"
+        ],
+        "type": "object"
+      },
+      "AddCertificationRequest": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date",
+            "type": "string"
+          },
+          "expiryDateValid": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AirportLocationRequest": {
+        "properties": {
+          "city": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "country": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "region": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "timezone": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "latitude",
+          "longitude",
+          "region",
+          "timezone"
+        ],
+        "type": "object"
+      },
+      "AirportLocationResponse": {
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "region": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AirportResponse": {
+        "properties": {
+          "airportPhotos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "airportType": {
+            "type": "string"
+          },
+          "certifications": {
+            "items": {
+              "$ref": "#/components/schemas/CertificationResponse"
+            },
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ContactResponse"
+            },
+            "type": "array"
+          },
+          "facilities": {
+            "$ref": "#/components/schemas/FacilitiesResponse"
+          },
+          "iataCode": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/AirportLocationResponse"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operationalHours": {
+            "type": "string"
+          },
+          "routeDistance": {
+            "format": "double",
+            "type": "number"
+          },
+          "runways": {
+            "items": {
+              "$ref": "#/components/schemas/RunwayResponse"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "OPERATIONAL",
+              "CLOSED",
+              "UNDER_MAINTENANCE"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AirportRouteStatisticResponse": {
+        "properties": {
+          "iataCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "numberOfRoutes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "CertificationRequest": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CertificationResponse": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ContactRequest": {
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ContactResponse": {
+        "properties": {
+          "type": {
+            "enum": [
+              "PHONE",
+              "EMAIL",
+              "FAX",
+              "SOCIAL_NETWORK"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FacilitiesRequest": {
+        "properties": {
+          "gateCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "terminalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gateCount",
+          "services",
+          "terminalCount"
+        ],
+        "type": "object"
+      },
+      "FacilitiesResponse": {
+        "properties": {
+          "gateCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "terminalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "RouteHistoryDTO": {
+        "properties": {
+          "routeBegin": {
+            "format": "date",
+            "type": "string"
+          },
+          "routeFinish": {
+            "format": "date",
+            "type": "string"
+          },
+          "routeUsage": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "RouteRequirementsDTO": {
+        "properties": {
+          "requiredCapacity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "requiredRange": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "RouteResponse": {
+        "properties": {
+          "destinationAirportIata": {
+            "type": "string"
+          },
+          "distanceKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "estimatedFlightTimeHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "originAirportIata": {
+            "type": "string"
+          },
+          "routeHistoryDTO": {
+            "$ref": "#/components/schemas/RouteHistoryDTO"
+          },
+          "routeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "routeName": {
+            "type": "string"
+          },
+          "routeRequirementsDTO": {
+            "$ref": "#/components/schemas/RouteRequirementsDTO"
+          },
+          "routeStatus": {
+            "type": "string"
+          },
+          "routeType": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunwayRequest": {
+        "properties": {
+          "length": {
+            "format": "double",
+            "type": "number"
+          },
+          "orientation": {
+            "type": "string"
+          },
+          "runwayName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunwayResponse": {
+        "properties": {
+          "length": {
+            "format": "double",
+            "type": "number"
+          },
+          "orientation": {
+            "type": "string"
+          },
+          "runwayName": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "OPEN",
+              "IN_USE",
+              "UNDER_MAINTENANCE"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateAirportDetailsRequest": {
+        "properties": {
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ContactRequest"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operationalHours": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateAirportStatusRequest": {
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "airport-service",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/airports": {
+      "get": {
+        "operationId": "searchAirports",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "country",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AirportResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      },
+      "post": {
+        "operationId": "registerAirport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddAirportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/busiest": {
+      "get": {
+        "operationId": "getBusiestAirports",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AirportRouteStatisticResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/grouped": {
+      "get": {
+        "operationId": "getGroupedAirports",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "default": "country",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "$ref": "#/components/schemas/AirportResponse"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/import": {
+      "post": {
+        "operationId": "importCsv",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/{iataCode}": {
+      "get": {
+        "operationId": "getAirport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iataCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirportResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/{iataCode}/certifications": {
+      "post": {
+        "operationId": "addCertification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iataCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCertificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificationResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/{iataCode}/details": {
+      "patch": {
+        "operationId": "updateAirportDetails",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iataCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAirportDetailsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirportResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/{iataCode}/routes": {
+      "get": {
+        "operationId": "getAirportRoutes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iataCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RouteResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    },
+    "/api/airports/{iataCode}/status": {
+      "patch": {
+        "operationId": "updateAirportStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iataCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAirportStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirportResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "airport-controller"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "API Gateway",
+      "url": "https://localhost:8443"
+    }
+  ]
+}

@@ -1,0 +1,244 @@
+{
+  "consumer": {
+    "name": "flight-service"
+  },
+  "interactions": [
+    {
+      "description": "a request for route 10",
+      "providerStates": [
+        {
+          "name": "route 10 is active"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/routes/10"
+      },
+      "response": {
+        "body": {
+          "destinationIataCode": "LIS",
+          "distanceKm": 300.0,
+          "estimatedFlightTimeHours": 1.0,
+          "originIataCode": "OPO",
+          "routeHistory": {
+            "routeBegin": "2026-01-01",
+            "routeFinish": null,
+            "routeUsage": 3
+          },
+          "routeId": 10,
+          "routeName": "OPO-LIS",
+          "routeRequirements": {
+            "requiredCapacity": 100,
+            "requiredRange": 500.0
+          },
+          "status": "ACTIVE"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.destinationIataCode": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.distanceKm": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.estimatedFlightTimeHours": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.originIataCode": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.routeHistory.routeBegin": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}"
+                }
+              ]
+            },
+            "$.routeHistory.routeUsage": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.routeId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.routeName": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.routeRequirements.requiredCapacity": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.routeRequirements.requiredRange": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "a usage update for route 10",
+      "providerStates": [
+        {
+          "name": "route 10 is active"
+        }
+      ],
+      "request": {
+        "body": {
+          "destinationIataCode": "LIS",
+          "estimatedFlightTimeHours": 1.0,
+          "history": {
+            "routeBegin": "2026-01-01",
+            "routeFinish": null,
+            "routeUsage": 4
+          },
+          "status": "ACTIVE"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.destinationIataCode": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.estimatedFlightTimeHours": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.history.routeBegin": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}"
+                }
+              ]
+            },
+            "$.history.routeUsage": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "method": "PATCH",
+        "path": "/api/routes/10"
+      },
+      "response": {
+        "body": {
+          "routeId": 10
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.routeId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.6.17"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "route-service"
+  }
+}

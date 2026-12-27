@@ -29,8 +29,8 @@ All endpoints additionally return `401` when the JWT is missing or invalid and `
 
 | Method | Endpoint Path | Description | User Story | Status Codes |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/routes` | Create a route | US110 | `201`, `400`, `409`, `500` |
-| `PATCH` | `/api/routes/{routeId}` | Update destination, flight time, status, history | US112 | `200`, `400`, `409`, `500` |
+| `POST` | `/api/routes` | Create a route | US110 | `201`, `400`, `409`, `500`, `503` |
+| `PATCH` | `/api/routes/{routeId}` | Update destination, flight time, status, history | US112 | `200`, `400`, `409`, `500`, `503` |
 | `GET` | `/api/routes/{routeId}` | Get one route | US113 | `200`, `409` |
 | `GET` | `/api/routes/{routeId}/history` | Get the route history | US111 | `200`, `409` |
 | `GET` | `/api/routes` | List routes with optional origin/destination filters | US114 | `200`, `409` |
@@ -89,7 +89,7 @@ Notes:
 * `distanceKm` is always set to `1.0`; it is not calculated from the airport coordinates.
 * A missing airport (`409` from `airport-service`) is caught by `AirportRestClientService` and rethrown as `DomainException("Airport does not exist")` → `409`.
 * The airport location (`location` in `airport-service`'s response, mapped through `@JsonProperty`) is copied into the route's `AirportReference`, so new routes can be exported.
-* Any other `airport-service` error (unavailable, timeout after 2 s) → `500`.
+* If `airport-service` remains unavailable, times out or returns a `5xx` after the allowed attempts, the request returns `503`.
 * An invalid `type` value returns `400` (malformed JSON).
 
 ---
@@ -343,4 +343,5 @@ Error payload model: `ErrorDetails`
 | `DomainException` | `409 Conflict` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` (`"Concurrent modification detected. Please retry the operation."`) |
 | `IllegalStateException` | `409 Conflict` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` (`ErrorDetails`) |
 | `Exception` | `500 Internal Server Error` |

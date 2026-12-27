@@ -90,7 +90,7 @@ Synchronous `RestClient` integrations (Eureka load-balanced, shared `RestClient.
   * `GET /api/flights` (fuel efficiency, US204 `assignments` ranking)
   * `GET /api/flights/aircraft/{registration}` (utilization view)
 
-`ServiceTokenInterceptor` adds `Authorization: Bearer <service token>` to every outgoing call; the token comes from `ServiceTokenProvider` (Client Credentials on this service's confidential client, cached until it expires, role `SERVICE`). A request that already has an `Authorization` header (`PeerForwarder`) keeps it. See [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md). All client methods are `@Retryable` (see section 6).
+`ServiceTokenInterceptor` adds `Authorization: Bearer <service token>` to every outgoing call; the token comes from `ServiceTokenProvider` (Client Credentials on this service's confidential client, cached until it expires, role `SERVICE`). A request that already has an `Authorization` header (`PeerForwarder`) keeps it. See [`ADR-006`](../../docs/architecture/decisions/ADR-006-user-token-vs-service-token.md).
 
 Contract gaps in the current code:
 
@@ -134,9 +134,10 @@ Exception handling:
 
 Outgoing calls:
 
-* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`, `flightRest`, `routeGrpc`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
-* `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout on every `RestClient`.
-* Spring Retry allows up to three attempts for `RouteRestClientService` and `FlightRestClientService` with delays of 1 s and 2 s. The circuit records only the final outcome.
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `routeRest`, `flightRest`, `routeGrpc`.
+* A [semaphore bulkhead](../../docs/architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) limits concurrency per destination and protocol. A full bulkhead rejects the attempt immediately. The circuit ignores this local rejection. Both a full bulkhead and an open circuit return `503` with `ErrorDetails` immediately. The same response applies if a dependency times out or remains unavailable after the allowed attempts.
+* `GlobalRestClientConfig` sets 900 ms connect and read timeouts. Each gRPC attempt has a 900 ms deadline.
+* [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries REST and gRPC reads once after a transient failure. The default backoff starts at 1 s with ±20% jitter. The circuit records only the final outcome.
 
 Peer forwarding (`PeerForwarder`):
 
@@ -144,10 +145,6 @@ Peer forwarding (`PeerForwarder`):
 * Asks Eureka for all `aircraft-service` instances, skips the one with the same port as the current instance, and calls `GET /api/hangar/aircraft/{registrationNumber}` on each (relaying the caller's `Authorization` header, so the peer applies the user's own role); any error is ignored. If no peer answers, it throws `ResourceNotFoundException` (`404`, `"Resource not found in any instance"`).
 * Peers are told apart only by port, so instances on other hosts that use the same port are skipped.
 * The `RestClient` comes from the `@LoadBalanced` builder, which treats the peer's host name or IP as a service id; such names are not registered in Eureka, so the peer call fails and the endpoint returns `404`.
-
-Current gaps:
-
-* Clients have no fallback when a dependency is unavailable.
 
 ## 7. Security
 

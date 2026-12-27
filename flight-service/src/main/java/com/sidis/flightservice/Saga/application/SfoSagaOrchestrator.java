@@ -111,6 +111,7 @@ public class SfoSagaOrchestrator {
                 scheduledDeparture, scheduledArrival, principal);
         sendCurrentCommand(saga);
         sagaRepository.save(saga);
+        eventPublisher.publishEvent(SfoSagaEvent.from(saga));
 
         log.info("SFO saga started sagaId={} flightId={} aircraft={}",
                 saga.getSagaId(), flight.getFlightId(), aircraft.registrationNumber());
@@ -153,6 +154,7 @@ public class SfoSagaOrchestrator {
                 flightRepository.save(flight);
                 publishReadModel(flight);
                 saga.complete();
+                eventPublisher.publishEvent(SfoSagaEvent.from(saga));
             }
             case ROUTE_REJECTED, SLOT_REJECTED ->              // nothing reserved yet: compensate T1 only
                     rejectFlight(saga, reason);
@@ -230,6 +232,7 @@ public class SfoSagaOrchestrator {
         flightRepository.save(flight);
         publishReadModel(flight);
         saga.reject(reason);
+        eventPublisher.publishEvent(SfoSagaEvent.from(saga));
         log.info("SFO saga rejected sagaId={} flightId={} reason={}",
                 saga.getSagaId(), saga.getFlightId(), reason);
     }

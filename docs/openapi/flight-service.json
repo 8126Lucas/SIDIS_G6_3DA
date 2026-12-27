@@ -1,0 +1,521 @@
+{
+  "components": {
+    "schemas": {
+      "FlightPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlightResponse"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FlightResponse": {
+        "properties": {
+          "aircraftRegistrationNumber": {
+            "type": "string"
+          },
+          "flightId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "routeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scheduledArrival": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scheduledDeparture": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "REJECTED",
+              "DELAYED",
+              "SCHEDULED",
+              "DEPARTED",
+              "CANCELED",
+              "ARRIVED",
+              "IN_PROGRESS"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RouteUtilizationReportResponse": {
+        "properties": {
+          "destinationIata": {
+            "type": "string"
+          },
+          "flightCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "originIata": {
+            "type": "string"
+          },
+          "routeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "routeName": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SagaStatusResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string"
+          },
+          "flightId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sagaId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "AWAITING_ROUTE_VALIDATION",
+              "AWAITING_SLOT",
+              "AWAITING_AIRCRAFT",
+              "COMPENSATING_SLOT",
+              "COMPLETED",
+              "REJECTED"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ScheduleFlightRequest": {
+        "properties": {
+          "aircraftRegistrationNumber": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "routeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scheduledArrival": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scheduledDeparture": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "aircraftRegistrationNumber",
+          "routeId",
+          "scheduledArrival",
+          "scheduledDeparture"
+        ],
+        "type": "object"
+      },
+      "ScheduleFlightV3Request": {
+        "properties": {
+          "aircraftRegistrationNumber": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "routeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scheduledArrival": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scheduledDeparture": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "aircraftRegistrationNumber",
+          "routeId",
+          "scheduledArrival",
+          "scheduledDeparture"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "flight-service",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/flights": {
+      "get": {
+        "deprecated": true,
+        "operationId": "getFlights_2",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlightResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-controller"
+        ]
+      }
+    },
+    "/api/flights/": {
+      "get": {
+        "deprecated": true,
+        "operationId": "getFlights_3",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlightResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-controller"
+        ]
+      }
+    },
+    "/api/flights/aircraft/{registrationNumber}": {
+      "get": {
+        "deprecated": true,
+        "operationId": "getScheduledFlightsForAircraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registrationNumber",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlightResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-controller"
+        ]
+      }
+    },
+    "/api/flights/reports/route-utilization": {
+      "get": {
+        "deprecated": true,
+        "operationId": "getRouteUtilizationReport_1",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RouteUtilizationReportResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-controller"
+        ]
+      }
+    },
+    "/api/flights/scheduled": {
+      "post": {
+        "deprecated": true,
+        "operationId": "scheduleFlight_1",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleFlightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "flight-controller"
+        ]
+      }
+    },
+    "/api/v3/flights": {
+      "get": {
+        "operationId": "getFlights",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-v-3-controller"
+        ]
+      },
+      "post": {
+        "operationId": "scheduleFlight",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleFlightV3Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/SagaStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sfo-saga-controller"
+        ]
+      }
+    },
+    "/api/v3/flights/": {
+      "get": {
+        "operationId": "getFlights_1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-v-3-controller"
+        ]
+      }
+    },
+    "/api/v3/flights/aircraft/{registrationNumber}": {
+      "get": {
+        "operationId": "getFlightsForAircraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registrationNumber",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlightResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-v-3-controller"
+        ]
+      }
+    },
+    "/api/v3/flights/reports/route-utilization": {
+      "get": {
+        "operationId": "getRouteUtilizationReport",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RouteUtilizationReportResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "flight-v-3-controller"
+        ]
+      }
+    },
+    "/api/v3/flights/sagas/{sagaId}": {
+      "get": {
+        "operationId": "getSaga",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sagaId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/SagaStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sfo-saga-controller"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "API Gateway",
+      "url": "https://localhost:8443"
+    }
+  ]
+}

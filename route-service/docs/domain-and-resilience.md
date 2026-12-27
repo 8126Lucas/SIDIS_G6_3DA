@@ -72,7 +72,7 @@ Consequences of the current rules:
 
 ## 4. External Integrations
 
-Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 2-second timeouts and `ServiceTokenInterceptor`):
+Synchronous `RestClient` integrations (all built from the shared `@LoadBalanced` builder of `GlobalRestClientConfig`, with 900 ms connect and read timeouts and `ServiceTokenInterceptor`):
 
 * `airport-service` (`AirportRestClientService`, base URL `http://airport-service`)
   * `GET /api/airports/{iataCode}` (route creation and destination change)
@@ -120,9 +120,10 @@ Exception handling:
 
 Outgoing calls:
 
-* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `airportRest`, `aircraftRest`. An open circuit refuses the call immediately and the HTTP handler returns `503`.
-* `GlobalRestClientConfig` sets a 2-second connect timeout and a 2-second read timeout.
-* `AirportRestClientService` and `AircraftRestClientService` methods are annotated `@Retryable` (3 attempts, backoff 1 s then 2 s), but `RouteServiceApplication` has no `@EnableRetry`, so each call is made once.
+* [Resilience4j](../../docs/architecture/decisions/ADR-013-circuit-breakers.md) protects `airportRest`, `aircraftRest`.
+* A [semaphore bulkhead](../../docs/architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) limits concurrency per destination and protocol. A full bulkhead rejects the attempt immediately. The circuit ignores this local rejection. Both a full bulkhead and an open circuit return `503` with `ErrorDetails` immediately. The same response applies if a dependency times out or remains unavailable after the allowed attempts.
+* `GlobalRestClientConfig` sets 900 ms connect and read timeouts.
+* [Resilience4j Retry](../../docs/architecture/decisions/ADR-015-retry-backoff-jitter.md) retries REST reads once after a transient failure. The default backoff starts at 1 s with ±20% jitter.
 
 Current gaps:
 

@@ -26,6 +26,17 @@ jobs:
       - name: Analisar o histórico (regras em .gitleaks.toml, achados antigos já tratados em .gitleaksignore)
         run: gitleaks git . --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner
 
+  # VALIDAÇÃO DO HELM CHART
+  helm-lint:
+    name: Validação do Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: helm lint e template
+        run: |
+          helm lint deploy/helm/sidis
+          helm template sidis deploy/helm/sidis -n sidis > /dev/null
+
   # 1. VERIFICAÇÃO DE COMPILAÇÃO (Fail-Fast)
   compile:
     name: Compilação Preliminar
@@ -103,6 +114,20 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      # Os testes de DLQ e SFO usam os nomes de filas reais e simulam os participantes.
+      # O broker dos microsserviços E2E não pode consumir essas mensagens.
+      rabbitmq-sfo:
+        image: rabbitmq:3.12-management-alpine
+        ports:
+          - 5672
+        env:
+          RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 5672"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
       redis-aircraft:
         image: redis:7-alpine
         ports:
@@ -175,6 +200,13 @@ jobs:
       - name: Dar permissões de execução
         run: chmod +x mvnw
 
+      - name: Gerar os pactos do consumidor
+        env:
+          PACT_DO_NOT_TRACK: "true"
+        run: |
+          rm -rf contracts/pacts
+          ./mvnw -B test -pl flight-service -am -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+
       - name: Iniciar Keycloak (realm aisafe)
         run: |
           docker run -d --name keycloak -p 8180:8180 \
@@ -228,7 +260,36 @@ jobs:
           sleep 120
 
       - name: Validar Todos os Módulos (Testes Java E2E)
+        env:
+          SIDIS_TEST_RABBIT_PORT: ${{ job.services.rabbitmq-sfo.ports['5672'] }}
         run: ./mvnw verify
+
+      - name: Confirmar execução dos testes com RabbitMQ isolado
+        shell: pwsh
+        run: |
+          foreach ($name in 'DeadLetterIntegrationTest', 'SfoBrokerIntegrationTest') {
+              $report = Get-Content -Path "flight-service/target/surefire-reports/TEST-*.$name.xml" -Raw
+              $suite = ([xml]$report).testsuite
+              if ([int]$suite.tests -lt 1 -or [int]$suite.skipped) {
+                  throw "$name com testes em falta ou ignorados."
+              }
+          }
+
+      - name: Exportar as especificações OpenAPI
+        run: bash scripts/exportar-openapi.sh
+
+      - name: Avisar se o OpenAPI versionado está desatualizado
+        run: |
+          git diff --quiet -- docs/openapi || echo "::warning::docs/openapi está desatualizado em relação ao código"
+
+      - name: Guardar pactos e OpenAPI
+        uses: actions/upload-artifact@v4
+        with:
+          name: contratos
+          path: |
+            contracts/pacts
+            docs/openapi
+          if-no-files-found: error
 
       - name: Mostrar logs em caso de falha
         if: failure()

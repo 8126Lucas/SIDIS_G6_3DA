@@ -37,6 +37,7 @@ roleRef:
     # Ticket #61: regras de alerta de files/alerts/ (ConfigMap prometheus-rules)
     rule_files:
       - /etc/prometheus/rules/*.rules.yml
+      - /etc/prometheus/slo-rules.yml
     scrape_configs:
       {{- range $name, $svc := .Values.services }}
       - job_name: {{ printf "sidis-%s" $name | quote }}
@@ -115,6 +116,8 @@ metadata:
   namespace: {{ .Release.Namespace }}
 data:
   prometheus.yml: |{{ include "sidis.prometheusYml" . }}
+  slo-rules.yml: |
+    {{- .Files.Get "files/slo-rules.yml" | nindent 4 }}
   web.yml: |
     tls_server_config:
       cert_file: /etc/prometheus/pki/prometheus.crt
@@ -147,6 +150,7 @@ spec:
       annotations:
         checksum/config: {{ include "sidis.prometheusYml" . | sha256sum }}
         checksum/rules: {{ (.Files.Glob "files/alerts/*.rules.yml").AsConfig | sha256sum }}
+        checksum/slo-rules: {{ .Files.Get "files/slo-rules.yml" | sha256sum }}
     spec:
       serviceAccountName: prometheus
       securityContext:

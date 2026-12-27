@@ -1,0 +1,138 @@
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: sidis-g6-3da
+  description: Grupo 6 (3DA) de SIDIS
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: aisafe
+  description: Gestão de frota, aeroportos, rotas, voos e manutenção
+spec:
+  owner: sidis-g6-3da
+---
+apiVersion: backstage.io/v1alpha1
+kind: Location
+metadata:
+  name: sidis-services
+spec:
+  targets:
+    - ./APIgateway/catalog-info.yaml
+    - ./discovery-service/catalog-info.yaml
+    - ./aircraft-service/catalog-info.yaml
+    - ./airport-service/catalog-info.yaml
+    - ./route-service/catalog-info.yaml
+    - ./flight-service/catalog-info.yaml
+    - ./maintenance-service/catalog-info.yaml
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: keycloak
+spec:
+  type: identity-provider
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: rabbitmq
+spec:
+  type: message-broker
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: postgres-aircraft
+spec:
+  type: database
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: postgres-airport
+spec:
+  type: database
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: postgres-route
+spec:
+  type: database
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: postgres-flight
+spec:
+  type: database
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: postgres-maintenance
+spec:
+  type: database
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: redis-aircraft
+spec:
+  type: cache
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: redis-airport
+spec:
+  type: cache
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: redis-route
+spec:
+  type: cache
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: redis-flight
+spec:
+  type: cache
+  owner: sidis-g6-3da
+  system: aisafe
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: redis-maintenance
+spec:
+  type: cache
+  owner: sidis-g6-3da
+  system: aisafe
