@@ -11,8 +11,8 @@ spec:
   owner: sidis-g6-3da
   system: aisafe
   providesApis: [route-rest-api, route-grpc-api]
-  consumesApis: [aircraft-rest-api, airport-rest-api, flight-rest-api]
-  dependsOn: [resource:postgres-route, resource:redis-route, resource:rabbitmq, resource:keycloak, component:discovery-service, component:aircraft-service, component:airport-service, component:flight-service]
+  consumesApis: [aircraft-rest-api, airport-rest-api]
+  dependsOn: [resource:postgres-route, resource:redis-route, resource:rabbitmq, resource:keycloak, component:discovery-service, component:aircraft-service, component:airport-service]
 ---
 apiVersion: backstage.io/v1alpha1
 kind: API

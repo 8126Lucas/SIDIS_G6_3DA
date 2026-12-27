@@ -23,4 +23,5 @@ paths:
   /api/routes/{path}: *proxy
   /api/flights/{path}: *proxy
   /api/v3/flights/{path}: *proxy
+  /api/v3/aircraft/{path}: *proxy
   /api/maintenance/{path}: *proxy

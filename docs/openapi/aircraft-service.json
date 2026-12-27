@@ -1,0 +1,1130 @@
+{
+  "components": {
+    "schemas": {
+      "AddAircraftRequest": {
+        "properties": {
+          "availability": {
+            "type": "string"
+          },
+          "manufacturingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "modelName": {
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "totalFlightHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "totalOperationalHours": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "AddModelRequest": {
+        "properties": {
+          "manufacturer": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "modelImage": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "modelName": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "specs": {
+            "$ref": "#/components/schemas/ModelSpecsRequest"
+          }
+        },
+        "required": [
+          "manufacturer",
+          "modelName"
+        ],
+        "type": "object"
+      },
+      "Aircraft": {
+        "properties": {
+          "certifications": {
+            "items": {
+              "$ref": "#/components/schemas/AircraftCertification"
+            },
+            "type": "array"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledComponent"
+            },
+            "type": "array"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "manufacturingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "meanRange": {
+            "format": "double",
+            "type": "number"
+          },
+          "model": {
+            "$ref": "#/components/schemas/AircraftModel"
+          },
+          "readyForFlight": {
+            "type": "boolean"
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "seatingPack": {
+            "$ref": "#/components/schemas/SeatingPack"
+          },
+          "status": {
+            "enum": [
+              "AVAILABLE",
+              "IN_FLIGHT",
+              "MAINTENANCE",
+              "INACTIVE"
+            ],
+            "type": "string"
+          },
+          "totalFlightHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "totalOperationalHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "AircraftCertification": {
+        "properties": {
+          "aircraftCertificationId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startAt": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AircraftFuelEfficiency": {
+        "properties": {
+          "fuelCapacityLiters": {
+            "format": "double",
+            "type": "number"
+          },
+          "fuelConsumptionLitPerKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxRangeKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "modelName": {
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AircraftModel": {
+        "properties": {
+          "aircraftModelSpecs": {
+            "$ref": "#/components/schemas/AircraftSpecs"
+          },
+          "manufacturer": {
+            "type": "string"
+          },
+          "modelImage": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "modelName": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AircraftResponse": {
+        "properties": {
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "manufacturingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "meanRange": {
+            "format": "double",
+            "type": "number"
+          },
+          "modelName": {
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "AVAILABLE",
+              "IN_FLIGHT",
+              "MAINTENANCE",
+              "INACTIVE"
+            ],
+            "type": "string"
+          },
+          "totalFlightHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "totalOperationalHours": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "AircraftSpecs": {
+        "properties": {
+          "cruisingSpeed": {
+            "format": "double",
+            "type": "number"
+          },
+          "cruisingSpeedKph": {
+            "format": "double",
+            "type": "number",
+            "writeOnly": true
+          },
+          "fuelCapacity": {
+            "format": "double",
+            "type": "number"
+          },
+          "fuelCapacityLiters": {
+            "format": "double",
+            "type": "number",
+            "writeOnly": true
+          },
+          "maximumRange": {
+            "format": "double",
+            "type": "number"
+          },
+          "maximumRangeKm": {
+            "format": "double",
+            "type": "number",
+            "writeOnly": true
+          },
+          "standardSeatingCapacity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "AircraftStatusResponse": {
+        "properties": {
+          "status": {
+            "enum": [
+              "AVAILABLE",
+              "IN_FLIGHT",
+              "MAINTENANCE",
+              "INACTIVE"
+            ],
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "GetFeaturesRequest": {
+        "properties": {
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "InstalledComponent": {
+        "properties": {
+          "partNumber": {
+            "type": "string"
+          },
+          "serialNumber": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ModelResponse": {
+        "properties": {
+          "manufacturer": {
+            "type": "string"
+          },
+          "modelImage": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "modelName": {
+            "type": "string"
+          },
+          "specs": {
+            "$ref": "#/components/schemas/ModelSpecsResponse"
+          }
+        },
+        "type": "object"
+      },
+      "ModelSpecsRequest": {
+        "properties": {
+          "cruisingSpeedKph": {
+            "format": "double",
+            "type": "number"
+          },
+          "fuelCapacityLiters": {
+            "format": "double",
+            "type": "number"
+          },
+          "maximumRangeKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "standardSeatingCapacity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ModelSpecsResponse": {
+        "properties": {
+          "cruisingSpeedKph": {
+            "format": "double",
+            "type": "number"
+          },
+          "fuelCapacityLiters": {
+            "format": "double",
+            "type": "number"
+          },
+          "maximumRangeKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "standardSeatingCapacity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "PatchAircraftAvailabilityRequest": {
+        "properties": {
+          "availability": {
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PatchModelRequest": {
+        "properties": {
+          "manufacturer": {
+            "type": "string"
+          },
+          "modelImage": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "modelName": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "specs": {
+            "$ref": "#/components/schemas/ModelSpecsRequest"
+          }
+        },
+        "required": [
+          "modelName"
+        ],
+        "type": "object"
+      },
+      "RouteClientDTO": {
+        "properties": {
+          "destinationAirportIata": {
+            "type": "string"
+          },
+          "distanceKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "originAirportIata": {
+            "type": "string"
+          },
+          "routeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "routeName": {
+            "type": "string"
+          },
+          "routeRequirements": {
+            "$ref": "#/components/schemas/RouteRequirementsDTO"
+          }
+        },
+        "type": "object"
+      },
+      "RouteFuelEfficiency": {
+        "properties": {
+          "avgFuelConsumptionLitPerKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "destinationIata": {
+            "type": "string"
+          },
+          "distanceKm": {
+            "format": "double",
+            "type": "number"
+          },
+          "estimatedFuelLiters": {
+            "format": "double",
+            "type": "number"
+          },
+          "originIata": {
+            "type": "string"
+          },
+          "routeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "routeName": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RouteRequirementsDTO": {
+        "properties": {
+          "requiredCapacity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SeatingPack": {
+        "properties": {
+          "seatingCapacity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "seatingOrientation": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "aircraft-service",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/catalog/model": {
+      "post": {
+        "operationId": "addModel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "model-catalog-controller"
+        ]
+      }
+    },
+    "/api/catalog/model/{modelName}": {
+      "patch": {
+        "operationId": "changeModel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "modelName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "model-catalog-controller"
+        ]
+      }
+    },
+    "/api/catalog/rankings": {
+      "get": {
+        "operationId": "getModelRanking",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "model-catalog-controller"
+        ]
+      }
+    },
+    "/api/catalog/{modelName}": {
+      "get": {
+        "operationId": "getModelByName",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "modelName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "model-catalog-controller"
+        ]
+      }
+    },
+    "/api/hangar/aircraft": {
+      "get": {
+        "operationId": "getAircraftsWithFiltering",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "manufacturingDate",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AircraftResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      },
+      "post": {
+        "operationId": "addAircraft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddAircraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/aircraft-features": {
+      "get": {
+        "operationId": "getAircraftsWithFeatures",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetFeaturesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AircraftResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/aircraft/{registrationNumber}": {
+      "get": {
+        "operationId": "getAircraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registrationNumber",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AircraftResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      },
+      "patch": {
+        "operationId": "changeAircraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registrationNumber",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchAircraftAvailabilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/aircraft/{registrationNumber}/compatible-routes": {
+      "get": {
+        "operationId": "getCompatibleRoutes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registrationNumber",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RouteClientDTO"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/aircraft/{registrationNumber}/status": {
+      "get": {
+        "operationId": "getAircraftStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "registrationNumber",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AircraftStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/analytics/aircraft-availability": {
+      "get": {
+        "operationId": "getAircraftsAvailability",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/analytics/fuel-efficiency": {
+      "get": {
+        "operationId": "getFuelEfficiency",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/analytics/fuel-efficiency/aircraft": {
+      "get": {
+        "operationId": "getFuelEfficiencyPerAircraft",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AircraftFuelEfficiency"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/analytics/fuel-efficiency/routes": {
+      "get": {
+        "operationId": "getFuelEfficiencyPerRoute",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RouteFuelEfficiency"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/analytics/operational-hours": {
+      "get": {
+        "operationId": "getOperationalHours",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/hangar/analytics/status-summary": {
+      "get": {
+        "operationId": "getAircraftAvailabilitySummary",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "hangar-controller"
+        ]
+      }
+    },
+    "/api/v3/aircraft/{id}/state": {
+      "get": {
+        "description": "Reconstructs the aircraft state using snapshots and event replay up to the specified ISO-8601 timestamp.",
+        "operationId": "getAircraftStateAt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO-8601 timestamp (e.g. 2026-12-02T14:30:00)",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Aircraft"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get Aircraft state at a specific point in time",
+        "tags": [
+          "Aircraft v3 (Time Travel)"
+        ]
+      }
+    },
+    "/api/welcome": {
+      "get": {
+        "operationId": "welcome",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "landing-controller"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "API Gateway",
+      "url": "https://localhost:8443"
+    }
+  ],
+  "tags": [
+    {
+      "description": "Temporal Queries and Event Sourcing state reconstruction",
+      "name": "Aircraft v3 (Time Travel)"
+    }
+  ]
+}

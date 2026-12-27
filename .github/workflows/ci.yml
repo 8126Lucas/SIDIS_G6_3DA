@@ -278,6 +278,10 @@ jobs:
       - name: Exportar as especificações OpenAPI
         run: bash scripts/exportar-openapi.sh
 
+      - name: Avisar se o OpenAPI versionado está desatualizado
+        run: |
+          git diff --quiet -- docs/openapi || echo "::warning::docs/openapi está desatualizado em relação ao código"
+
       - name: Guardar pactos e OpenAPI
         uses: actions/upload-artifact@v4
         with:
