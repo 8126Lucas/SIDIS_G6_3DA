@@ -27,8 +27,8 @@ In iteration 2 the system runs on **five PCs**, with **two instances of every co
 * **Transport security (WP4 #59):** REST and gRPC between the gateway and the services and between services, the RabbitMQ connections and the Prometheus scrape use **mutual TLS** with certificates of the group's private CA (`pki/generate-certs.sh`, Spring profile `mtls`). Passwords and keys come from `.env`, never from Git, and CI scans every commit with gitleaks ([security-mtls-and-secrets.md](security-mtls-and-secrets.md)).
 * **Metrics, health checks and alerts (WP2 #61):** Prometheus (`9090`, PC1) scrapes the Actuator metrics of the instances registered in Eureka and the RabbitMQ queues (over mTLS).
   * Every service has liveness and readiness groups; readiness of the business services depends on PostgreSQL and RabbitMQ.
-  * Grafana has two dashboards as code: HTTP per service (request rate, errors, p50/p95/p99) and RabbitMQ queues (depth, DLQs).
-  * Versioned alert rules with `promtool` tests: p95 above 500 ms and a circuit breaker open for more than 1 minute, with a runbook ([observability-metrics-and-alerts.md](observability-metrics-and-alerts.md), [ADR-015](architecture/decisions/ADR-015-metrics-dashboards-and-alerts-as-code.md)).
+  * Grafana has three dashboards as code: HTTP per service (request rate, errors, p50/p95/p99), RabbitMQ queues (depth, DLQs) and SFO Sagas (started, completed, compensated by reason, duration).
+  * Versioned alert rules with `promtool` tests: p95 above 500 ms, a circuit breaker open for more than 1 minute and more than 5 % of the Sagas compensated in 5 minutes, with a runbook ([observability-metrics-and-alerts.md](observability-metrics-and-alerts.md), [ADR-015](architecture/decisions/ADR-015-metrics-dashboards-and-alerts-as-code.md)).
 * **Tracing and centralized logs (WP2 #60):** with OpenTelemetry, every request gets one trace across HTTP, gRPC and RabbitMQ.
   * **Jaeger** (`16686`, PC1) stores the traces.
   * **Loki** (`3100`, PC1) stores the logs, searchable by `trace_id` and `sagaId` and kept for 7 days.
@@ -116,8 +116,8 @@ docs/
 * **File:** `observability-metrics-and-alerts.md` (decision in ADR-015)
 * **Scope:**
   * Liveness and readiness groups, and why Kubernetes does not use the business services' readiness yet (TCP probes because of mTLS).
-  * The HTTP latency histogram with a bound at 500 ms, the Resilience4j and RabbitMQ metrics, and where Prometheus finds its targets (Eureka in Compose, Kubernetes pod discovery in Helm).
-  * The two Grafana dashboards, the alert rules and their runbook.
+  * The HTTP latency histogram with a bound at 500 ms, the Resilience4j, RabbitMQ and Saga metrics, and where Prometheus finds its targets (Eureka in Compose, Kubernetes pod discovery in Helm).
+  * The three Grafana dashboards, the alert rules and their runbook.
   * How each alert was fired on purpose (`promtool` tests and live experiments), with screenshots.
 
 ### 3.10. WP1 — Sagas

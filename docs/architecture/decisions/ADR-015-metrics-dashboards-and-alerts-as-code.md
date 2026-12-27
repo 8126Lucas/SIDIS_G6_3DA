@@ -2,7 +2,7 @@
 
 **Date:** December 23, 2026
 
-**Status:** Accepted (implemented in #61; the Saga metrics, the Saga dashboard and the compensation alert wait for the Saga metric names)
+**Status:** Accepted (implemented in #61; Saga dashboard and compensation alert added on December 27, 2026)
 
 **Author:** Martim Ferreira (1230850)
 
@@ -36,6 +36,7 @@ The same Prometheus and Grafana run in two places: Docker Compose on PC1 (target
 4. **Alert rules as code, evaluated by Prometheus.**
    * The rules are in `deploy/helm/sidis/files/alerts/sidis.rules.yml`, with `promtool` unit tests next to them.
    * Prometheus evaluates them every 15 s. Grafana shows them read-only.
+   * The Saga compensation alert has no `for`: its 5 minutes are the window of the rate. It divides by the finished Sagas, not by the started ones, so Sagas in progress do not change it.
 5. **RabbitMQ metrics from the `rabbitmq_prometheus` plugin, over mTLS.**
    * The plugin listens on `15691` and requires the client certificate of Prometheus.
    * Prometheus reads per-queue metrics from `/metrics/detailed` with only the queue families.
@@ -63,7 +64,9 @@ The same Prometheus and Grafana run in two places: Docker Compose on PC1 (target
 - **RabbitMQ metrics in plain HTTP on `15692`: rejected.** Since #59 every internal connection uses mTLS, and Prometheus already has a client certificate.
 
 ## Consequences
-- **Two dashboards and two alerts work now.** They were fired on purpose against a running service: the circuit breaker alert after 80 s, the p95 alert 5 minutes after the latency went up. The evidence is in [observability-metrics-and-alerts.md](../../observability-metrics-and-alerts.md), section 6.
+- **The three dashboards and the three alerts work.** Each alert was fired on purpose against running services: the circuit breaker alert after 80 s, the p95 alert 5 minutes after the latency went up, and the compensation alert about 30 s after the first rejected Sagas. The evidence is in [observability-metrics-and-alerts.md](../../observability-metrics-and-alerts.md), section 6.
+- **With few Sagas, one compensation fires the alert** (1 in 10 is 10 %). The requirement sets no minimum number of Sagas, so none was added. The runbook starts by checking how many there were.
+- **Business rejections count as compensations.** A flight refused by the curfew counts the same as a timeout. The dashboard separates them by reason.
 - **Kubernetes does not use the readiness group of the business services yet.** Their pods are probed by TCP, because the kubelet has no client certificate for mTLS. A management port without mTLS is needed.
 - **The circuit breaker alert counts `half_open` as not recovered.** A circuit breaker that recovers and opens again within the minute keeps the alert active. This is wanted: the destination is still failing.
 - **The p50/p95/p99 shown are estimates between bounds.** Only the 500 ms comparison is exact. Between 750 ms and 1 s, for example, the dashboard shows an interpolated value.

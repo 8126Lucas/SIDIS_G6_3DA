@@ -646,7 +646,7 @@ Stop all port-forwards with `pkill -f "kubectl.*port-forward"`.
 
 ## 10. Observability
 
-Prometheus discovers the pods of the business services and of the gateway through the Kubernetes API (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and scrapes them over HTTPS with the client certificate of `prometheus-pki`. The two Eureka nodes are scraped over HTTP. RabbitMQ is scraped on `rabbitmq:15691` (HTTPS, client certificate): `/metrics` for the totals and `/metrics/detailed` for the depth of each queue. The alert rules (`SidisLatencyP95Above500ms`, `SidisCircuitBreakerOpen`) are under `https://localhost:9090/alerts`; their runbook is in [observability-metrics-and-alerts.md](../../docs/observability-metrics-and-alerts.md). The Prometheus web endpoint is served over HTTPS (`--web.config.file`, `tls_server_config` in `web.yml`) with the same `prometheus-pki` certificate. In `https://localhost:9090/targets` every target must be `UP`.
+Prometheus discovers the pods of the business services and of the gateway through the Kubernetes API (annotations `prometheus.io/scrape`, `path`, `port`, `scheme`) and scrapes them over HTTPS with the client certificate of `prometheus-pki`. The two Eureka nodes are scraped over HTTP. RabbitMQ is scraped on `rabbitmq:15691` (HTTPS, client certificate): `/metrics` for the totals and `/metrics/detailed` for the depth of each queue. The alert rules (`SidisLatencyP95Above500ms`, `SidisCircuitBreakerOpen`, `SidisSagaCompensationRateAbove5Percent`) are under `https://localhost:9090/alerts`; their runbook is in [observability-metrics-and-alerts.md](../../docs/observability-metrics-and-alerts.md). The Prometheus web endpoint is served over HTTPS (`--web.config.file`, `tls_server_config` in `web.yml`) with the same `prometheus-pki` certificate. In `https://localhost:9090/targets` every target must be `UP`.
 
 | Query                                                                       | Shows                        |
 |:----------------------------------------------------------------------------|:-----------------------------|
@@ -668,7 +668,7 @@ Grafana is the dashboard layer on top of Prometheus. It runs as a single Deploym
 | Login       | `GF_SECURITY_USER` / `GF_SECURITY_PASSWORD` from the `.env`, stored in `grafana-secret`                                                                                    |
 | Protocol    | HTTPS (`GF_SERVER_PROTOCOL=https`), certificate and key from `grafana-pki`, mounted in `/etc/grafana/pki`                                                                  |
 | Datasources | Prometheus (default, `https://prometheus:9090`), Loki (`http://loki:3100`) and Jaeger (`http://jaeger:16686`), provisioned from the `grafana-datasources` ConfigMap       |
-| Dashboards  | *SIDIS - Serviços (HTTP)* and *SIDIS - RabbitMQ (filas)*, provisioned from `grafana-dashboards` (folder SIDIS, read-only in the UI)
+| Dashboards  | *SIDIS - Serviços (HTTP)*, *SIDIS - RabbitMQ (filas)* and *SIDIS - Sagas (SFO)*, provisioned from `grafana-dashboards` (folder SIDIS, read-only in the UI)
 | Persistence | None. Dashboards created in the UI are lost when the pod restarts                                                                                                          |
 
 The credentials are not in `values.yaml`. `create-secrets.sh` creates `grafana-secret` with the keys that Grafana reads directly, and the Deployment takes them with `secretKeyRef`.

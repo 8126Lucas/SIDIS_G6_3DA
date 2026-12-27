@@ -24,7 +24,7 @@ RabbitMQ nodes ────────/metrics, /metrics/detailed (HTTPS, mTLS,
                                                             ▼
                                    Prometheus (:9090) ── evaluates sidis.rules.yml every 15 s
                                                             ▼
-                                   Grafana (:3000): folder "SIDIS" (2 dashboards) + Alerting view of the rules
+                                   Grafana (:3000): folder "SIDIS" (3 dashboards) + Alerting view of the rules
 ```
 
 ## 2. Health checks (liveness and readiness)
@@ -95,7 +95,17 @@ Two jobs read each node:
 
 The dashboard groups by queue with `max by (queue)`, so a queue is not counted twice if more than one node of the cluster reports it.
 
-### 3.4. Where Prometheus finds its targets
+### 3.4. Sagas (SFO)
+
+`flight-service` publishes these counters and timers (`SfoSagaMetrics`, defined in [wp1-sagas.md](wp1-sagas.md#sfo-metrics)). They start at zero in every replica:
+
+* `saga_started_total`, `saga_completed_total`;
+* `saga_compensated_total{reason="…"}`: 14 fixed reasons. The curfew (rule R0: departure outside the opening hours of the origin airport) is `CURFEW`;
+* `saga_duration_seconds_count`, `…_sum` and `…_max`, with `outcome="completed"` or `"compensated"`. There is no histogram, so only the mean and the maximum are available, not a p95.
+
+Only flights scheduled with `POST /api/v3/flights` start a Saga. The older `POST /api/flights/scheduled` does not change these metrics.
+
+### 3.5. Where Prometheus finds its targets
 
 | | Docker Compose (`prometheus.yml`) | Kubernetes (Helm `monitoring.yaml`) |
 | :--- | :--- | :--- |
@@ -112,7 +122,7 @@ In Helm the Prometheus pod restarts when `prometheus.yml` or the rules change (`
 
 ## 4. Dashboards
 
-Both are in the Grafana folder **SIDIS**, provisioned from JSON. Changes made in the UI are not saved (`allowUiUpdates: false`): change the JSON and restart Grafana (Compose) or run `helm upgrade` (Kubernetes).
+All three are in the Grafana folder **SIDIS**, provisioned from JSON. Changes made in the UI are not saved (`allowUiUpdates: false`): change the JSON and restart Grafana (Compose) or run `helm upgrade` (Kubernetes).
 
 ### 4.1. SIDIS - Serviços (HTTP) (`sidis-services.json`)
 
@@ -150,6 +160,26 @@ Filter: **Fila**. The dead-letter queues are recognised by their `.dlq` suffix (
 
 *Recorded against a RabbitMQ with `rabbitmq/20-tls.conf`, scraped over mTLS, with two demonstration queues (`demo.sync.queue` with 12 messages and no consumer, `demo.sync.queue.dlq` with 1 message). The numbers match `rabbitmqctl list_queues`.*
 
+### 4.3. SIDIS - Sagas (SFO) (`sidis-sagas.json`)
+
+The counts are sums over all the replicas of `flight-service`.
+
+| Panel | What it shows |
+| :--- | :--- |
+| Sagas iniciadas / concluídas / compensadas | totals in the time range of the dashboard |
+| Taxa de compensação (5 min) | compensated / finished in the last 5 minutes; red from 5 %; "sem Sagas" when none finished |
+| Sagas por minuto | started, completed and compensated per minute |
+| Compensações por motivo | compensations of the last 5 minutes by reason, with `CURFEW (R0)` in purple |
+| Taxa de compensação | the same rate over time, with a dashed line at the 5 % of the alert |
+| Duração das Sagas | mean of the last 5 minutes and recent maximum, completed and compensated |
+| Compensações por motivo no período | table with the 14 reasons and their meaning, including the ones at 0 |
+
+Prometheus extrapolates `increase()` to the edges of the time range, so a total can differ from the real count by 1 or 2 (54 instead of 53 in the image). The exact value is the counter itself, `sum(saga_started_total)`.
+
+![Saga dashboard](observability/metrics/dashboard-sagas.png)
+
+*Recorded after 53 Sagas with known results: 40 completed, 6 `CURFEW`, 3 `SLOT_TAKEN`, 2 `AIRPORT_NOT_CERTIFIED` and 2 `TURNAROUND`. The curves on the left, with timeouts and durations above 2 minutes, are the end of an earlier test with RabbitMQ stopped.*
+
 ## 5. Alerts
 
 The rules are evaluated by Prometheus every 15 seconds. Their state (inactive, pending, firing) is visible in Prometheus (`/alerts`) and in Grafana (**Alerting → Alert rules**, section *Mimir / Cortex / Loki*, read-only). There is no Alertmanager, so no e-mail or chat notification is sent (section 8).
@@ -158,9 +188,11 @@ The rules are evaluated by Prometheus every 15 seconds. Their state (inactive, p
 | :--- | :--- | :--- | :--- |
 | `SidisLatencyP95Above500ms` | `histogram_quantile(0.95, sum by (le, application) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))) > 0.5` | 5 min | warning |
 | `SidisCircuitBreakerOpen` | `sum without (state) (resilience4j_circuitbreaker_state{state=~"open\|half_open\|forced_open"}) > 0` | 1 min | critical |
-| Saga compensation rate above 5 % in 5 min | waits for the Saga metrics (section 8) | | |
+| `SidisSagaCompensationRateAbove5Percent` | `sum(increase(saga_duration_seconds_count{outcome="compensated"}[5m])) / sum(increase(saga_duration_seconds_count[5m])) > 0.05`, only when at least one Saga finished | none | warning |
 
 **Why the circuit breaker alert counts `half_open`:** an open circuit breaker goes to `half_open` after 10 s, and back to `open` if the test calls fail. An expression on `state="open"` alone would restart the one-minute count at every recovery attempt and never fire while the destination stays down. Summing the three states (without the `state` label) keeps one series per circuit breaker that stays `1` until it closes.
+
+**Why the Saga alert has no `for`:** the 5 minutes of the requirement are the window of `increase`. A `for` on top of it would delay the alert beyond 5 minutes. The rate counts finished Sagas (completed + compensated), so Sagas still in progress do not change it.
 
 ### 5.1. Runbook
 
@@ -186,6 +218,21 @@ The rules are evaluated by Prometheus every 15 seconds. Their state (inactive, p
 4. Look at the errors in Loki: `{service_name="<application>"} |= "<name>"` or the 5xx of the caller in the services dashboard.
 5. When the destination is back, the next call after the 10 s wait puts the circuit breaker in `half_open`; if its 3 test calls succeed it closes and the alert clears.
 
+#### SidisSagaCompensationRateAbove5Percent
+
+**Meaning:** more than 5 % of the SFO Sagas that finished in the last 5 minutes were compensated: the flight was rejected and the steps already done were undone.
+
+1. Open the dashboard **SIDIS - Sagas (SFO)** and look at **Compensações por motivo**. The reason tells where to look.
+2. How many Sagas are there? With few Sagas one rejection is enough (1 in 10 is 10 %). A single `CURFEW` or `SLOT_TAKEN` is a rejected request, not a failure of the system.
+3. **`TIMEOUT_ROUTE_VALIDATION`, `TIMEOUT_SLOT_RESERVATION`** (a participant did not answer): this is a failure.
+   * Is RabbitMQ up, and do the work queues have consumers? Dashboard **SIDIS - RabbitMQ (filas)**: *Filas de trabalho sem consumidor*, *Mensagens nas DLQ*.
+   * Are `route-service` and `airport-service` ready?
+   * After a broker failure, check that no slot stayed reserved for a rejected flight: compare `sfo_departure_slots` (`airport_db`) with the `REJECTED` Sagas in `sfo_saga` (`flight_db`).
+4. **`AIRPORT_NOT_CERTIFIED`, `AIRPORT_NOT_OPERATIONAL`, `ROUTE_NOT_ACTIVE`, `AIRCRAFT_UNAVAILABLE`**: check the data of that airport, route or aircraft (expired certification, closed airport, aircraft in maintenance).
+5. **`CURFEW`, `SLOT_TAKEN`, `TURNAROUND`**: the requests break a business rule. Many of them together point to a client or a planner that sends wrong times.
+6. One Saga in detail: `{service_name=~".+"} |= "<sagaId>"` in Loki shows its steps in every service.
+7. The alert clears by itself when the rate is back at 5 % or less, at most 5 minutes after the last compensation.
+
 ## 6. How it was verified
 
 ### 6.1. Rule tests (promtool)
@@ -202,7 +249,9 @@ The tests fire each alert on purpose with synthetic series and check the cases a
 * p95: a service with 90 % of the requests up to 500 ms fires after 5 minutes (p95 625 ms); a service with exactly 95 % does not; slow `/actuator` requests do not.
 * circuit breaker: open → half_open → open for 90 s fires; open for 45 s then closed does not.
 
-The tests were checked against two broken versions of the rules (the circuit breaker rule on `state="open"` only, and the p95 rule without the `/actuator` filter); both make the tests fail.
+* Sagas: 6 % compensated, adding up two replicas, fires, and clears after the compensations stop; exactly 5 % does not; no finished Sagas does not; the restart of a replica does not.
+
+The tests were checked against five broken versions of the rules, and each one makes them fail: the circuit breaker rule on `state="open"` only, the p95 rule without the `/actuator` filter, and the Saga rule with `>=`, with the compensations of one replica only, and without the 5-minute window.
 
 ### 6.2. Circuit breaker alert, live
 
@@ -231,12 +280,41 @@ The test was run a second time (Redis frozen at 19:40:46, rule pending at 19:42:
 
 *Grafana → Alerting → Alert rules. First image: both rules firing. Second image: a few minutes after Redis was back, the p95 rule is normal again; the circuit breaker rule is still firing because route-service was never started.*
 
-### 6.4. Configuration checks
+### 6.4. Saga metrics and compensation alert, live
+
+27 Dec 2026, k3d cluster with the Helm chart (5 pods of `flight-service`, one of them canary). The RabbitMQ readiness probe was changed in the test copy of the chart (section 8). Every Saga was sent with a known expected result.
+
+**Counters:** 53 Sagas (40 completed, 6 `CURFEW`, 3 `SLOT_TAKEN`, 2 `AIRPORT_NOT_CERTIFIED`, 2 `TURNAROUND`). Each counter went up by exactly the number sent.
+
+**Alert** (UTC):
+
+| Time | Event |
+| :--- | :--- |
+| 20:34:09 | 40 valid Sagas; rate 0 %, alert **inactive** |
+| 20:34:57 | 1 valid Saga and 6 with departure at 03:00 (`CURFEW`) |
+| 20:35:30 | alert **firing**; the rate settles at 12.6 % |
+| 20:40:31 | 5 minutes without new compensations; alert **inactive** |
+
+![Compensation alert firing in Prometheus](observability/metrics/alert-sagas-firing.png)
+
+![Saga dashboard while the alert was firing](observability/metrics/dashboard-sagas-alert.png)
+
+**Postman collections**, run with Newman against the same cluster. The counters were read before and after each run:
+
+| Collection | Compared | Result |
+| :--- | :--- | :--- |
+| `SIDIS HTTP Tests` (CI) | 70 requests through the gateway, by status code | all equal; it starts no Sagas |
+| `AISafe-Global-System` | requests through the gateway, by status code | all equal |
+| `AISafe-Global-System`, *Journey 3* (3 runs) | per run: 2 Sagas started, 1 completed, 1 `CURFEW` | all equal |
+
+The failed assertions of the global collection are explained in [postman/README.md](postman/README.md).
+
+### 6.5. Configuration checks
 
 * `helm lint` and `helm template` of the chart: ConfigMaps `grafana-dashboards`, `grafana-dashboard-provider` and `prometheus-rules` (rules only, without the test file), volumes and checksums.
 * `promtool check config` of the Compose `prometheus.yml` and of the one rendered by Helm.
 * `docker compose config` with all profiles.
-* Every query of both dashboards was run through Grafana's `/api/ds/query` against live data, without errors.
+* Every query of the HTTP and RabbitMQ dashboards was run through Grafana's `/api/ds/query` against live data, without errors. The queries of the Saga dashboard were run in Prometheus and checked in Grafana.
 
 ## 7. Useful PromQL queries (Grafana → Explore → Prometheus)
 
@@ -246,12 +324,16 @@ The test was run a second time (Redis frozen at 19:40:46, rule pending at 19:42:
 | Share of requests up to 500 ms | `sum by (application) (rate(http_server_requests_seconds_bucket{le="0.5",uri!~"/actuator.*"}[5m])) / sum by (application) (rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m]))` |
 | Circuit breakers not closed | `sum without (state) (resilience4j_circuitbreaker_state{state=~"open\|half_open\|forced_open"}) > 0` |
 | Messages in the DLQs | `max by (queue) (rabbitmq_detailed_queue_messages{queue=~".+\\.dlq"}) > 0` |
+| Sagas by result since the pods started | `sum by (outcome) (saga_duration_seconds_count)` |
+| Compensations by reason, last 5 min | `sum by (reason) (increase(saga_compensated_total[5m])) > 0` |
 | Firing alerts | `ALERTS{alertstate="firing"}` |
 
 ## 8. Known limitations and pending work
 
-* **Saga metrics, dashboard and compensation alert:** pending the Saga metric names (started, completed, compensated by reason including the R0 curfew, duration) from the Saga owner.
+* **RabbitMQ is not Ready with the current chart:** its readiness probe (`check_port_connectivity`) tests every port through the pod name, but `15692` only listens on `127.0.0.1` (section 3.3). Adding `--address 127.0.0.1` to the command worked in the cluster of section 6.4. It is not in the chart yet.
+* **The histogram bounds of section 3.1 are overridden:** `application.properties` sets the same property a second time, with `100ms,500ms,1s`, and the last one wins. The 500 ms comparison, the p95 alert and the SLOs stay exact, but p50/p95/p99 are less precise and never show more than 1 s.
+* **Prometheus keeps no history across restarts:** it has no volume in Kubernetes, so a change to the rules (which restarts it) clears the metrics.
 * **Readiness not used by Kubernetes for the business services:** their probes are TCP because of mTLS (section 2). Pending a management port without mTLS in the chart.
 * **No Alertmanager:** alerts are visible in Prometheus and Grafana but not sent anywhere.
 * **The rule tests do not run in CI yet:** they run with `promtool` (section 6.1).
-* **The live verification ran on one machine** with one RabbitMQ node and one instance of `aircraft-service`. The three-node cluster on PC3/PC5 and the Kubernetes chart were checked by configuration only (section 6.4).
+* **The live verification ran on one machine** with one RabbitMQ node and one instance of `aircraft-service`. The three-node cluster on PC3/PC5 and the Kubernetes chart were checked by configuration only (section 6.5), except for what section 6.4 ran on k3d.
