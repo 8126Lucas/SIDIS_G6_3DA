@@ -30,7 +30,8 @@ Leituras que o orquestrador faz antes do passo T1.
 | Pedido | Produtor | Schema |
 |---|---|---|
 | `GET /api/hangar/aircraft/{registrationNumber}` | aircraft-service | `http/aircraft.schema.json` |
-| `GET /api/routes/{routeId}` | route-service | `http/route.schema.json` |
+
+A rota (`GET` e `PATCH /api/routes/{id}`) é coberta pelos testes Pact, descritos abaixo.
 
 As restantes chamadas HTTP do sistema não estão cobertas por estes contratos.
 
@@ -54,3 +55,27 @@ O CI corre este comando em cada pull request para `main`, por isso uma violaçã
 1. Alterar o schema e os exemplos.
 2. Adaptar produtor e consumidor no mesmo pull request.
 3. Manter a compatibilidade durante um canary (ver a secção 7.6 de `deploy/docs/deployment.md`).
+
+## Pact (contratos orientados pelo consumidor)
+
+| Consumidor | Fornecedor | Interações |
+|---|---|---|
+| flight-service (Flight Operations) | airport-service | `GET /api/airports/{iata}` |
+| flight-service | route-service | `GET` e `PATCH /api/routes/{id}` |
+| flight-service (orquestrador SFO) | aircraft-service | Respostas T3: reservada, indisponível, turnaround |
+
+Do contexto Aircraft & Maintenance, só o `aircraft-service` envia respostas ao orquestrador.
+
+Os testes `*ConsumerPactTest` geram os ficheiros em `contracts/pacts/`; os testes `*ProviderPactTest` verificam-nos. Depois de mudar um consumidor:
+
+```bash
+rm -rf contracts/pacts
+./mvnw test -pl flight-service -am -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw test -pl aircraft-service,airport-service,route-service -am -Dtest='*ProviderPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+Os ficheiros de `contracts/pacts/` são versionados.
+
+## OpenAPI 3
+
+As especificações das APIs externas (aircraft, airport, flight, maintenance e route) ficam em `docs/openapi/`. São geradas pelo springdoc com `bash scripts/exportar-openapi.sh`, com os serviços em execução no perfil `test`. O CI gera-as e publica-as no artefacto `contratos`; os ficheiros versionados atualizam-se a partir daí.
