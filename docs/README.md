@@ -62,7 +62,8 @@ docs/
 ├── failure-experiments.md                 # Failure experiments on Kubernetes: participant down, RabbitMQ restart (F1), results
 ├── quality-evaluation-iso25010.md         # ISO/IEC 25010: reliability, compatibility, security, performance (13 scenarios with evidence)
 ├── wp1-sagas.md                           # SFO and GAUM workflows, diagrams and comparison
-├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 traces/logs, 012 GAUM, 013 circuit breakers, 014 DLQs, 015 metrics/alerts)
+├── adr/                                   # ADR index (decision, author, status) and template
+├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 traces/logs, 012 GAUM, 013 circuit breakers, 014 DLQs, 015 metrics/alerts and retries, 016 timeouts, 017 RGPD)
 └── postman/
     ├── README.md                                     # How to run the collection and how it is organised
     ├── AISafe-Global-System.postman_collection.json  # Global Postman integration collection
@@ -137,6 +138,10 @@ docs/
 * [Failure experiments](failure-experiments.md) stops a participant and RabbitMQ with Sagas in progress on the Kubernetes deployment: hypothesis, fault, results of the 15 runs, evidence and the problems found (#62).
 * [Quality evaluation (ISO/IEC 25010)](quality-evaluation-iso25010.md) rates reliability, compatibility, security and performance with quality attribute scenarios linked to measurements, and lists what to improve first (#62).
 
+### 3.12. Architecture Decision Records and RGPD
+* [ADR index](adr/README.md): every decision with its author and status, and the [template](adr/template.md) for new ones.
+* [ADR-017](architecture/decisions/ADR-017-rgpd-erasure-and-immutable-events.md): which personal data the system stores, how to erase it without breaking the event store, retention and protection.
+
 ---
 
 ## 4. Master Network Topology & Allocated Service Ports
@@ -195,4 +200,5 @@ To ensure a complete and successful project submission, the root `/docs/` folder
 - [x] **Observability — Tracing, Centralized Logs and RGPD** (`observability-tracing-and-logs.md`) with ADR-011 (Jaeger + Loki vs ELK/Zipkin, 100% sampling).
 - [x] **Failure Experiments** (`failure-experiments.md`): one participant and RabbitMQ (variant F1) stopped with Sagas in progress, with scripts, logs and captures.
 - [x] **Quality Evaluation, ISO/IEC 25010** (`quality-evaluation-iso25010.md`): scenarios for reliability, compatibility, security and performance efficiency, with measured results.
+- [x] **ADR Index and Template** (`adr/`) with authors, and the RGPD decision (ADR-017).
 - [x] **Global Postman Integration Test Collection** (`postman/AISafe-Global-System.postman_collection.json`) featuring end-to-end user journeys across all microservices.

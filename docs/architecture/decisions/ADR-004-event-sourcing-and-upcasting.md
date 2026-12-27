@@ -4,6 +4,8 @@
 
 **Status:** Accepted
 
+**Author:** Lucas Santos (1241008)
+
 **Domain:** `aircraft-service`
 
 ## 1. Context

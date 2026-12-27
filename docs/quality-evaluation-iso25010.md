@@ -162,7 +162,7 @@ All roles and endpoints: [access matrix](security-access-matrix.md).
 | Environment | Normal operation |
 | Response | The value is replaced with `[REDACTED]` before it is sent |
 | Measure | No credential in the exported data |
-| **Result** | **5 of 5** in `SensitiveDataMaskingTest`. Details and retention: [RGPD section](observability-tracing-and-logs.md#4-rgpd). |
+| **Result** | **5 of 5** in `SensitiveDataMaskingTest`. Details and retention: [RGPD section](observability-tracing-and-logs.md#4-rgpd). Personal data and erasure: [ADR-017](architecture/decisions/ADR-017-rgpd-erasure-and-immutable-events.md). |
 
 ## 6. Performance efficiency
 
