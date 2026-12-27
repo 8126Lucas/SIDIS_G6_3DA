@@ -6,14 +6,20 @@ import com.sidis.flightservice.Flight.infrastructure.client.RouteRestClientServi
 import com.sidis.flightservice.Flight.infrastructure.client.route.UpdateRouteRequest;
 import com.sidis.flightservice.exceptions.DomainException;
 import com.sidis.flightservice.exceptions.GlobalExceptionHandler;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.RetryRegistry;
+import io.github.resilience4j.spring6.bulkhead.configure.BulkheadAspect;
+import io.github.resilience4j.spring6.circuitbreaker.configure.CircuitBreakerAspect;
+import io.github.resilience4j.spring6.retry.configure.RetryAspect;
 import io.github.resilience4j.springboot3.bulkhead.autoconfigure.BulkheadAutoConfiguration;
 import io.github.resilience4j.springboot3.circuitbreaker.autoconfigure.CircuitBreakerAutoConfiguration;
 import io.github.resilience4j.springboot3.retry.autoconfigure.RetryAutoConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.aop.AopAutoConfiguration;
 import org.springframework.boot.test.context.TestComponent;
@@ -22,6 +28,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -60,6 +67,37 @@ class FlightCircuitBreakerTest {
             .withPropertyValues("resilience4j.retry.configs.default.wait-duration=10ms")
             .withUserConfiguration(Clients.class)
             .withBean("globalLoadBalancedBuilder", RestClient.Builder.class, () -> builder);
+
+    @Test
+    void circuitWrapsRetryAndEachAttemptAcquiresItsOwnPermit() {
+        runner.run(context -> {
+            assertEquals(100, context.getBean(CircuitBreakerAspect.class).getOrder());
+            assertEquals(200, context.getBean(RetryAspect.class).getOrder());
+            assertEquals(300, context.getBean(BulkheadAspect.class).getOrder());
+        });
+    }
+
+    @Test
+    void circuitIgnoresInitial503WhenTheRetryFindsTheBulkheadFull() {
+        server.expect(requestTo("http://airport-service/api/airports/OPO"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        runner.withPropertyValues("resilience4j.bulkhead.instances.airportRest.max-concurrent-calls=1")
+                .run(context -> {
+                    var airports = context.getBean(AirportRestClientService.class);
+                    var bulkhead = context.getBean(BulkheadRegistry.class).bulkhead("airportRest");
+                    var retry = context.getBean(RetryRegistry.class).retry("airportRest");
+                    var circuit = context.getBean(CircuitBreakerRegistry.class).circuitBreaker("airportRest");
+                    // Simulate another caller taking the released permit during backoff.
+                    retry.getEventPublisher().onRetry(event -> bulkhead.acquirePermission());
+                    try {
+                        assertThrows(BulkheadFullException.class, () -> airports.findAirportByIataCode("OPO"));
+                        assertEquals(0, circuit.getMetrics().getNumberOfBufferedCalls());
+                        server.verify();
+                    } finally {
+                        bulkhead.releasePermission();
+                    }
+                });
+    }
 
     @Test
     void saturatedAirportRejectsImmediatelyWithoutRetryOrCircuitFailureAndLeavesAircraftAvailable() {
@@ -133,6 +171,29 @@ class FlightCircuitBreakerTest {
             var limits = context.getBean(BulkheadRegistry.class).bulkhead("airportRest");
             assertEquals(10, limits.getMetrics().getAvailableConcurrentCalls());
             mvc.perform(get("/lookup")).andExpect(status().isConflict());
+            server.verify();
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "500, 2, 503",
+            "501, 1, 500",
+            "502, 2, 503",
+            "503, 2, 503",
+            "504, 2, 503",
+            "505, 1, 500"
+    })
+    void onlyTransientServerErrorsAreRetriedAndMappedTo503(int downstreamStatus, int attempts, int responseStatus) {
+        server.expect(times(attempts), requestTo("http://airport-service/api/airports/OPO"))
+                .andRespond(withStatus(HttpStatus.valueOf(downstreamStatus)));
+        runner.run(context -> {
+            var airports = context.getBean(AirportRestClientService.class);
+            MockMvcBuilders.standaloneSetup(new AirportLookup(airports))
+                    .setControllerAdvice(new GlobalExceptionHandler()).build()
+                    .perform(get("/lookup"))
+                    .andExpect(status().is(responseStatus))
+                    .andExpect(jsonPath("$.status").value(responseStatus));
             server.verify();
         });
     }

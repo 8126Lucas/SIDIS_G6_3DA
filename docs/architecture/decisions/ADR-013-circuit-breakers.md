@@ -41,11 +41,15 @@ The recovery settings are local design choices in each service's `application.pr
 | `OPEN` | Refuse calls for 10 seconds. The next request starts recovery. |
 | `HALF_OPEN` | Allow three probes. Two or three failures reopen the circuit. Otherwise close it and start a fresh window. |
 
-In all five services the circuit wraps [Resilience4j Retry](ADR-015-retry-backoff-jitter.md).
-A [semaphore bulkhead](ADR-016-timeout-bulkhead-fallback.md) limits concurrent attempts.
-The circuit ignores local bulkhead rejections.
-One completed operation contributes one outcome, even when it takes two attempts.
-A refusal skips retries.
+All five services set the Spring aspect order explicitly. The circuit breaker (100) wraps
+[Retry](ADR-015-retry-backoff-jitter.md) (200), which acquires a
+[semaphore bulkhead](ADR-016-timeout-bulkhead-fallback.md) permit (300) for each attempt.
+An open circuit blocks the first attempt. Otherwise the circuit sees only the final outcome.
+
+If the first attempt receives HTTP 503, it releases its permit before backoff. Another
+caller can take the last permit before the second attempt. In that case the circuit sees
+only `BulkheadFullException`, which it ignores as a local rejection. The initial 503
+therefore adds no failure to the circuit's sliding window.
 
 ## Failure handling
 
@@ -55,7 +59,8 @@ A refusal skips retries.
   that already returns an empty result for a missing resource completes successfully.
 * A refused call throws `CallNotPermittedException` before the client contacts the dependency.
   The HTTP exception handler returns `503 Service Unavailable` with the existing `ErrorDetails`
-  format. A dependency outage or timeout that trips the circuit also maps to HTTP `503`.
+  format. Downstream HTTP 500, 502, 503 and 504 also map to 503. Other downstream 5xx
+  responses such as 501 count as circuit failures but go to the generic HTTP 500 handler.
 * RabbitMQ delivery, Saga compensation and forwarding to another replica are outside these
   circuits. This change adds no fallback data or retries to writes.
 
