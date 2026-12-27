@@ -74,4 +74,4 @@ Without that variable JUnit skips both broker suites.
 
 The [bulkhead](architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) allows ten concurrent attempts
 per replica, destination and protocol. This is a local design choice. F1 specifies a separate
-[broker restart experiment](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/62) with at least ten Sagas in progress.
+[broker restart experiment](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/62) with at least ten Sagas in progress. Its results are in [failure-experiments.md](failure-experiments.md).

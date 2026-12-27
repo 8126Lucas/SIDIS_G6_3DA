@@ -60,6 +60,7 @@ Taken from the profiles in `docker-compose.yml` (each PC starts its own profile)
 - **Metrics, dashboards and alerts (#61):** Prometheus at `http://<IP_PC1>:9090` (rules under **Alerts**), Grafana folder **SIDIS** with the dashboards *Serviços (HTTP)* (request rate, errors, p50/p95/p99 per service), *RabbitMQ (filas)* (queue depth, DLQs) and *Sagas (SFO)* (started, completed, compensated by reason, duration). Alerts: p95 above 500 ms for 5 minutes, circuit breaker not closed for 1 minute, more than 5 % of the Sagas compensated in 5 minutes. Health: `/actuator/health/liveness` and `/actuator/health/readiness` on every service. Runbook and evidence: [docs/observability-metrics-and-alerts.md](docs/observability-metrics-and-alerts.md).
 - **Run on one machine (as CI does):** start PostgreSQL (with the five `*_db` databases), RabbitMQ, one Redis per service and Keycloak (`keycloak/realm-aisafe.json`, port `8180`, the variables of `.env.example`), then run each jar with `-Dspring.profiles.active=test` (discovery with `test,node1`). See [docs/ci-cd-pipelines.md](docs/ci-cd-pipelines.md).
 - **Kubernetes (k3d + Helm):** chart in `deploy/helm/sidis`, with Prometheus, Grafana, Jaeger and Loki included: [deploy/README.md](deploy/README.md).
+- **Failure experiments (#62):** with the Kubernetes deployment running, `./run-all.sh --failures` in `deploy/helm/sidis/tests` stops an `aircraft-service` pod and restarts RabbitMQ with Sagas in progress, and checks that every Saga ends without duplicates. Results and evidence: [docs/failure-experiments.md](docs/failure-experiments.md).
 - **Postman:** collections and environments in [docs/postman](docs/postman/README.md).
 - **Documentation:** [docs/README.md](docs/README.md) (global) and `docs/` inside each service.
 
@@ -89,6 +90,7 @@ This repository implements automated workflows via GitHub Actions:
 - **Plain-text traffic left:** Eureka, Keycloak, PostgreSQL, Redis, the RabbitMQ management UI and the HAProxy stats page are not encrypted; mTLS covers REST, gRPC, AMQP and the Prometheus scrape (services and RabbitMQ metrics). Spans and logs also go to Jaeger and Loki over plain HTTP (credentials masked).
 - **Observability:** Jaeger and Loki run once on PC1; Jaeger keeps the last 5 000 traces in memory (lost on restart). Each service instance exports at most 100 spans per trace and cuts stack traces at 4 096 characters, so a trace stuck in a redelivery loop shows only its first attempts. The SFO participants include `sagaId` in their logs so you can follow a Saga across services in Loki.
 - **Metrics and alerts:** no Alertmanager, so alerts show in Prometheus and Grafana but are not sent anywhere. In Kubernetes the business services are probed by TCP (mTLS), so their readiness group is not used yet. The RabbitMQ readiness probe of the chart does not pass yet, and the histogram bounds are overridden by a second definition: [details](docs/observability-metrics-and-alerts.md#8-known-limitations-and-pending-work).
+- **Failures in Kubernetes:** a RabbitMQ outage longer than about a minute rejects Sagas and can leave slots booked for rejected flights. The gateway has no timeout and can lose requests when it scales down: [measured results](docs/failure-experiments.md#6-problems-found).
 - **Certificates:** renewed by hand every year, no revocation; the PC IPs are in the certificates, so an IP change needs new certificates. In Kubernetes the services register in Eureka by Service name, which is in the certificates.
 - **Old secrets in the Git history:** removed from the code in #59 but not from old commits; never reuse those values.
 - **Projection errors** can leave Redis stale. Inspect the [dead-letter queue](docs/architecture/decisions/ADR-014-rabbitmq-dead-letters.md) after listener retries run out.
@@ -120,7 +122,8 @@ SIDIS_G6_3DA/
 ├── data/                  # volumes mounted by docker-compose (not tracked)
 ├── deploy/
 │   └── helm/sidis/        # Kubernetes Helm chart (guide in deploy/docs/deployment.md)
-│       └── files/         # dashboards/ (Grafana JSON) and alerts/ (Prometheus rules + promtool tests), also used by docker-compose
+│       ├── files/         # dashboards/ (Grafana JSON) and alerts/ (Prometheus rules + promtool tests), also used by docker-compose
+│       └── tests/         # deployment tests and failure experiments (run-all.sh)
 ├── pki/
 │   ├── generate-certs.sh  # private CA + one certificate per component (output in pki/out/, not tracked)
 │   └── out/               # generated locally, never committed

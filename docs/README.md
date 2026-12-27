@@ -57,7 +57,9 @@ docs/
 ├── ci-cd-pipelines.md                     # GitHub Actions CI (secret scan, E2E and mTLS tests) and CD (Docker images)
 ├── observability-tracing-and-logs.md      # OpenTelemetry tracing (Jaeger), centralized logs (Loki), Grafana, RGPD, diagnosis guide
 ├── observability-metrics-and-alerts.md    # Health groups, latency histogram, Grafana dashboards, alert rules, runbook, evidence
-├── observability/                         # Saved Jaeger traces (traces/) and dashboard/alert screenshots (metrics/)
+├── observability/                         # Saved Jaeger traces (traces/), dashboard/alert screenshots (metrics/) and failure experiment logs and captures (failures/)
+├── sfo-resilience-validation.md           # Integration tests of the SFO Saga and WP3, group 6 parameters
+├── failure-experiments.md                 # Failure experiments on Kubernetes: participant down, RabbitMQ restart (F1), results
 ├── wp1-sagas.md                           # SFO and GAUM workflows, diagrams and comparison
 ├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 traces/logs, 012 GAUM, 013 circuit breakers, 014 DLQs, 015 metrics/alerts)
 └── postman/
@@ -131,6 +133,7 @@ docs/
 * [ADR-015](architecture/decisions/ADR-015-retry-backoff-jitter.md) defines which reads can be retried and how backoff and jitter limit retries.
 * [ADR-016](architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) covers the 900 ms timeout, concurrency limits and HTTP 503 fallback.
 * [SFO and resilience validation](sfo-resilience-validation.md) lists the scenarios, group 6 checks and commands to reproduce the integration tests.
+* [Failure experiments](failure-experiments.md) stops a participant and RabbitMQ with Sagas in progress on the Kubernetes deployment: hypothesis, fault, results of the 15 runs, evidence and the problems found (#62).
 
 ---
 
@@ -188,4 +191,5 @@ To ensure a complete and successful project submission, the root `/docs/` folder
 - [x] **Master Network & Security Topology Document** (`global-network-and-ports.md`) detailing the HAProxy entry point, PC distribution, JWT authentication flow, Eureka load balancing, and port allocations.
 - [x] **mTLS, Certificate Management and Secrets** (`security-mtls-and-secrets.md`) with ADR-009 (mTLS in the application vs service mesh) and ADR-010 (Kubernetes Secrets vs Vault).
 - [x] **Observability — Tracing, Centralized Logs and RGPD** (`observability-tracing-and-logs.md`) with ADR-011 (Jaeger + Loki vs ELK/Zipkin, 100% sampling).
+- [x] **Failure Experiments** (`failure-experiments.md`): one participant and RabbitMQ (variant F1) stopped with Sagas in progress, with scripts, logs and captures.
 - [x] **Global Postman Integration Test Collection** (`postman/AISafe-Global-System.postman_collection.json`) featuring end-to-end user journeys across all microservices.

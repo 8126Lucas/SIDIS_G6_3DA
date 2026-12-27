@@ -719,6 +719,8 @@ Every deployment test is a script in `../helm/sidis/tests`. They share `lib.sh` 
 | `test-hpa.sh`            | Generates CPU load and verifies automatic scale-up and scale-down of `maintenance-service` (about 10 minutes)                                                   | Scales from 2 to 5 replicas and returns to 2; all checks pass    |
 | `test-rolling-update.sh` | Restarts `maintenance-service` with the HPA active; availability and surge limits are respected                                                                 | Rollout completes, no violations                                 |
 | `test-canary.sh`         | Canary release of `flight-service`: successful promotion and failed release with automatic rollback (about 10 minutes)                                          | Promotion and rollback checks pass                               |
+| `test-failure-participant.sh` | Stops one `aircraft-service` pod (`one`) or all of them for 40 s (`all`) with SFO Sagas in progress (1 to 3 minutes) | Every accepted Saga ends, no duplicates or bookings left behind, the service answers again ([results](../../docs/failure-experiments.md)) |
+| `test-failure-rabbitmq.sh` | Restarts RabbitMQ (`restart`), kills its pod (`kill`) or stops it for 100 s (`outage`) with at least 10 SFO Sagas in progress, variant F1 (1 to 3 minutes) | The same checks. `outage` can fail because of slots left booked, a known problem ([details](../../docs/failure-experiments.md#52-outage-longer-than-the-sagas-wait)) |
 | `run-postman.sh`         | The Postman collection of the CI pipeline passes against the cluster (Newman)                                                                                   | Newman exit code `0`                                             |
 | `run-java-tests.sh`      | The Java tests pass against the cluster (section 11.2)                                                                                                          | Maven `BUILD SUCCESS`                                            |
 | `reset-data.sh`          | Recreates the five databases, flushes the Redis instances and restarts the business services, to return to the initial data                                    | "Dados repostos."                                                |
@@ -731,6 +733,7 @@ cd deploy/helm/sidis/tests
 ./run-all.sh                          # smoke-test, test-replicas, test-ingress
 ./run-all.sh --resilience --postman   # plus the pod deletion and the Postman collection
 ./run-all.sh --hpa --rolling --canary --sentinel # the tests that change the cluster, always run last
+./run-all.sh --failures               # an aircraft-service pod and RabbitMQ stopped with Sagas in progress
 ./test-ingress.sh                     # one test alone
 
 # Redis Sentinel (also part of run-all.sh; the failover deletes the primary pod of the instance)
@@ -742,7 +745,7 @@ NO_FAILOVER=1 ./test-redis-sentinel.sh            # read-only checks
 EXPECTED_REPLICAS=1 ./run-all.sh
 ```
 
-`run-all.sh` flags: `--postman`, `--java`, `--resilience`, `--hpa`, `--rolling`, `--canary`, `--sentinel`. The ones that change the cluster (`--resilience`, `--hpa`, `--rolling`, `--canary`) run after the read-only tests.
+`run-all.sh` flags: `--postman`, `--java`, `--resilience`, `--hpa`, `--rolling`, `--canary`, `--sentinel`, `--failures`. The ones that change the cluster (`--resilience`, `--sentinel`, `--hpa`, `--rolling`, `--canary`, `--failures`) run after the read-only tests.
 
 Notes:
 
@@ -751,6 +754,7 @@ Notes:
 - **Resilience.** During the 60 seconds of `test-resilience.sh`, some requests can fail (`500` or `503`) until the gateway refreshes its cache (about 10 seconds with the settings of section 7.3). The test accepts that window.
 - **Redis failover.** `test-redis-sentinel.sh` takes about two minutes (30 requests, one every 2 s, plus the recovery of the old pod). If the endpoint does not read the Redis of the instance, the `200` responses during the failover prove nothing about Redis; the connection check (check 3) does.
 - **Canary and environment.** `test-canary.sh` changes the release with `helm upgrade`; run it with the values of the environment you are testing (section 7.6).
+- **Failure experiments.** `test-failure-participant.sh` and `test-failure-rabbitmq.sh` create aircraft and flights and write a log per run to `target/failure-experiments/` (`OUT_DIR`). `--failures` runs only the modes `one` and `restart`; run the other modes (`all`, `kill`, `outage`) on their own.
 - **Postman data.** The collection creates data, so a second run against the same databases can fail on duplicates. To start from the initial data:
 
   ```bash
