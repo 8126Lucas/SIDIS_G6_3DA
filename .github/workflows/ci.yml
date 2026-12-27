@@ -240,8 +240,27 @@ jobs:
           echo "A aguardar 120 segundos para o Eureka registar todos os nós..."
           sleep 120
 
+      - name: Gerar os pactos do consumidor
+        env:
+          PACT_DO_NOT_TRACK: "true"
+        run: |
+          rm -rf contracts/pacts
+          ./mvnw -B test -pl flight-service -am -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+
       - name: Validar Todos os Módulos (Testes Java E2E)
         run: ./mvnw verify
+
+      - name: Exportar as especificações OpenAPI
+        run: bash scripts/exportar-openapi.sh
+
+      - name: Guardar pactos e OpenAPI
+        uses: actions/upload-artifact@v4
+        with:
+          name: contratos
+          path: |
+            contracts/pacts
+            docs/openapi
+          if-no-files-found: error
 
       - name: Mostrar logs em caso de falha
         if: failure()

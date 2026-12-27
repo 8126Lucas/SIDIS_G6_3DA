@@ -25,7 +25,6 @@ import java.util.Optional;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** Airports cumpre o que Flight Operations espera. */
 @Provider("airport-service")
 @PactFolder("../contracts/pacts")
 class AirportProviderPactTest {

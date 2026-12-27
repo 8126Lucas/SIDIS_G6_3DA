@@ -20,7 +20,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** A resposta HTTP consultada pelo orquestrador cumpre o contrato. */
 class AircraftHttpProviderContractTest {
 
     @Test
@@ -41,7 +40,7 @@ class AircraftHttpProviderContractTest {
                 mock(PeerForwarder.class));
 
         var body = MockMvcBuilders.standaloneSetup(controller)
-                // Datas em texto ISO-8601, como na aplicação (Spring Boot)
+                // Datas em texto ISO-8601
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(Jackson2ObjectMapperBuilder.json()
                         .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                         .build()))

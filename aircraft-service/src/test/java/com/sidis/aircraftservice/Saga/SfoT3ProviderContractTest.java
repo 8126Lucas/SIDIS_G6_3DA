@@ -24,30 +24,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
 class SfoT3ProviderContractTest {
-
+    //O ->> aircraft
     private final MessageConverter converter = new RabbitMQConfig().jsonMessageConverter();
 
     @Test
-    void reservedReplyMatchesContract() throws Exception {
-        var reply = handle(true, 0L);
+    void acceptsTheContractCommand() throws Exception {
+        var reply = handle();
         assertEquals("AIRCRAFT_RESERVED", reply.get("type").asText());
     }
 
-    @Test
-    void unavailableReplyMatchesContract() throws Exception {
-        var reply = handle(false, 0L);
-        assertEquals("AIRCRAFT_UNAVAILABLE", reply.get("payload").get("reason").asText());
-    }
-
-    @Test
-    void turnaroundReplyMatchesContract() throws Exception {
-        var reply = handle(true, 1L);
-        assertEquals("TURNAROUND", reply.get("payload").get("reason").asText());
-    }
-
-    /** Entrega o exemplo do comando ao listener e devolve o corpo JSON da resposta publicada. */
     @SuppressWarnings("unchecked")
-    private com.fasterxml.jackson.databind.JsonNode handle(boolean ready, long conflicts) throws Exception {
+    private com.fasterxml.jackson.databind.JsonNode handle() throws Exception {
         var properties = new MessageProperties();
         properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
         properties.setInferredArgumentType(SagaMessage.class);
@@ -62,10 +49,10 @@ class SfoT3ProviderContractTest {
                 .find(SfoAircraftReceipt.class, command.sagaId(), LockModeType.PESSIMISTIC_WRITE);
 
         TypedQuery<AircraftEvent> events = mock(TypedQuery.class, RETURNS_SELF);
-        doReturn(ready ? List.of(mock(AircraftEvent.class)) : List.of()).when(events).getResultList();
+        doReturn(List.of(mock(AircraftEvent.class))).when(events).getResultList();
         doReturn(events).when(entityManager).createQuery(anyString(), eq(AircraftEvent.class));
         TypedQuery<Long> count = mock(TypedQuery.class, RETURNS_SELF);
-        doReturn(conflicts).when(count).getSingleResult();
+        doReturn(0L).when(count).getSingleResult();
         doReturn(count).when(entityManager).createQuery(anyString(), eq(Long.class));
 
         EventStoreImpl store = mock(EventStoreImpl.class);

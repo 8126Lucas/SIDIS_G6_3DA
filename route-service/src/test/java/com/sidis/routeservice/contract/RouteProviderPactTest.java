@@ -32,7 +32,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** Routes cumpre o que Flight Operations espera. */
 @Provider("route-service")
 @PactFolder("../contracts/pacts")
 class RouteProviderPactTest {

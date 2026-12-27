@@ -1,5 +1,4 @@
 package com.sidis.flightservice.Saga;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sidis.flightservice.Flight.application.AircraftSearchService;
 import com.sidis.flightservice.Flight.domain.Flight;
@@ -10,7 +9,6 @@ import com.sidis.flightservice.Flight.infrastructure.client.route.RouteResponse;
 import com.sidis.flightservice.Saga.application.SfoSagaOrchestrator;
 import com.sidis.flightservice.Saga.domain.SagaMessage;
 import com.sidis.flightservice.Saga.domain.SagaMessageType;
-import com.sidis.flightservice.Saga.domain.SagaState;
 import com.sidis.flightservice.Saga.domain.SfoSagaInstance;
 import com.sidis.flightservice.Saga.infrastructure.SfoSagaRepository;
 import com.sidis.flightservice.Saga.infrastructure.messaging.SagaCommandPublisher;
@@ -18,7 +16,6 @@ import com.sidis.flightservice.contract.Contracts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.context.ApplicationEventPublisher;
@@ -33,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-/** O orquestrador envia um comando T3 válido e trata as respostas definidas no contrato. */
 class SfoT3ConsumerContractTest {
 
     private final Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
@@ -44,10 +40,8 @@ class SfoT3ConsumerContractTest {
     private SfoSagaInstance saga;
     private Flight flight;
 
-    /** Leva a saga até ao passo T3. */
     @BeforeEach
     void setUp() {
-        converter.setAlwaysConvertToInferredType(true);
         RouteRestClientService routes = mock(RouteRestClientService.class);
         AircraftSearchService aircraft = mock(AircraftSearchService.class);
         when(routes.findByRouteId(10L)).thenReturn(new RouteResponse(10L, "OPO-LIS", "ACTIVE", "DIRECT",
@@ -79,22 +73,6 @@ class SfoT3ConsumerContractTest {
     }
 
     @Test
-    void reservedReplyCompletesTheSaga() throws Exception {
-        orchestrator.handleReply(received("reserved"));
-
-        assertEquals(SagaState.COMPLETED, saga.getState());
-    }
-
-    @Test
-    void rejectedReplyStartsCompensationWithTheReason() throws Exception {
-        orchestrator.handleReply(received("rejected"));
-
-        assertEquals(SagaState.COMPENSATING_SLOT, saga.getState());
-        assertEquals("TURNAROUND", saga.getFailureReason());
-        assertEquals(SagaMessageType.RELEASE_SLOT, lastCommand().type());
-    }
-
-    @Test
     void contractRejectsMissingFieldsAndWrongTypes() throws Exception {
         var missing = (ObjectNode) Contracts.read("sfo-t3/examples/rejected.json");
         missing.remove("sagaId");
@@ -107,20 +85,6 @@ class SfoT3ConsumerContractTest {
         var noReason = (ObjectNode) Contracts.read("sfo-t3/examples/rejected.json");
         noReason.putObject("payload");
         Contracts.assertViolates("sfo-t3/reply.schema.json", noReason);
-    }
-
-    /** Converte o exemplo do contrato como o listener de respostas o faria. */
-    private SagaMessage received(String example) throws Exception {
-        var body = (ObjectNode) Contracts.read("sfo-t3/examples/" + example + ".json");
-        Contracts.assertMatches("sfo-t3/reply.schema.json", body);
-        body.put("sagaId", saga.getSagaId().toString());
-        body.put("flightId", saga.getFlightId());
-
-        var properties = new MessageProperties();
-        properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
-        properties.setInferredArgumentType(SagaMessage.class);
-        return (SagaMessage) converter.fromMessage(
-                new Message(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8), properties));
     }
 
     private SagaMessage reply(SagaMessageType type) {

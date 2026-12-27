@@ -34,11 +34,10 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
-/** Verifica que as respostas do listener real cumprem o pacto do orquestrador. */
 @Provider("aircraft-service")
 @PactFolder("../contracts/pacts")
 public class SfoRepliesProviderPactTest {
-
+    //aircraft --> O
     private final MessageConverter converter = new RabbitMQConfig().jsonMessageConverter();
 
     @BeforeEach

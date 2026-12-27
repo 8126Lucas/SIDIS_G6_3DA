@@ -12,7 +12,6 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Acesso aos contratos partilhados em {@code /contracts}. */
 public final class Contracts {
 
     private static final Path ROOT = Path.of("..", "contracts");
