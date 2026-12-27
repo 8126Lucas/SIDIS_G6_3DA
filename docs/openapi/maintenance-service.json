@@ -1,0 +1,893 @@
+{
+  "components": {
+    "schemas": {
+      "AddRecordShortRequest": {
+        "properties": {
+          "description": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "durationHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "registrationNumber": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "templateId": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "description",
+          "durationHours",
+          "registrationNumber",
+          "startDate",
+          "templateId"
+        ],
+        "type": "object"
+      },
+      "AddTemplateRequest": {
+        "properties": {
+          "attribute": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "expectedDuration": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "operation": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "templateChecklist": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "attribute",
+          "expectedDuration",
+          "name",
+          "operation",
+          "templateChecklist"
+        ],
+        "type": "object"
+      },
+      "ChangeAttributeRequest": {
+        "properties": {
+          "attribute": {
+            "enum": [
+              "ENGINE",
+              "AIRFRAME",
+              "AVIONICS",
+              "INTERIOR",
+              "EXTERIOR"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CompleteRecordRequest": {
+        "properties": {
+          "endDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "tasksDone": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "LowStockAlertResponse": {
+        "properties": {
+          "alertMessage": {
+            "type": "string"
+          },
+          "partSerialNumber": {
+            "type": "string"
+          },
+          "timesUsedInRecords": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalQuantityUsed": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "MaintenanceAlertResponse": {
+        "properties": {
+          "aircraftModel": {
+            "type": "string"
+          },
+          "alertReason": {
+            "type": "string"
+          },
+          "daysSinceLastMaintenance": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastMaintenanceDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "totalFlightHours": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "MaintenanceCostReportResponse": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "totalCost": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "MaintenanceHoursReport": {
+        "properties": {
+          "aircraftRegistration": {
+            "type": "string"
+          },
+          "totalMaintenanceHours": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "MaintenanceRecordResponse": {
+        "properties": {
+          "aircraftRegistration": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "durationHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "endDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ONGOING",
+              "COMPLETED",
+              "INLINE"
+            ],
+            "type": "string"
+          },
+          "tasksDone": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
+          "template": {
+            "$ref": "#/components/schemas/MaintenanceTemplateResponse"
+          }
+        },
+        "type": "object"
+      },
+      "MaintenanceTemplateResponse": {
+        "properties": {
+          "attribute": {
+            "enum": [
+              "ENGINE",
+              "AIRFRAME",
+              "AVIONICS",
+              "INTERIOR",
+              "EXTERIOR"
+            ],
+            "type": "string"
+          },
+          "expectedDuration": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "INSPECTION",
+              "SCHEDULED",
+              "OVERHAUL",
+              "MODIFICATION"
+            ],
+            "type": "string"
+          },
+          "templateChecklist": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
+          "templateId": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "PartUsageSummaryResponse": {
+        "properties": {
+          "partSerialNumber": {
+            "type": "string"
+          },
+          "timesUsedInRecords": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalCost": {
+            "format": "double",
+            "type": "number"
+          },
+          "totalQuantityUsed": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "TurnaroundAverageResponse": {
+        "properties": {
+          "aircraftType": {
+            "type": "string"
+          },
+          "averageDays": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateRecordStatusRequest": {
+        "properties": {
+          "status": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "maintenance-service",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/maintenance/alerts": {
+      "get": {
+        "operationId": "maintenanceAlerts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "calendarDaysThreshold",
+            "required": false,
+            "schema": {
+              "default": 180,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flightHoursThreshold",
+            "required": false,
+            "schema": {
+              "default": 500.0,
+              "format": "double",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceAlertResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/ongoing": {
+      "get": {
+        "operationId": "ongoingMaintenanceActivities",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceRecordResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/parts/inventory": {
+      "get": {
+        "operationId": "partsInventory",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PartUsageSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/parts/low-stock": {
+      "get": {
+        "operationId": "lowStockAlerts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "threshold",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LowStockAlertResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/record": {
+      "post": {
+        "operationId": "addRecord",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddRecordShortRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRecordResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/records": {
+      "get": {
+        "operationId": "getRecordsWithFiltering",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "aircraft",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attribute",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "initialDate",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "finalDate",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceRecordResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/records/{id}": {
+      "get": {
+        "operationId": "getRecord",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRecordResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      },
+      "patch": {
+        "operationId": "updateRecord",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeAttributeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/records/{id}/complete": {
+      "patch": {
+        "operationId": "completeMaintenance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRecordResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/records/{id}/status": {
+      "patch": {
+        "operationId": "advanceStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRecordResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/reports/costs": {
+      "get": {
+        "operationId": "maintenanceCosts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "groupBy",
+            "required": false,
+            "schema": {
+              "default": "aircraft",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceCostReportResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/reports/hours": {
+      "get": {
+        "operationId": "maintenanceHours",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceHoursReport"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/templates": {
+      "get": {
+        "operationId": "listTemplates",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceTemplateResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      },
+      "post": {
+        "operationId": "addTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTemplateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTemplateResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/templates/{id}": {
+      "get": {
+        "operationId": "getTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTemplateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/maintenance/turnaround-average": {
+      "get": {
+        "operationId": "turnaroundAverage",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TurnaroundAverageResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "maintenance-record-controller"
+        ]
+      }
+    },
+    "/api/welcome": {
+      "get": {
+        "operationId": "welcome",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "landing-controller"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "API Gateway",
+      "url": "https://localhost:8443"
+    }
+  ]
+}

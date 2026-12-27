@@ -1,0 +1,210 @@
+{
+  "consumer": {
+    "name": "flight-service"
+  },
+  "messages": [
+    {
+      "contents": {
+        "flightId": 1,
+        "messageId": "00000000-0000-4000-8000-000000000001",
+        "occurredAt": 1798200000.5,
+        "payload": {
+
+        },
+        "principal": "planner",
+        "sagaId": "11111111-1111-4111-8111-111111111111",
+        "schemaVersion": 1,
+        "type": "AIRCRAFT_RESERVED"
+      },
+      "description": "aircraft reserved reply",
+      "matchingRules": {
+        "body": {
+          "$.flightId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.messageId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+              }
+            ]
+          },
+          "$.occurredAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "number"
+              }
+            ]
+          },
+          "$.principal": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.sagaId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+              }
+            ]
+          }
+        }
+      },
+      "metaData": {
+        "contentType": "application/json"
+      }
+    },
+    {
+      "contents": {
+        "flightId": 1,
+        "messageId": "00000000-0000-4000-8000-000000000001",
+        "occurredAt": 1798200000.5,
+        "payload": {
+          "reason": "TURNAROUND"
+        },
+        "principal": "planner",
+        "sagaId": "11111111-1111-4111-8111-111111111111",
+        "schemaVersion": 1,
+        "type": "AIRCRAFT_REJECTED"
+      },
+      "description": "aircraft turnaround reply",
+      "matchingRules": {
+        "body": {
+          "$.flightId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.messageId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+              }
+            ]
+          },
+          "$.occurredAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "number"
+              }
+            ]
+          },
+          "$.principal": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.sagaId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+              }
+            ]
+          }
+        }
+      },
+      "metaData": {
+        "contentType": "application/json"
+      }
+    },
+    {
+      "contents": {
+        "flightId": 1,
+        "messageId": "00000000-0000-4000-8000-000000000001",
+        "occurredAt": 1798200000.5,
+        "payload": {
+          "reason": "AIRCRAFT_UNAVAILABLE"
+        },
+        "principal": "planner",
+        "sagaId": "11111111-1111-4111-8111-111111111111",
+        "schemaVersion": 1,
+        "type": "AIRCRAFT_REJECTED"
+      },
+      "description": "aircraft unavailable reply",
+      "matchingRules": {
+        "body": {
+          "$.flightId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.messageId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+              }
+            ]
+          },
+          "$.occurredAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "number"
+              }
+            ]
+          },
+          "$.principal": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.sagaId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+              }
+            ]
+          }
+        }
+      },
+      "metaData": {
+        "contentType": "application/json"
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.6.17"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "aircraft-service"
+  }
+}

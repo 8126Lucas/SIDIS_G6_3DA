@@ -1,0 +1,14 @@
+{
+  "messageId": "00000000-0000-4000-8000-000000000007",
+  "sagaId": "11111111-1111-4111-8111-111111111111",
+  "flightId": 1,
+  "type": "RESERVE_AIRCRAFT",
+  "schemaVersion": 1,
+  "principal": "planner",
+  "occurredAt": 1798200000.5,
+  "payload": {
+    "registrationNumber": "CS-TQA",
+    "windowStart": "2027-01-02T10:00",
+    "windowEnd": "2027-01-02T11:00"
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SFO T3 reply (reply.aircraft.*)",
+  "type": "object",
+  "required": [
+    "messageId",
+    "sagaId",
+    "flightId",
+    "type",
+    "schemaVersion",
+    "principal",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "sagaId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "flightId": {
+      "type": "integer"
+    },
+    "type": {
+      "enum": [
+        "AIRCRAFT_RESERVED",
+        "AIRCRAFT_REJECTED"
+      ]
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "principal": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "occurredAt": {
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "if": {
+    "properties": {
+      "type": {
+        "const": "AIRCRAFT_REJECTED"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "payload": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "enum": [
+              "AIRCRAFT_UNAVAILABLE",
+              "TURNAROUND"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

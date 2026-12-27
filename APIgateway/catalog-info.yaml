@@ -1,0 +1,27 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: api-gateway
+  description: "Ponto de entrada único: valida o JWT e encaminha os pedidos"
+  annotations:
+    github.com/project-slug: 8126Lucas/SIDIS_G6_3DA
+spec:
+  type: service
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  providesApis: [gateway-api]
+  consumesApis: [aircraft-rest-api, airport-rest-api, route-rest-api, flight-rest-api, maintenance-rest-api]
+  dependsOn: [resource:keycloak, component:discovery-service, component:aircraft-service, component:airport-service, component:route-service, component:flight-service, component:maintenance-service]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: gateway-api
+spec:
+  type: openapi
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ./openapi.yaml

@@ -1,0 +1,53 @@
+{
+  "consumer": {
+    "name": "flight-service"
+  },
+  "interactions": [
+    {
+      "description": "a request for airport OPO",
+      "providerStates": [
+        {
+          "name": "airport OPO is operational"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/airports/OPO"
+      },
+      "response": {
+        "body": {
+          "iataCode": "OPO",
+          "status": "OPERATIONAL"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.6.17"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "airport-service"
+  }
+}

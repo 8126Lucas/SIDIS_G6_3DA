@@ -186,3 +186,7 @@ Notes:
 * `ResourceNotFoundException` is only thrown by the unused `PeerForwarder`.
 * If the orchestrator cannot reach the route or aircraft service before starting the SFO Saga (`POST /api/v3/flights`), it returns `503` without creating a flight or sending a command.
 * `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` (`AccessDeniedException`) is mapped by `GlobalExceptionHandler` to `ErrorDetails`.
+
+## Versioning
+
+v2 (`/api/flights`) is deprecated. See [v3 and the deprecation plan](api-deprecation.md).
