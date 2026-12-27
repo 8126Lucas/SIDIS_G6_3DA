@@ -2,7 +2,7 @@
 
 **Date:** December 6, 2026
 
-**Status:** Proposed
+**Status:** Implemented (#51, #53, #55, #65). Status, verification and known limits updated on December 27, 2026.
 
 **Author:** Gustavo Abrantes (1231121)
 
@@ -44,7 +44,8 @@ are two services (`route-service` and `airport-service`).
 4. **State:** table `sfo_saga` in the flight database, shared by the flight-service replicas, with
    `@Version` optimistic locking. A command is sent only after the commit. A scheduled job resends the
    pending command of Sagas without a reply after 30 s, and gives up after 5 attempts. Giving up only happens
-   before the pivot; during T3 and during compensations the job keeps retrying.
+   before the pivot; during T3 and during compensations the job keeps retrying. The job runs in every replica
+   (see [Known limits](#known-limits)).
 
 5. **Compensations (#53)** run in reverse order of the completed steps:
    - `ROUTE_REJECTED` / `SLOT_REJECTED` (e.g. R0 curfew): nothing was reserved, only T1 is compensated
@@ -53,7 +54,7 @@ are two services (`route-service` and `airport-service`).
      `SLOT_RELEASED` the flight and the Saga become `REJECTED`.
    - No reply to `RESERVE_SLOT` after the maximum attempts: `RELEASE_SLOT` is sent anyway (the slot may
      have been reserved and the reply lost; the participant treats an unknown `sagaId` as a no-op) and the
-     flight is rejected.
+     flight is rejected. This `RELEASE_SLOT` is sent only once (see [Known limits](#known-limits)).
    - The flight is never deleted; `REJECTED` keeps the outcome auditable. The first failure reason is kept.
    - Compensations are retriable and must be idempotent by `sagaId` in the participants.
 
@@ -120,11 +121,31 @@ Run `./mvnw -pl flight-service,route-service,airport-service,aircraft-service "-
 The tests cover duplicate delivery, concurrent decisions, rollback, lost replies, compensation,
 time boundaries and repeated flight updates. Configure a test PostgreSQL database for aircraft-service.
 Its persistence tests exercise the native insert, the first event lock and the 36-minute turnaround.
-The other persistence tests use H2. Broker publication is simulated.
+The other persistence tests use H2.
+
+Most of these tests simulate the broker. `SfoBrokerIntegrationTest` uses a real RabbitMQ and is skipped unless
+`SIDIS_TEST_RABBIT_PORT` is set. The [validation page](../../sfo-resilience-validation.md) has the results and a script
+that starts the PostgreSQL and RabbitMQ containers.
+
+The [failure experiments](../../failure-experiments.md) ran the Saga on the Kubernetes deployment and stopped a
+participant or RabbitMQ with Sagas in progress. All Sagas reached a final state. After a RabbitMQ restart or kill,
+all of them completed. A 100 s outage led to rejected flights and showed the first two limits below.
 
 Before a live broker test, check the existing SFO queue types. Declaring a classic queue as
 quorum under the same name can fail with `PRECONDITION_FAILED`. Use an isolated virtual host
 or coordinate a migration with the broker operator to preserve pending messages.
+
+## Known limits
+
+None of them is fixed yet. The first two were measured in the [failure experiments](../../failure-experiments.md#6-problems-found).
+
+- **A slot can stay booked for a rejected flight.** If the broker is down when the Saga gives up in T2b, the only
+  `RELEASE_SLOT` is lost. The Saga is already `REJECTED`, so the job does not send it again. Moving to
+  `COMPENSATING_SLOT` would fix it, because that state is retried until the reply arrives.
+- **The 5 attempts can run out early.** Several replicas can resend the command of the same Saga in one round, and each
+  one counts as an attempt. Letting one replica handle each Saga would fix it (for example `FOR UPDATE SKIP LOCKED`).
+- **`sfo_saga` stores at most 10 characters of the aircraft registration.** aircraft-service accepts longer ones, and
+  scheduling a flight with one of them answers `500`.
 
 ## Alternatives considered
 - **Choreography:** rejected for SFO. There are 4 or 5 steps with an explicit pivot and compensations, and the
@@ -134,7 +155,8 @@ or coordinate a migration with the broker operator to preserve pending messages.
 - **Single T2 in airport-service calling route-service by REST:** rejected because it adds a synchronous
   dependency inside a Saga step.
 - **Transactional outbox:** postponed. Sending after commit plus the retrier covers lost commands, because
-  the Saga state always says which command is pending. The outbox is a future improvement.
+  the Saga state always says which command is pending. The exception is the `RELEASE_SLOT` sent when the Saga gives
+  up (see [Known limits](#known-limits)). The outbox is a future improvement.
 - **Workflow engine (Temporal, Camunda):** rejected, because it adds infrastructure that is out of scope.
 
 ## Consequences

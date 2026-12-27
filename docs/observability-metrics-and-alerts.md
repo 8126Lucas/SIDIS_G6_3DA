@@ -1,6 +1,6 @@
 # AISafe Flight Management System — Observability: Metrics, Health Checks, Dashboards and Alerts
 
-WP2, issue #61. Decision and alternatives: [ADR-015](architecture/decisions/ADR-015-metrics-dashboards-and-alerts-as-code.md). Traces and logs: [observability-tracing-and-logs.md](observability-tracing-and-logs.md).
+WP2, issue #61. Decision and alternatives: [ADR-018](architecture/decisions/ADR-018-metrics-dashboards-and-alerts-as-code.md). Traces and logs: [observability-tracing-and-logs.md](observability-tracing-and-logs.md).
 
 ---
 
@@ -67,7 +67,7 @@ management.metrics.distribution.slo.http.server.requests=25ms,50ms,100ms,200ms,3
 
 * **One bound is exactly 500 ms**, the SLO and the alert threshold. The share of requests that took up to 500 ms (bucket `le="0.5"`) is exact, and "p95 > 500 ms" is the same as "less than 95 % of the requests took up to 500 ms".
 * **p50/p95/p99 are estimates.** Prometheus interpolates between two bounds, so the bounds are closer together around 500 ms (300, 400, 500, 750 ms).
-* **Why not `percentiles-histogram=true`:** it creates 66 buckets per time series and none of them is 500 ms (the closest are 447 and 537 ms), see ADR-015.
+* **Why not `percentiles-histogram=true`:** it creates 66 buckets per time series and none of them is 500 ms (the closest are 447 and 537 ms), see [ADR-018](architecture/decisions/ADR-018-metrics-dashboards-and-alerts-as-code.md).
 * Requests to `/actuator/**` (Prometheus scrape, probes) are recorded but the dashboards and the alert leave them out.
 
 ### 3.2. Circuit breakers (Resilience4j)

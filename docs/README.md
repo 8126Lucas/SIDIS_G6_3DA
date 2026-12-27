@@ -28,7 +28,7 @@ In iteration 2 the system runs on **five PCs**, with **two instances of every co
 * **Metrics, health checks and alerts (WP2 #61):** Prometheus (`9090`, PC1) scrapes the Actuator metrics of the instances registered in Eureka and the RabbitMQ queues (over mTLS).
   * Every service has liveness and readiness groups; readiness of the business services depends on PostgreSQL and RabbitMQ.
   * Grafana has three dashboards as code: HTTP per service (request rate, errors, p50/p95/p99), RabbitMQ queues (depth, DLQs) and SFO Sagas (started, completed, compensated by reason, duration).
-  * Versioned alert rules with `promtool` tests: p95 above 500 ms, a circuit breaker open for more than 1 minute and more than 5 % of the Sagas compensated in 5 minutes, with a runbook ([observability-metrics-and-alerts.md](observability-metrics-and-alerts.md), [ADR-015](architecture/decisions/ADR-015-metrics-dashboards-and-alerts-as-code.md)).
+  * Versioned alert rules with `promtool` tests: p95 above 500 ms, a circuit breaker open for more than 1 minute and more than 5 % of the Sagas compensated in 5 minutes, with a runbook ([observability-metrics-and-alerts.md](observability-metrics-and-alerts.md), [ADR-018](architecture/decisions/ADR-018-metrics-dashboards-and-alerts-as-code.md)).
 * **Tracing and centralized logs (WP2 #60):** with OpenTelemetry, every request gets one trace across HTTP, gRPC and RabbitMQ.
   * **Jaeger** (`16686`, PC1) stores the traces.
   * **Loki** (`3100`, PC1) stores the logs, searchable by `trace_id` and `sagaId` and kept for 7 days.
@@ -63,7 +63,7 @@ docs/
 ├── quality-evaluation-iso25010.md         # ISO/IEC 25010: reliability, compatibility, security, performance (13 scenarios with evidence)
 ├── wp1-sagas.md                           # SFO and GAUM workflows, diagrams and comparison
 ├── adr/                                   # ADR index (decision, author, status) and template
-├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 traces/logs, 012 GAUM, 013 circuit breakers, 014 DLQs, 015 metrics/alerts and retries, 016 timeouts, 017 RGPD)
+├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 traces/logs, 012 GAUM, 013 circuit breakers, 014 DLQs, 015 retries, 016 timeouts, 017 RGPD, 018 metrics/alerts)
 └── postman/
     ├── README.md                                     # How to run the collection and how it is organised
     ├── AISafe-Global-System.postman_collection.json  # Global Postman integration collection
@@ -117,7 +117,7 @@ docs/
   * A step-by-step guide to diagnose a request.
 
 ### 3.9.1. Observability — Metrics, Health Checks, Dashboards and Alerts
-* **File:** `observability-metrics-and-alerts.md` (decision in ADR-015)
+* **File:** `observability-metrics-and-alerts.md` (decision in ADR-018)
 * **Scope:**
   * Liveness and readiness groups, and why Kubernetes does not use the business services' readiness yet (TCP probes because of mTLS).
   * The HTTP latency histogram with a bound at 500 ms, the Resilience4j, RabbitMQ and Saga metrics, and where Prometheus finds its targets (Eureka in Compose, Kubernetes pod discovery in Helm).
