@@ -41,7 +41,10 @@ and uses embedded databases for the other persistence tests. The script checks f
 reports for failures and skips, then stops the containers. Each module writes its reports to
 `target/surefire-reports/TEST-*.xml`.
 
-The broker tests use production queue names. When running them separately, set
+The broker tests use production queue names. In [CI](../.github/workflows/ci.yml), the
+`java-tests` job starts a separate RabbitMQ container and passes its assigned AMQP port to
+Maven via `SIDIS_TEST_RABBIT_PORT`. It checks that both broker suites ran without skips.
+When running them separately, set
 `SIDIS_TEST_RABBIT_PORT` to the AMQP port of an **empty, disposable broker**.
 Without that variable JUnit skips both broker suites.
 

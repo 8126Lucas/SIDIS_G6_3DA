@@ -12,7 +12,6 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.util.List;
@@ -20,8 +19,10 @@ import java.util.List;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final TransientReadFailure TRANSIENT_READ_FAILURE = new TransientReadFailure();
+
     @ExceptionHandler({CallNotPermittedException.class, BulkheadFullException.class,
-            ResourceAccessException.class, HttpServerErrorException.class})
+            ResourceAccessException.class})
     public ResponseEntity<ErrorDetails> handleUnavailable(HttpServletRequest request) {
         return buildError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable",
                 "A required service is temporarily unavailable.", request.getRequestURI(), null);
@@ -111,7 +112,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorDetails> handleOther(Exception ex,
                                                     HttpServletRequest request) {
 
-        if (TransientReadFailure.isBodyTimeout(ex)) {
+        if (TRANSIENT_READ_FAILURE.test(ex)) {
             return handleUnavailable(request);
         }
         ex.printStackTrace();
