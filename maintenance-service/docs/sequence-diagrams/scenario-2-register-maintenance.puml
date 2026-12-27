@@ -107,7 +107,7 @@ deactivate gateway
 mq -> projector : maintenance.sync.queue
 projector -> redis : save MaintenanceRecord:<recordId>
 
-note over aircraft_client, aircraft_api : Client calls: 2 s timeouts, @Retryable (3 attempts);\nnon-404 errors end in 500 after the last attempt.
+note over aircraft_client, aircraft_api : REST connect/read timeouts and gRPC deadlines are 900 ms. Reads retry once on transient failures.\nDependency outages, timeouts, full bulkheads and open circuits return 503.
 
 == Advance Status (US119) ==
 

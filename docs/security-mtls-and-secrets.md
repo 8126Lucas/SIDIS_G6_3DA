@@ -46,7 +46,7 @@ aisafe.mtls.bundle=internal          # read by the REST and gRPC client/server c
 
 * **Keystore** (`keystore.p12`): the component's private key and certificate, plus the CA. It is presented as server certificate and as client certificate.
 * **Truststore** (`truststore.p12`): only the private CA. Nothing signed by a public CA, or by another private CA, is accepted.
-* **REST client:** `GlobalRestClientConfig` builds the load-balanced `RestClient` with `ClientHttpRequestFactorySettings.withSslBundle(...)` (2-second timeouts kept).
+* **REST client:** `GlobalRestClientConfig` builds the load-balanced `RestClient` with `ClientHttpRequestFactorySettings.withSslBundle(...)` and the [WP3 timeouts](architecture/decisions/ADR-016-timeout-bulkhead-fallback.md).
 * **gRPC server:** `GrpcServerLifecycle` (aircraft, route) uses `TlsServerCredentials` with the bundle's key and trust managers and `ClientAuth.REQUIRE`. The log line says `(mTLS)` or `(plaintext)`.
 * **gRPC client:** `EurekaGrpcChannelManager` (aircraft, maintenance) uses `TlsChannelCredentials` with the same managers; without the bundle it falls back to `InsecureChannelCredentials`.
 * **Eureka:** with `mtls`, instances register with `secure-port-enabled=true` and `non-secure-port-enabled=false`, so the gateway (`lb://`), the `RestClient` and Prometheus use `https://` automatically.

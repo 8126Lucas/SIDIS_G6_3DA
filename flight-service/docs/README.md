@@ -25,9 +25,9 @@ Important implementation notes:
 * There is optimistic locking on `Flight` via `@Version`; conflicts map to `409`.
 * Every request (except `/actuator/health`, `/actuator/info`, `/actuator/prometheus` and the OpenAPI paths) needs a valid token, otherwise `401`, also when port `8111` is called directly (see `domain-and-resilience.md`, section 6).
 * Outgoing calls carry the service's own Keycloak token (Client Credentials, client `flight-service`) and published RabbitMQ messages carry the user in `x-principal` (Saga hook).
-* Flights are only created as `SCHEDULED`; there are no endpoints to start, complete or cancel a flight.
+* The synchronous endpoint creates a `SCHEDULED` flight. `POST /api/v3/flights` starts the SFO Saga with a `PENDING` flight that becomes `SCHEDULED` or `REJECTED`. See [SFO metrics and PromQL](../../docs/wp1-sagas.md#sfo-metrics).
 * The utilization report counts flights per route; it does not sum flight hours.
-* Outgoing calls have 2-second timeouts. Several client methods are marked `@Retryable`, but `@EnableRetry` is missing, so they are not retried.
+* Outgoing calls have 900 ms connect and read timeouts. Resilience4j retries a read once on a transient failure. Route updates use a single `PATCH` attempt.
 * There is no `maintenance-service` integration.
 
 ---
@@ -48,7 +48,7 @@ Important implementation notes:
 | Token issuer / JWKS | `aisafe.security.issuer-uri` ← `KEYCLOAK_ISSUER_URI`, `aisafe.security.jwk-set-uri` | Default `http://localhost:8180/realms/aisafe`; Docker `http://${IP_PC1}:8180/realms/aisafe` |
 | Audience | `aisafe.security.audience=flight-service` | Tokens without it in `aud` get `401` |
 | Client Credentials | `aisafe.security.client-id=flight-service`, `client-secret` ← `FLIGHT_SERVICE_CLIENT_SECRET` | Token endpoint `aisafe.security.token-uri` (default `<issuer>/protocol/openid-connect/token`) |
-| Outgoing Call Timeouts | `2000` ms connect / `2000` ms read | `GlobalRestClientConfig` |
+| Outgoing Call Timeouts | `900` ms connect / `900` ms read | `GlobalRestClientConfig` |
 | mTLS (profile `mtls`) | SSL bundle `internal`: `PKI_KEYSTORE_LOCATION` (default `file:/pki/keystore.p12`), `PKI_TRUSTSTORE_LOCATION` (default `file:/pki/truststore.p12`), `PKI_STORE_PASSWORD` | `server.ssl.client-auth=need`; the load-balanced `RestClient` presents the service certificate; registers in Eureka as secure (`https`). Certificates from `pki/generate-certs.sh`, see [`docs/security-mtls-and-secrets.md`](../../docs/security-mtls-and-secrets.md) |
 | Tracing and logs (#60) | `OTLP_TRACING_ENDPOINT` (default `http://localhost:4318/v1/traces`), `OTLP_LOGGING_ENDPOINT` (default `http://localhost:3100/otlp/v1/logs`), `management.tracing.sampling.probability=1.0` | Spans to Jaeger and logs to Loki over OTLP HTTP, in one trace with the gateway and the other services: HTTP server, `RestClient`, RabbitMQ publish and listen. `AccessLogFilter` writes one line per request (method, path without query, status, ms); logs carry `trace_id`, `span_id` and the MDC key `sagaId`. `TelemetryMaskingConfig` masks JWTs, `Bearer`/`Basic` credentials, passwords and secrets before export (RGPD). `TraceVolumeLimitConfig` cuts attribute values (stack traces) at 4 096 characters and exports at most 100 spans per trace per instance, so a redelivery loop cannot fill Jaeger. Package `com.sidis.flightservice.infrastructure.tracing`; see [`docs/observability-tracing-and-logs.md`](../../docs/observability-tracing-and-logs.md) |
 

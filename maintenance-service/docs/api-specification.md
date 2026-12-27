@@ -36,16 +36,16 @@ All endpoints additionally return `401` when the JWT is missing or invalid and `
 | `POST` | `/api/maintenance/templates` | Create a maintenance template | US115 | `201`, `400` |
 | `GET` | `/api/maintenance/templates/{id}` | Get one template | US117 | `200`, `404` |
 | `GET` | `/api/maintenance/templates` | List all templates | US117 | `200` |
-| `POST` | `/api/maintenance/record` | Create a maintenance record for an aircraft | US116 | `201`, `400`, `404`, `500` |
+| `POST` | `/api/maintenance/record` | Create a maintenance record for an aircraft | US116 | `201`, `400`, `404`, `500`, `503` |
 | `GET` | `/api/maintenance/records/{id}` | Get one record | US119 | `200`, `404` |
 | `PATCH` | `/api/maintenance/records/{id}/status` | Move a record to `ONGOING` | US119 | `200`, `400`, `404` |
 | `PATCH` | `/api/maintenance/records/{id}/complete` | Complete a record | US119 | `200`, `400`, `404`, `409` |
 | `PATCH` | `/api/maintenance/records/{id}` | Change the component attribute of a record's template | US217 | `200`, `400`, `404` |
-| `GET` | `/api/maintenance/records` | Search records by aircraft, attribute and dates | US218 | `200`, `404` |
+| `GET` | `/api/maintenance/records` | Search records by aircraft, attribute and dates | US218 | `200`, `404`, `503` |
 | `GET` | `/api/maintenance/ongoing` | Records in `ONGOING` status | US219 | `200` |
-| `GET` | `/api/maintenance/reports/costs?groupBy=` | Parts cost per aircraft or per model | US220 | `200`, `500` |
-| `GET` | `/api/maintenance/turnaround-average` | Average maintenance days per aircraft model | US221 | `200`, `500` |
-| `GET` | `/api/maintenance/alerts` | Aircraft due for maintenance | US222 | `200`, `500` |
+| `GET` | `/api/maintenance/reports/costs?groupBy=` | Parts cost per aircraft or per model | US220 | `200`, `500`, `503` |
+| `GET` | `/api/maintenance/turnaround-average` | Average maintenance days per aircraft model | US221 | `200`, `500`, `503` |
+| `GET` | `/api/maintenance/alerts` | Aircraft due for maintenance | US222 | `200`, `500`, `503` |
 | `GET` | `/api/maintenance/parts/inventory` | Used parts summary | US226 | `200` |
 | `GET` | `/api/maintenance/parts/low-stock?threshold=` | Parts used at or above a threshold | US226 | `200` |
 | `GET` | `/api/welcome` | Landing message (not routed by the gateway) | — | `200` |
@@ -159,7 +159,7 @@ Execution steps:
 
 Notes:
 
-* Only `HttpClientErrorException.NotFound` is caught in `AircraftRestClientService`; any other downstream error (`403`, `5xx`, timeout) is retried up to 3 times and then becomes `500`. The call carries the service token (role `SERVICE`), which `aircraft-service` accepts, so the caller's role no longer matters here.
+* A missing aircraft returns `404`. The gRPC lookup retries `UNAVAILABLE` and `DEADLINE_EXCEEDED` once. If the second attempt also fails this way, the request returns `503` without creating a record. The call carries the service token (role `SERVICE`), which `aircraft-service` accepts, so the caller's role no longer matters here.
 
 ---
 
@@ -351,7 +351,7 @@ Notes:
 
 * With the seeded data (all completed yesterday, started 10, 5 and 2 days ago) the result is `737-800` → `6.5` (`CS-TUA` 9 days, `D-ABXA` 4 days) and `A320neo` → `1.0` (`F-HXKA`).
 * Unknown aircraft are grouped under `""`.
-* Any non-`404` error from `aircraft-service` is retried up to 3 times and then ends in `500`.
+* The model lookup retries transient errors once. If the aircraft service remains unavailable, the report returns `503`.
 
 ---
 
@@ -397,7 +397,7 @@ Current behavior:
 Notes:
 
 * `AircraftRestClientService.findAll()` calls `GET /api/hangar/aircraft?size=1000`, so only the first 1000 aircraft are checked.
-* A `4xx` from `aircraft-service` returns an empty list (no alerts); other errors are retried up to 3 times and then end in `500`. `GET /api/hangar/aircraft` is called with the service token (role `SERVICE`), so the alert list no longer depends on the caller's role.
+* A `4xx` from `aircraft-service` returns an empty list (no alerts). Transient failures get one retry. A persistent outage returns `503`. `GET /api/hangar/aircraft` is called with the service token (role `SERVICE`), so the alert list no longer depends on the caller's role.
 * An aircraft with `totalFlightHours = null` makes the threshold comparison throw (`500`).
 
 ---
@@ -469,10 +469,11 @@ Error payload model: `ErrorDetails`
 | `DomainException` | `404 Not Found` |
 | `ObjectOptimisticLockingFailureException` | `409 Conflict` (`"The record was modified by another user."`) |
 | `IllegalStateException` | `409 Conflict` |
+| Dependency timeout or outage, full bulkhead or open circuit | `503 Service Unavailable` (`ErrorDetails`) |
 | `Exception` | `500 Internal Server Error` (message is the exception message; stack trace printed) |
 
 Notes:
 
 * `DomainException` is used both for missing resources and for business-rule rejections (for example invalid status transitions), so both are reported as `404`.
-* There is no dedicated handler for `RestClient` errors from `aircraft-service`; after the retries they map to `500`.
+* Resilience4j retries transient read failures once. A persistent downstream `5xx` or gRPC outage maps to `503`.
 * `401` responses come from Spring Security (empty body), not as `ErrorDetails`; `403` for a denied role is an `ErrorDetails` payload (`Access Denied`).

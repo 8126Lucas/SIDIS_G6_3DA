@@ -50,10 +50,10 @@ package "Aircraft Service [Container]" {
         component "AircraftRedisProjector\n<<@RabbitListener + Replay>>" as aircraft_projector
     }
 
-    component "RouteRestClientService\n<<RestClient Adapter>>\n@Retryable x3" as route_client
-    component "FlightRestClientService\n<<RestClient Adapter>>\n@Retryable x3" as flight_client
+    component "RouteRestClientService\n<<RestClient Adapter>>\nResilience4j Retry (1 retry)" as route_client
+    component "FlightRestClientService\n<<RestClient Adapter>>\nResilience4j Retry (1 retry)" as flight_client
     component "PeerForwarder\n<<DiscoveryClient + RestClient>>" as peer_forwarder
-    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider\n(shared builder, 2 s timeouts)" as jwt_interceptor
+    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider\n(shared builder, 900 ms connect/read)" as jwt_interceptor
 
     component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
 

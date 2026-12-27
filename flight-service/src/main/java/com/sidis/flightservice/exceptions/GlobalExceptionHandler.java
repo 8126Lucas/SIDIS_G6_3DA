@@ -1,5 +1,7 @@
 package com.sidis.flightservice.exceptions;
 
+import com.sidis.flightservice.infrastructure.resilience.TransientReadFailure;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -10,14 +12,17 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 
 import java.util.List;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler(CallNotPermittedException.class)
-    public ResponseEntity<ErrorDetails> handleOpenCircuit(HttpServletRequest request) {
+    @ExceptionHandler({CallNotPermittedException.class, BulkheadFullException.class,
+            ResourceAccessException.class, HttpServerErrorException.class})
+    public ResponseEntity<ErrorDetails> handleUnavailable(HttpServletRequest request) {
         return buildError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable",
                 "A required service is temporarily unavailable.", request.getRequestURI(), null);
     }
@@ -106,6 +111,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorDetails> handleOther(Exception ex,
                                                     HttpServletRequest request) {
 
+        if (TransientReadFailure.isBodyTimeout(ex)) {
+            return handleUnavailable(request);
+        }
         ex.printStackTrace();
 
         return buildError(
@@ -133,6 +141,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorDetails> handleIllegalState(
             IllegalStateException ex,
             HttpServletRequest request) {
+        if (TransientReadFailure.isMissingInstance(ex)) {
+            return handleUnavailable(request);
+        }
         return buildError(
                 HttpStatus.CONFLICT,
                 "Conflict",

@@ -16,6 +16,7 @@ import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
 import io.grpc.ServerInterceptors;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
@@ -26,11 +27,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -87,6 +90,9 @@ class RouteGrpcAdapterTest {
 
                     @Override
                     public void getRouteById(GetRouteByIdRequest req, StreamObserver<RouteResponse> obs) {
+                        if (req.getRouteId() == 998L) {
+                            return; // Leave the RPC pending until the client deadline expires.
+                        }
                         if (req.getRouteId() == 999L) {
                             obs.onError(Status.NOT_FOUND.withDescription("Not found").asRuntimeException());
                             return;
@@ -117,7 +123,7 @@ class RouteGrpcAdapterTest {
                             .intercept(new BearerTokenClientInterceptor(serviceTokenProvider))
                             .build();
         when(channelManager.getChannel("route-service")).thenReturn(channel);
-        adapter = new RouteGrpcAdapter(channelManager, restFallback);
+        adapter = new RouteGrpcAdapter(channelManager, restFallback, Duration.ofMillis(900));
     }
 
     @AfterEach
@@ -138,5 +144,14 @@ class RouteGrpcAdapterTest {
     @Test
     void translatesGrpcNotFoundToNoSuchElementException() {
         assertThrows(NoSuchElementException.class, () -> adapter.getRouteById(999L));
+    }
+
+    @Test
+    void slowRouteLookupExpiresWithoutCallingRest() {
+        var client = new RouteGrpcAdapter(channelManager, restFallback, Duration.ofMillis(100));
+        var failure = assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> assertThrows(StatusRuntimeException.class, () -> client.getRouteById(998L)));
+        assertEquals(Status.Code.DEADLINE_EXCEEDED, failure.getStatus().getCode());
+        verifyNoInteractions(restFallback);
     }
 }
