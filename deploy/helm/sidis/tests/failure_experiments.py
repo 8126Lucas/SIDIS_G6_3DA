@@ -27,6 +27,7 @@ OUTAGE = int(os.environ.get("OUTAGE_SECONDS", "0"))
 BURST = int(os.environ.get("BURST", "40"))
 CLIENTS = 20
 MIN_IN_PROGRESS = 10  # variante F1: pelo menos 10 SFO em curso
+BACK_LIMIT = 120  # segundos para voltar a responder depois de os pods ficarem Ready (cache do Eureka, deployment.md 11.1)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 OUT = os.environ.get("OUT_DIR") or os.path.join(ROOT, "target", "failure-experiments")
 GATEWAY = f"https://{os.environ.get('INGRESS_IP') or 'localhost'}:{os.environ.get('INGRESS_PORT') or '8443'}"
@@ -187,6 +188,18 @@ class Traffic:
         t = now()
         code, _, seconds = call("GET", "/api/hangar/aircraft/" + self.bookings.aircraft[0], timeout=15)
         self.requests.append((t, "GET", code, seconds))
+
+    def answering_since(self, start):
+        """Instante a partir do qual tudo responde (últimos 10 GET e 5 POST bem sucedidos), ou None."""
+        rows = sorted(r for r in list(self.requests) if r[0] >= start)
+        since = []
+        for flow, good, n in (("GET", 200, 10), ("POST", 202, 5)):
+            codes = [(r[0], r[2] == good) for r in rows if r[1] == flow]
+            if len(codes) < n or not all(ok for _, ok in codes[-n:]):
+                return None
+            bad = [i for i, (_, ok) in enumerate(codes) if not ok]
+            since.append(codes[bad[-1] + 1][0] if bad else start)
+        return max(since)
 
     def burst(self, n):
         clients = threading.Semaphore(CLIENTS)
@@ -367,7 +380,7 @@ def participant(mode):
     while len(traffic.sagas) < base + MIN_IN_PROGRESS:
         time.sleep(0.01)
     fault = now()
-    state = {"restored": mode == "one", "recovered": None}
+    state = {"restored": mode == "one", "recovered": None, "back": None}
     try:
         if mode == "one":
             log(f"FALHA kubectl delete pod {victim} --grace-period=0 --force")
@@ -389,8 +402,11 @@ def participant(mode):
 
         for active, _ in wait_sagas(log, traffic, fault, 240, step):
             r = state["recovered"]
-            if r and (now() - r).total_seconds() > 15 and not traffic.stop.is_set():
-                traffic.stop.set()  # 15 s de tráfego depois da recuperação; a seguir espera-se pelas últimas Sagas
+            if r and not traffic.stop.is_set():
+                state["back"] = traffic.answering_since(r)
+                after = (now() - r).total_seconds()
+                if (state["back"] and after > 15) or after > BACK_LIMIT:
+                    traffic.stop.set()  # a seguir espera-se só pelas últimas Sagas
             if traffic.stop.is_set() and not active and all(f.done() for f in futures):
                 break
     finally:
@@ -407,14 +423,15 @@ def participant(mode):
     rows = verify_sagas(log, traffic.sagas, fault)
     caught = [r[0] for r in rows if r[7] == "t"]
     log.check("havia Sagas em curso no momento da falha", len(caught) > 0, len(caught))
-    gets = [r[2] for r in sorted(traffic.requests) if r[1] == "GET"]
     if mode == "one":
-        bad = sum(c != 200 for c in gets) + sum(r[1] == "POST" and r[2] != 202 for r in traffic.requests)
+        bad = sum(r[2] not in (200, 202) for r in traffic.requests)
         log.check("no máximo 1 % dos pedidos falharam", bad <= len(traffic.requests) * 0.01, f"{bad} de {len(traffic.requests)}")
     else:
         log.check("houve novas tentativas (retry)", delta["retry esgotado"] > 0, delta["retry esgotado"])
         log.check("o circuit breaker abriu e cortou chamadas", delta["cortadas pelo circuit breaker"] > 0, delta["cortadas pelo circuit breaker"])
-    log.check("os últimos 10 pedidos responderam 200", gets[-10:] == [200] * 10)
+    back = state["back"]
+    log.check(f"voltou a responder a todos os pedidos até {BACK_LIMIT} s depois de Ready", back is not None,
+              f"{(back - state['recovered']).total_seconds():.1f} s depois de Ready, {(back - fault).total_seconds():.1f} s depois da falha" if back else "")
     verify_queues(log)
     evidence(log, sorted(caught, key=lambda i: -float(next(r[6] for r in rows if r[0] == i))), fault)
     return log
