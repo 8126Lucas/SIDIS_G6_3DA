@@ -1,6 +1,6 @@
 # AISafe Flight Management System — Failure Experiments with Sagas in Progress
 
-WP3, [issue #62](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/62). Two experiments on the Kubernetes deployment: one participant of the SFO Saga fails (experiment 1) and RabbitMQ restarts with at least 10 Sagas in progress (experiment 2, group variant **F1**). The integration tests of the same mechanisms are in [sfo-resilience-validation.md](sfo-resilience-validation.md).
+WP3, [issue #62](https://github.com/8126Lucas/SIDIS_G6_3DA/issues/62). Two experiments on the Kubernetes deployment: one participant of the SFO Saga fails (experiment 1) and RabbitMQ restarts with at least 10 Sagas in progress (experiment 2, group variant **F1**). The integration tests of the same mechanisms are in [sfo-resilience-validation.md](sfo-resilience-validation.md), and the results feed the [quality evaluation](quality-evaluation-iso25010.md).
 
 ---
 

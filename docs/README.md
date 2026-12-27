@@ -57,9 +57,10 @@ docs/
 ├── ci-cd-pipelines.md                     # GitHub Actions CI (secret scan, E2E and mTLS tests) and CD (Docker images)
 ├── observability-tracing-and-logs.md      # OpenTelemetry tracing (Jaeger), centralized logs (Loki), Grafana, RGPD, diagnosis guide
 ├── observability-metrics-and-alerts.md    # Health groups, latency histogram, Grafana dashboards, alert rules, runbook, evidence
-├── observability/                         # Saved Jaeger traces (traces/), dashboard/alert screenshots (metrics/) and failure experiment logs and captures (failures/)
+├── observability/                         # Saved Jaeger traces (traces/), dashboard/alert screenshots (metrics/), failure experiment logs and captures (failures/) and quality evaluation evidence (quality/)
 ├── sfo-resilience-validation.md           # Integration tests of the SFO Saga and WP3, group 6 parameters
 ├── failure-experiments.md                 # Failure experiments on Kubernetes: participant down, RabbitMQ restart (F1), results
+├── quality-evaluation-iso25010.md         # ISO/IEC 25010: reliability, compatibility, security, performance (13 scenarios with evidence)
 ├── wp1-sagas.md                           # SFO and GAUM workflows, diagrams and comparison
 ├── architecture/decisions/                # ADRs (003-004 event store, 005-006 Keycloak/tokens, 007 SFO, 008 gRPC, 009 mTLS, 010 secrets, 011 traces/logs, 012 GAUM, 013 circuit breakers, 014 DLQs, 015 metrics/alerts)
 └── postman/
@@ -127,13 +128,14 @@ docs/
 * [ADR-007](architecture/decisions/ADR-007-sfo-orchestrated-saga.md) describes flight scheduling with orchestration.
 * [ADR-012](architecture/decisions/ADR-012-gaum-choreographed-saga.md) proposes choreography for unscheduled maintenance.
 
-### 3.11. WP3 — Resilience
+### 3.11. WP3 — Resilience and Quality
 * [ADR-013](architecture/decisions/ADR-013-circuit-breakers.md) describes the REST and gRPC circuit breakers, the group 6 threshold and the recovery tests.
 * [ADR-014](architecture/decisions/ADR-014-rabbitmq-dead-letters.md) covers RabbitMQ listener retries, queue migration, dead-letter inspection and integration tests.
 * [ADR-015](architecture/decisions/ADR-015-retry-backoff-jitter.md) defines which reads can be retried and how backoff and jitter limit retries.
 * [ADR-016](architecture/decisions/ADR-016-timeout-bulkhead-fallback.md) covers the 900 ms timeout, concurrency limits and HTTP 503 fallback.
 * [SFO and resilience validation](sfo-resilience-validation.md) lists the scenarios, group 6 checks and commands to reproduce the integration tests.
 * [Failure experiments](failure-experiments.md) stops a participant and RabbitMQ with Sagas in progress on the Kubernetes deployment: hypothesis, fault, results of the 15 runs, evidence and the problems found (#62).
+* [Quality evaluation (ISO/IEC 25010)](quality-evaluation-iso25010.md) rates reliability, compatibility, security and performance with quality attribute scenarios linked to measurements, and lists what to improve first (#62).
 
 ---
 
@@ -192,4 +194,5 @@ To ensure a complete and successful project submission, the root `/docs/` folder
 - [x] **mTLS, Certificate Management and Secrets** (`security-mtls-and-secrets.md`) with ADR-009 (mTLS in the application vs service mesh) and ADR-010 (Kubernetes Secrets vs Vault).
 - [x] **Observability — Tracing, Centralized Logs and RGPD** (`observability-tracing-and-logs.md`) with ADR-011 (Jaeger + Loki vs ELK/Zipkin, 100% sampling).
 - [x] **Failure Experiments** (`failure-experiments.md`): one participant and RabbitMQ (variant F1) stopped with Sagas in progress, with scripts, logs and captures.
+- [x] **Quality Evaluation, ISO/IEC 25010** (`quality-evaluation-iso25010.md`): scenarios for reliability, compatibility, security and performance efficiency, with measured results.
 - [x] **Global Postman Integration Test Collection** (`postman/AISafe-Global-System.postman_collection.json`) featuring end-to-end user journeys across all microservices.
