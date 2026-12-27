@@ -37,6 +37,8 @@ data:
   prometheus.yml: |
     global:
       scrape_interval: 15s
+    rule_files:
+      - /etc/prometheus/slo-rules.yml
     scrape_configs:
       {{- range $name, $svc := .Values.services }}
       - job_name: {{ printf "sidis-%s" $name | quote }}
@@ -89,6 +91,8 @@ data:
               {{- range $node, $port := .Values.discovery.nodes }}
               - {{ printf "discovery-%s:%v" $node $port | quote }}
               {{- end }}
+  slo-rules.yml: |
+    {{- .Files.Get "files/slo-rules.yml" | nindent 4 }}
   web.yml: |
     tls_server_config:
       cert_file: /etc/prometheus/pki/prometheus.crt
@@ -109,6 +113,7 @@ spec:
       labels:
         app: prometheus
       annotations:
+        checksum/slo-rules: {{ .Files.Get "files/slo-rules.yml" | sha256sum }}
         checksum/config: {{ printf "%s-%s" (toYaml .Values.services) (toYaml .Values.discovery.nodes) | sha256sum }}
     spec:
       serviceAccountName: prometheus

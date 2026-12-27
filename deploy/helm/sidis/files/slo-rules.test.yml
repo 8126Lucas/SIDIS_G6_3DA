@@ -1,0 +1,27 @@
+rule_files:
+  - slo-rules.yml
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="sidis-flight-service", uri="/api/flights", status="200"}'
+        values: '0+90x20'
+      - series: 'http_server_requests_seconds_count{job="sidis-flight-service", uri="/api/flights", status="503"}'
+        values: '0+10x20'
+      - series: 'http_server_requests_seconds_bucket{job="sidis-flight-service", uri="/api/flights", status="200", le="0.5"}'
+        values: '0+80x20'
+      - series: 'http_server_requests_seconds_count{job="sidis-route-service", uri="/api/routes", status="200"}'
+        values: '0+50x20'
+    promql_expr_test:
+      - expr: round(sli:http_availability:ratio_rate5m, 0.01)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{job="sidis-flight-service"}'
+            value: 0.9
+          - labels: '{job="sidis-route-service"}'
+            value: 1
+      - expr: round(sli:http_latency_500ms:ratio_rate5m, 0.01)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{job="sidis-flight-service"}'
+            value: 0.8

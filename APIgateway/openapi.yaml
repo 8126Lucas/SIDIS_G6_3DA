@@ -1,0 +1,26 @@
+openapi: 3.0.3
+info:
+  title: API Gateway
+  version: 1.0.0
+  description: Encaminha para os serviços; o detalhe de cada operação está na especificação do serviço.
+servers:
+  - url: https://localhost:8443
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+paths:
+  /api/hangar/{path}: &proxy
+    parameters:
+      - { name: path, in: path, required: true, schema: { type: string } }
+    get:
+      responses:
+        "200": { description: Resposta do serviço de destino }
+        "401": { description: Sem token válido }
+  /api/catalog/{path}: *proxy
+  /api/airports/{path}: *proxy
+  /api/routes/{path}: *proxy
+  /api/flights/{path}: *proxy
+  /api/v3/flights/{path}: *proxy
+  /api/maintenance/{path}: *proxy

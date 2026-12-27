@@ -1,0 +1,39 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: route-service
+  description: "Routes: rotas entre aeroportos"
+  annotations:
+    github.com/project-slug: 8126Lucas/SIDIS_G6_3DA
+spec:
+  type: service
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  providesApis: [route-rest-api, route-grpc-api]
+  consumesApis: [aircraft-rest-api, airport-rest-api, flight-rest-api]
+  dependsOn: [resource:postgres-route, resource:redis-route, resource:rabbitmq, resource:keycloak, component:discovery-service, component:aircraft-service, component:airport-service, component:flight-service]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: route-rest-api
+spec:
+  type: openapi
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ../docs/openapi/route-service.json
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: route-grpc-api
+spec:
+  type: grpc
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ./src/main/proto/route.proto

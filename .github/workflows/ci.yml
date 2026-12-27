@@ -200,6 +200,13 @@ jobs:
       - name: Dar permissões de execução
         run: chmod +x mvnw
 
+      - name: Gerar os pactos do consumidor
+        env:
+          PACT_DO_NOT_TRACK: "true"
+        run: |
+          rm -rf contracts/pacts
+          ./mvnw -B test -pl flight-service -am -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+
       - name: Iniciar Keycloak (realm aisafe)
         run: |
           docker run -d --name keycloak -p 8180:8180 \
@@ -251,13 +258,6 @@ jobs:
         run: |
           echo "A aguardar 120 segundos para o Eureka registar todos os nós..."
           sleep 120
-
-      - name: Gerar os pactos do consumidor
-        env:
-          PACT_DO_NOT_TRACK: "true"
-        run: |
-          rm -rf contracts/pacts
-          ./mvnw -B test -pl flight-service -am -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
 
       - name: Validar Todos os Módulos (Testes Java E2E)
         env:

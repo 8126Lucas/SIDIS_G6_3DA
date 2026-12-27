@@ -76,13 +76,9 @@ Consequences:
 * The 120-second wait is fixed: if a service takes longer to register, the first tests can fail with `503` from the gateway.
 * The service logs are not uploaded as artifacts; `java-tests` prints their last 100 lines on failure, `postman-tests` does not.
 
-### 1.5. Local run and remaining points
+### 1.5. Local run
 
 The system was started locally the same way as `postman-tests` (same containers plus Keycloak, jars with `-Dspring.profiles.active=test`) on 2026-12-04: every module registered in Eureka and, on a fresh database, `SIDIS HTTP Tests` passed (76 requests, 57 assertions, 0 failures). The gateway needs up to 30 seconds after the services register before it routes to them (`503` until its Eureka cache refreshes); the fixed 120-second wait covers this.
-
-Remaining points:
-
-* **New jobs not yet run on GitHub.** `secret-scan` and `mtls-tests` were run locally with the same commands on 2026-12-15 (gitleaks: no leaks; `Mtls*Test`: 40 tests, 0 failures) but not by GitHub Actions yet.
 
 ### 1.6. Secret scanning (`secret-scan`)
 
@@ -111,6 +107,8 @@ What each class checks: [`security-mtls-and-secrets.md`](security-mtls-and-secre
 ### Contract tests
 
 The contract tests run inside `./mvnw verify` (job `java-tests`), with no extra services. A failure fails CI, so CD does not run for that commit. The contracts are described in [`contracts/README.md`](../contracts/README.md).
+
+In `java-tests`, the step `Gerar os pactos do consumidor` runs before the system is started, so a broken consumer pact fails the job early.
 
 ## 2. CD — `SIDIS Monorepo CD` (`cd.yml`)
 
@@ -141,8 +139,11 @@ In **Settings → Secrets and variables → Actions**, create the secret `ENV_FI
 
 ```bash
 ./mvnw verify                                   # all tests
-./mvnw test -pl aircraft-service,flight-service,route-service -am \
-  -Dtest='*ContractTest' -Dsurefire.failIfNoSpecifiedTests=false   # contract tests only
+# contract tests only: first the consumer writes the pacts, then both sides are checked
+./mvnw test -pl flight-service -am \
+  -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw test -pl aircraft-service,airport-service,flight-service,route-service -am \
+  -Dtest='*ContractTest,*PactTest' -Dsurefire.failIfNoSpecifiedTests=false
 docker build --build-arg MODULE=flight-service -t flight-service .
 helm lint deploy/helm/sidis
 ```
