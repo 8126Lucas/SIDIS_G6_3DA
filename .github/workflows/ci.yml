@@ -1,8 +1,6 @@
 name: SIDIS Monorepo CI
 
 on:
-  push:
-    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
 
@@ -115,6 +113,20 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+
+      # Os testes de DLQ e SFO usam os nomes de filas reais e simulam os participantes.
+      # O broker dos microsserviços E2E não pode consumir essas mensagens.
+      rabbitmq-sfo:
+        image: rabbitmq:3.12-management-alpine
+        ports:
+          - 5672
+        env:
+          RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 5672"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
 
       redis-aircraft:
         image: redis:7-alpine
@@ -248,7 +260,20 @@ jobs:
           ./mvnw -B test -pl flight-service -am -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
 
       - name: Validar Todos os Módulos (Testes Java E2E)
+        env:
+          SIDIS_TEST_RABBIT_PORT: ${{ job.services.rabbitmq-sfo.ports['5672'] }}
         run: ./mvnw verify
+
+      - name: Confirmar execução dos testes com RabbitMQ isolado
+        shell: pwsh
+        run: |
+          foreach ($name in 'DeadLetterIntegrationTest', 'SfoBrokerIntegrationTest') {
+              $report = Get-Content -Path "flight-service/target/surefire-reports/TEST-*.$name.xml" -Raw
+              $suite = ([xml]$report).testsuite
+              if ([int]$suite.tests -lt 1 -or [int]$suite.skipped) {
+                  throw "$name com testes em falta ou ignorados."
+              }
+          }
 
       - name: Exportar as especificações OpenAPI
         run: bash scripts/exportar-openapi.sh
@@ -363,7 +388,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-
+  
       rabbitmq:
         image: rabbitmq:3.12-management-alpine
         ports:
@@ -421,7 +446,7 @@ jobs:
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
-
+  
       - name: Configurar Bases de Dados PostgreSQL
         run: |
           PGPASSWORD=sidis psql -h localhost -U sidis -d sidis -c "CREATE DATABASE aircraft_db;"
@@ -429,14 +454,14 @@ jobs:
           PGPASSWORD=sidis psql -h localhost -U sidis -d sidis -c "CREATE DATABASE airport_db;"
           PGPASSWORD=sidis psql -h localhost -U sidis -d sidis -c "CREATE DATABASE flight_db;"
           PGPASSWORD=sidis psql -h localhost -U sidis -d sidis -c "CREATE DATABASE route_db;"
-
+  
       - name: Configurar JDK 21
         uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
           cache: 'maven'
-
+  
       - name: Dar permissões de execução
         run: chmod +x mvnw
 
@@ -473,15 +498,15 @@ jobs:
           nohup java -Xmx256m -Dspring.profiles.active=test -jar flight-service/target/*.jar > flight.log 2>&1 &
           nohup java -Xmx256m -Dspring.profiles.active=test -jar route-service/target/*.jar > route.log 2>&1 &
           nohup java -Xmx256m -Dspring.profiles.active=test -jar airport-service/target/*.jar > airport.log 2>&1 &
-
+  
       - name: Esperar pelo registo no Eureka
         run: |
           echo "A aguardar 120 segundos para o Eureka registar todos os nós..."
           sleep 120
-
+  
       - name: Instalar Newman
         run: npm install -g newman
-
+  
       - name: Executar Testes API
         run: |
           newman run "./docs/postman/SIDIS HTTP Tests.postman_collection.json" --insecure \
