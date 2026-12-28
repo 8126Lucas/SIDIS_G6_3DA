@@ -36,7 +36,7 @@ System_Boundary(aisafe_boundary, "AISafe Flight Management System") {
     ' Observability (#60, ADR-011)
     Container(jaeger, "Jaeger", "Jaeger 2.13 (PC1, in memory)", "Distributed traces (OTLP :4318),\nUI on :16686.")
     ContainerDb(loki, "Loki", "Grafana Loki 3.6 (PC1)", "Centralized logs (OTLP :3100),\nindexed by service_name; trace_id and\nsagaId as metadata. 7-day retention.")
-    Container(grafana, "Grafana", "Grafana 11.2 (PC1, :3000)", "Dashboards as code (HTTP per service,\nRabbitMQ queues); links a log line to its\ntrace and a trace to its logs.")
+    Container(grafana, "Grafana", "Grafana 11.2 (PC1, :3000)", "Dashboards as code (HTTP per service,\nRabbitMQ queues, Sagas (SFO)); links a log\nline to its trace and a trace to its logs.")
 }
 
 ' Entry

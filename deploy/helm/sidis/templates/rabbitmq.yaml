@@ -68,7 +68,8 @@ spec:
             failureThreshold: 30
           readinessProbe:
             exec:
-              command: ["rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+              # 127.0.0.1: a 15692 (métricas em claro) só escuta no loopback (files/20-tls.conf)
+              command: ["rabbitmq-diagnostics", "-q", "check_port_connectivity", "--address", "127.0.0.1"]
             periodSeconds: 15
             timeoutSeconds: 15
           livenessProbe:

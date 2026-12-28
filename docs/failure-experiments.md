@@ -42,7 +42,7 @@ Each run waits for the steady state, injects the fault, follows the Sagas in the
 ## 3. Environment
 
 * k3d on one machine, Helm chart with the full environment: 2 replicas of `aircraft-service`, `flight-service` with its canary, one RabbitMQ pod.
-* **One local change to the chart:** the RabbitMQ readiness probe has `--address 127.0.0.1`. Without it RabbitMQ never becomes Ready ([known limitation](observability-metrics-and-alerts.md#8-known-limitations-and-pending-work)).
+* **One local change to the chart:** the RabbitMQ readiness probe has `--address 127.0.0.1`. Without it RabbitMQ never becomes Ready. The chart in the repository now includes this change.
 * Values of group 6 in use: 2 attempts, circuit breaker at 45 % over 16 calls, timeout of 900 ms ([how they are calculated](sfo-resilience-validation.md#group-6-parameters)).
 * Saga recovery: a step without a reply for 30 s is sent again; after 5 attempts the Saga is rejected.
 

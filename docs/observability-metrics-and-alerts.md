@@ -244,6 +244,8 @@ promtool test rules deploy/helm/sidis/files/alerts/sidis.rules.test.yml
 docker run --rm --entrypoint promtool -v "$PWD/deploy/helm/sidis/files/alerts:/r" -w /r prom/prometheus:v2.53.0 test rules sidis.rules.test.yml
 ```
 
+The CI job `helm-lint` runs both commands on every pull request, for these rules and for the SLO rules (`slo-rules.yml`, `slo-rules.test.yml`).
+
 The tests fire each alert on purpose with synthetic series and check the cases at the limit:
 
 * p95: a service with 90 % of the requests up to 500 ms fires after 5 minutes (p95 625 ms); a service with exactly 95 % does not; slow `/actuator` requests do not.
@@ -282,7 +284,7 @@ The test was run a second time (Redis frozen at 19:40:46, rule pending at 19:42:
 
 ### 6.4. Saga metrics and compensation alert, live
 
-27 Dec 2026, k3d cluster with the Helm chart (5 pods of `flight-service`, one of them canary). The RabbitMQ readiness probe was changed in the test copy of the chart (section 8). Every Saga was sent with a known expected result.
+27 Dec 2026, k3d cluster with the Helm chart (5 pods of `flight-service`, one of them canary). The RabbitMQ readiness probe was changed in the test copy of the chart (`--address 127.0.0.1`); the chart now has the same change. Every Saga was sent with a known expected result.
 
 **Counters:** 53 Sagas (40 completed, 6 `CURFEW`, 3 `SLOT_TAKEN`, 2 `AIRPORT_NOT_CERTIFIED`, 2 `TURNAROUND`). Each counter went up by exactly the number sent.
 
@@ -330,10 +332,7 @@ The failed assertions of the global collection are explained in [postman/README.
 
 ## 8. Known limitations and pending work
 
-* **RabbitMQ is not Ready with the current chart:** its readiness probe (`check_port_connectivity`) tests every port through the pod name, but `15692` only listens on `127.0.0.1` (section 3.3). Adding `--address 127.0.0.1` to the command worked in the cluster of section 6.4. It is not in the chart yet.
-* **The histogram bounds of section 3.1 are overridden:** `application.properties` sets the same property a second time, with `100ms,500ms,1s`, and the last one wins. The 500 ms comparison, the p95 alert and the SLOs stay exact, but p50/p95/p99 are less precise and never show more than 1 s.
 * **Prometheus keeps no history across restarts:** it has no volume in Kubernetes, so a change to the rules (which restarts it) clears the metrics.
 * **Readiness not used by Kubernetes for the business services:** their probes are TCP because of mTLS (section 2). Pending a management port without mTLS in the chart.
 * **No Alertmanager:** alerts are visible in Prometheus and Grafana but not sent anywhere.
-* **The rule tests do not run in CI yet:** they run with `promtool` (section 6.1).
 * **The live verification ran on one machine** with one RabbitMQ node and one instance of `aircraft-service`. The three-node cluster on PC3/PC5 and the Kubernetes chart were checked by configuration only (section 6.5), except for what section 6.4 ran on k3d.

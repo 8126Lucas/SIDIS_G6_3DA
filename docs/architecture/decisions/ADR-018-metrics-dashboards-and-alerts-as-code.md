@@ -28,7 +28,7 @@ The same Prometheus and Grafana run in two places: Docker Compose on PC1 (target
    * Liveness: only `livenessState`.
    * Readiness: `readinessState`, `db` and `rabbit` in the five business services; only `readinessState` in the gateway and in discovery.
    * Probes are turned on outside Kubernetes too, so the same paths work in Compose and in the tests.
-2. **Fixed histogram bounds** for `http.server.requests`: `25ms … 400ms, 500ms, 750ms … 5s`, through `management.metrics.distribution.slo`. One bound is exactly 500 ms. Today a second entry of the same property replaces this list (see Consequences).
+2. **Fixed histogram bounds** for `http.server.requests`: `25ms … 400ms, 500ms, 750ms … 5s`, through `management.metrics.distribution.slo`. One bound is exactly 500 ms.
 3. **Dashboards as code.**
    * The JSON files are kept in `deploy/helm/sidis/files/dashboards/`.
    * Grafana loads them through a file provider, with UI changes turned off.
@@ -44,7 +44,7 @@ The same Prometheus and Grafana run in two places: Docker Compose on PC1 (target
 
 ## Alternatives considered
 - **`percentiles-histogram=true` (Micrometer's default buckets): rejected.**
-  * It creates 66 buckets per series between 1 ms and 30 s (method × uri × status × instance). That is more than five times the series of the 12 fixed bounds.
+  * It creates 66 buckets per series between 1 ms and 30 s (method × uri × status × instance). That is more than five times the 12 buckets of the 11 explicit bounds (the 12th is `+Inf`).
   * None of its bounds is 500 ms (the closest are 447 ms and 537 ms), so the alert would compare an interpolated value with the threshold.
   * With a bound at 500 ms, "p95 > 500 ms" is exact: it is the same as "less than 95 % of the requests in bucket `le="0.5"`".
 - **Percentiles computed in the service (`publishPercentiles`): rejected.** They cannot be aggregated across instances: the p95 of two instances is not the average of their p95. A histogram can be summed first and the quantile taken afterwards.
@@ -69,7 +69,6 @@ The same Prometheus and Grafana run in two places: Docker Compose on PC1 (target
 - **Kubernetes does not use the readiness group of the business services yet.** Their pods are probed by TCP, because the kubelet has no client certificate for mTLS. A management port without mTLS is needed.
 - **The circuit breaker alert counts `half_open` as not recovered.** A circuit breaker that recovers and opens again within the minute keeps the alert active. This is wanted: the destination is still failing.
 - **The p50/p95/p99 shown are estimates between bounds.** Only the 500 ms comparison is exact.
-- **The 12 bounds of Decision 2 are not the ones in use.** Each `application.properties` sets the property again further down, for the SLOs, with `100ms,500ms,1s`, and the last entry wins. The alert and the SLOs stay exact because 500 ms is in both lists, but the percentiles are less precise and never show more than 1 s.
 - **The plain RabbitMQ metrics listener still exists** (it cannot be turned off in 3.12), but it is bound to `127.0.0.1`.
 - **In Compose the `application` label is the Eureka name in upper case.** In Kubernetes it is the Spring name in lower case. The dashboards take the values from the data, so both work. Dashboards from the two environments cannot be compared by label value.
 - **Prometheus `expand-env` does not expand targets.** The RabbitMQ nodes are reached by host name (`extra_hosts` in Compose), and those names are in the RabbitMQ certificate.
