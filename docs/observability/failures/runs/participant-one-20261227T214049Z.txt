@@ -1,0 +1,53 @@
+[21:40:49.256Z] EXPERIÊNCIA 1: uma instância de aircraft-service (2 réplicas)
+[21:40:52.223Z] dados: 20 aeronaves novas (FX-b07c8438), rota 2 LIS-MAD, partidas a partir de 2027-04-24
+[21:40:52.427Z] à espera de circuit breakers por fechar: aircraftRest em flight-service-7db7d9b574-fw7h4, aircraftRest em flight-service-7db7d9b574-rwjpm, aircraftRest em flight-service-canary-58f85f644-slk2l, aircraftRest em flight-service-7db7d9b574-tfz6j
+[21:41:12.433Z] estado estável: circuit breakers do flight-service fechados
+[21:41:21.565Z] tráfego antes da falha: 46 pedidos, 0 falhados
+[21:41:22.066Z] FALHA kubectl delete pod aircraft-service-6556495c59-5m967 --grace-period=0 --force
+[21:41:22.630Z] T+  0.6s  Sagas: {'AWAITING_AIRCRAFT': 18, 'COMPLETED': 15}
+[21:41:23.899Z] T+  1.8s  Sagas: {'COMPLETED': 49}
+[21:41:42.774Z] RECUPERADO 2/2 Ready 20.7 s depois da falha
+
+Resultados
+   GET  antes    41 pedidos,   0 falhados  p50 49 ms  p95 108 ms  códigos {200: 41}
+   GET  falha   102 pedidos,   0 falhados  p50 40 ms  p95 92 ms  códigos {200: 102}
+   GET  depois   78 pedidos,   0 falhados  p50 48 ms  p95 209 ms  códigos {200: 78}
+   POST antes    37 pedidos,   0 falhados  p50 365 ms  p95 648 ms  códigos {202: 37}
+   POST falha    31 pedidos,   0 falhados  p50 112 ms  p95 701 ms  códigos {202: 31}
+   POST depois   16 pedidos,   0 falhados  p50 94 ms  p95 2017 ms  códigos {202: 16}
+   contadores (diferença): {'saga_started': 84, 'saga_completed': 84, 'saga_compensated': 0, 'retry com sucesso à 2.ª': 1, 'retry esgotado': 0, 'cortadas pelo circuit breaker': 0}
+   OK     aircraft-service recuperou as 2 réplicas
+   estados finais: {'COMPLETED': 84}
+   duração das Sagas: mediana 0.33 s, máxima 0.97 s
+   OK     todas as Sagas aceites terminaram (84 COMPLETED + 0 REJECTED de 84)
+   OK     voos coerentes com a Saga (COMPLETED = SCHEDULED, REJECTED = REJECTED) ({'SCHEDULED': 84})
+   OK     um voo diferente por Saga
+   OK     sem slots nem reservas de aeronave em duplicado (0 slots, 0 reservas)
+   OK     cada Saga COMPLETED tem o seu slot e a sua aeronave
+   OK     nenhuma Saga REJECTED ficou com slot ou aeronave (0 órfãos [])
+   OK     havia Sagas em curso no momento da falha (15)
+   OK     no máximo 1 % dos pedidos falharam (0 de 305)
+   OK     voltou a responder a todos os pedidos até 120 s depois de Ready (0.0 s depois de Ready, 20.7 s depois da falha)
+   OK     filas das Sagas duráveis (8 filas)
+   OK     DLQ vazias (11 DLQ)
+
+   Saga 9592f401-1978-451e-9887-2c3d87d44c0b
+   21:41:21.997Z flight-service    trace=9148540c5d6f24ba519b3aa91ee88792 SFO saga started sagaId=9592f401-1978-451e-9887-2c3d87d44c0b flightId=1528 aircraft=FED623DB9
+   21:41:22.001Z flight-service    trace=9148540c5d6f24ba519b3aa91ee88792 SFO command sent sagaId=9592f401-1978-451e-9887-2c3d87d44c0b type=VALIDATE_ROUTE messageId=9a8e559e-51a5-4f9c-83ca-665612e59a20
+   21:41:22.136Z flight-service    trace=9148540c5d6f24ba519b3aa91ee88792 SFO saga sagaId=9592f401-1978-451e-9887-2c3d87d44c0b handled ROUTE_VALIDATED -> AWAITING_SLOT
+   21:41:22.143Z flight-service    trace=9148540c5d6f24ba519b3aa91ee88792 SFO command sent sagaId=9592f401-1978-451e-9887-2c3d87d44c0b type=RESERVE_SLOT messageId=0c8f5573-3e49-4cc1-b07c-87247a42925a
+   21:41:22.240Z flight-service    trace=9148540c5d6f24ba519b3aa91ee88792 SFO saga sagaId=9592f401-1978-451e-9887-2c3d87d44c0b handled SLOT_RESERVED -> AWAITING_AIRCRAFT
+   21:41:22.248Z flight-service    trace=9148540c5d6f24ba519b3aa91ee88792 SFO command sent sagaId=9592f401-1978-451e-9887-2c3d87d44c0b type=RESERVE_AIRCRAFT messageId=2d80fbbf-6c24-4736-be5c-84841cab55c7
+   21:41:22.964Z flight-service    trace=9148540c5d6f24ba519b3aa91ee88792 SFO saga sagaId=9592f401-1978-451e-9887-2c3d87d44c0b handled AIRCRAFT_RESERVED -> COMPLETED
+
+   Saga 1179ef8d-d4c7-4f69-a562-ce7b64470926
+   21:41:22.015Z flight-service    trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 SFO saga started sagaId=1179ef8d-d4c7-4f69-a562-ce7b64470926 flightId=1529 aircraft=FDDC13170
+   21:41:22.019Z flight-service    trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 SFO command sent sagaId=1179ef8d-d4c7-4f69-a562-ce7b64470926 type=VALIDATE_ROUTE messageId=c9575a6b-7342-45ca-a902-31a6f9ad86c2
+   21:41:22.132Z flight-service    trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 SFO saga sagaId=1179ef8d-d4c7-4f69-a562-ce7b64470926 handled ROUTE_VALIDATED -> AWAITING_SLOT
+   21:41:22.138Z flight-service    trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 SFO command sent sagaId=1179ef8d-d4c7-4f69-a562-ce7b64470926 type=RESERVE_SLOT messageId=6569457b-bf62-4dbd-be87-1cca61e48e19
+   21:41:22.192Z flight-service    trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 SFO saga sagaId=1179ef8d-d4c7-4f69-a562-ce7b64470926 handled SLOT_RESERVED -> AWAITING_AIRCRAFT
+   21:41:22.231Z flight-service    trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 SFO command sent sagaId=1179ef8d-d4c7-4f69-a562-ce7b64470926 type=RESERVE_AIRCRAFT messageId=d9937608-db3b-4b18-9a9a-d94a9b15d56f
+   21:41:22.349Z aircraft-service  trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 Rejecting received message(s) because the listener container has been stopped: (Body:'[B@2cbf324e(byte[325])' MessageProperties [headers={x-principal=
+   21:41:22.946Z flight-service    trace=ac3bbdcd4b0fbeb1b5a099cf5dab0979 SFO saga sagaId=1179ef8d-d4c7-4f69-a562-ce7b64470926 handled AIRCRAFT_RESERVED -> COMPLETED
+
+Resultado: 12 OK, 0 falhas

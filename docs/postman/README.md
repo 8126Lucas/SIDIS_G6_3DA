@@ -65,10 +65,23 @@ Use `AISafe-Local.postman_environment.json` instead when the system runs on one 
 | `05 - Route Service` | Create, Lookup, Update, Analytics and export |
 | `06 - Flight Service` | Schedule, Lookup and reports |
 | `07 - Maintenance Service` | Templates, Records, Reports, Parts, Complete record |
-| `08 - End-to-End Journeys` | New aircraft to scheduled flight; maintenance lifecycle |
+| `08 - End-to-End Journeys` | New aircraft to scheduled flight; maintenance lifecycle; scheduling Sagas (see below) |
 | `09 - Known Issues` | Bugs found in the API, pinned at their current behaviour |
 
 Request names follow `Action - expected status [user story]`, for example `Create model - 201 [US101]`.
+
+### Scheduling Sagas (Journey 3)
+
+`Journey 3 - Scheduling Sagas: one completed, one rejected by the curfew` is the only folder that starts SFO Sagas (`POST /api/v3/flights`; the other requests use the older `POST /api/flights/scheduled`). It creates its own aircraft, uses the seeded route LIS-MAD, waits for each Saga to end and checks the result. It can run on its own and be repeated:
+
+```sh
+npx newman run docs/postman/AISafe-Global-System.postman_collection.json \
+  -e docs/postman/AISafe-Local.postman_environment.json -k \
+  --folder "Journey 3 - Scheduling Sagas: one completed, one rejected by the curfew" \
+  --env-var adminPassword=$AISAFE_ADMIN_PASSWORD
+```
+
+Each run adds, in Prometheus: 2 to `saga_started_total`, 1 to `saga_completed_total` and 1 to `saga_compensated_total{reason="CURFEW"}`. With so few Sagas the alert `SidisSagaCompensationRateAbove5Percent` fires for about 5 minutes ([runbook](../observability-metrics-and-alerts.md#sidissagacompensationrateabove5percent)).
 
 ## Authentication and data
 
@@ -93,6 +106,13 @@ Each test in `09 - Known Issues` pins a wrong behaviour, so a run stays green an
 | `GET /api/routes/alternatives` without a required parameter | `500` | `400` |
 
 All three were reproduced by hand against commit `5240749`. Three requests of the folder no longer describe a bug and should be moved to their service folders with the new expectation: `Compatible routes of D-ABXA` (the endpoint returns routes; it still fails because the test expects an empty list), `Filter records by attribute only - 500` (now `200`) and the duplicate model request (now `409` instead of `201`).
+
+## Status on 2026-12-27 (Sagas, issue #61)
+
+Run on the k3d cluster, `SIDIS HTTP Tests` first.
+
+* **`SIDIS HTTP Tests` (CI):** 76 requests, 57 assertions, 1 failure: US103 got the new aircraft as `INACTIVE` instead of `AVAILABLE`. Creating and reading 12 other aircraft in the same way did not repeat it. US106, US207 (`POST /api/airports/`, with a final slash) and US212 (`GET /api/flights/scheduled`, which only accepts `POST`) answer `500`, but they have no assertions, so the run does not show it.
+* **`AISafe-Global-System`:** 342 assertions, 49 failures, none in Journey 3. Two are the direct call to `aircraft-service` (`aircraftDirectUrl`), which was not reachable from outside the cluster. The others are in the groups of the table below; most come from `OPO` in `UNDER_MAINTENANCE`.
 
 ## Status on 2026-12-04 (Keycloak, issue #58)
 

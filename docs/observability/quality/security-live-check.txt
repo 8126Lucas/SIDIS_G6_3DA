@@ -1,0 +1,17 @@
+Live security check, k3d cluster, 2026-12-27 22:02 to 22:04 UTC
+
+REST through the Ingress (HTTP status)
+  GET  /api/hangar/aircraft                      no token                      401
+  GET  /api/hangar/aircraft                      planner token, signature changed  401
+  GET  /api/hangar/aircraft                      planner                       200
+  GET  /api/hangar/analytics/fuel-efficiency     planner (needs ADMIN/AUDITOR) 403
+  POST /api/v3/flights (valid body)              auditor (read-only role)      403
+  GET  /api/hangar/analytics/fuel-efficiency     auditor, admin                500 (FlightClientDTO.range() is null)
+
+mTLS (openssl s_client)
+  aircraft-service:8081   no client certificate      refused, TLS alert 116 "certificate required"
+  aircraft-service:8081   certificate of the group   accepted
+  aircraft-service:8081   plain HTTP                 400
+  rabbitmq:5671           no client certificate      refused, TLS alert 116 "certificate required"
+  rabbitmq:5671           certificate of the group   accepted
+  rabbitmq                AMQP listeners             only 5671 (amqp/ssl); no plain 5672

@@ -37,6 +37,15 @@ jobs:
           helm lint deploy/helm/sidis
           helm template sidis deploy/helm/sidis -n sidis > /dev/null
 
+      - name: promtool (regras de alerta e de SLO)
+        run: |
+          promtool() {
+            docker run --rm --entrypoint promtool -v "$PWD/deploy/helm/sidis/files:/rules:ro" -w /rules \
+              prom/prometheus:v2.53.0 "$@"
+          }
+          promtool check rules alerts/sidis.rules.yml slo-rules.yml
+          promtool test rules alerts/sidis.rules.test.yml slo-rules.test.yml
+
   # 1. VERIFICAÇÃO DE COMPILAÇÃO (Fail-Fast)
   compile:
     name: Compilação Preliminar

@@ -28,16 +28,15 @@ roleRef:
   name: prometheus
   apiGroup: rbac.authorization.k8s.io
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: prometheus-config
-  namespace: {{ .Release.Namespace }}
-data:
-  prometheus.yml: |
+{{- /* prometheus.yml num template com nome: o ConfigMap usa-o e o Deployment faz o checksum do texto final,
+       para qualquer alteração (um job novo, ticket #61) reiniciar o Prometheus, que não relê a configuração. */}}
+{{- define "sidis.prometheusYml" }}
     global:
       scrape_interval: 15s
+      evaluation_interval: 15s
+    # Ticket #61: regras de alerta de files/alerts/ (ConfigMap prometheus-rules)
     rule_files:
+      - /etc/prometheus/rules/*.rules.yml
       - /etc/prometheus/slo-rules.yml
     scrape_configs:
       {{- range $name, $svc := .Values.services }}
@@ -91,12 +90,48 @@ data:
               {{- range $node, $port := .Values.discovery.nodes }}
               - {{ printf "discovery-%s:%v" $node $port | quote }}
               {{- end }}
+      # Ticket #61: RabbitMQ (plugin rabbitmq_prometheus) por HTTPS/mTLS na 15691.
+      # Totais do nó e, no segundo job, a profundidade de cada fila.
+      {{- range $job := list (dict "name" "sidis-rabbitmq" "path" "/metrics") (dict "name" "sidis-rabbitmq-queues" "path" "/metrics/detailed") }}
+      - job_name: {{ $job.name }}
+        scheme: https
+        metrics_path: {{ $job.path }}
+        {{- if eq $job.path "/metrics/detailed" }}
+        params:
+          family: [queue_coarse_metrics, queue_consumer_count]
+        {{- end }}
+        tls_config:
+          ca_file: /etc/prometheus/pki/ca.crt
+          cert_file: /etc/prometheus/pki/prometheus.crt
+          key_file: /etc/prometheus/pki/prometheus.key
+          server_name: {{ printf "rabbitmq.%s.svc.cluster.local" $.Release.Namespace | quote }}
+        static_configs:
+          - targets: ["rabbitmq:15691"]
+      {{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: {{ .Release.Namespace }}
+data:
+  prometheus.yml: |{{ include "sidis.prometheusYml" . }}
   slo-rules.yml: |
     {{- .Files.Get "files/slo-rules.yml" | nindent 4 }}
   web.yml: |
     tls_server_config:
       cert_file: /etc/prometheus/pki/prometheus.crt
       key_file: /etc/prometheus/pki/prometheus.key
+---
+# Ticket #61: regras de alerta versionadas (as mesmas que o Docker Compose monta). Os testes (*.rules.test.yml)
+# ficam de fora: só correm com o promtool.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: {{ .Release.Namespace }}
+data:
+{{ (.Files.Glob "files/alerts/*.rules.yml").AsConfig | indent 2 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -113,8 +148,9 @@ spec:
       labels:
         app: prometheus
       annotations:
+        checksum/config: {{ include "sidis.prometheusYml" . | sha256sum }}
+        checksum/rules: {{ (.Files.Glob "files/alerts/*.rules.yml").AsConfig | sha256sum }}
         checksum/slo-rules: {{ .Files.Get "files/slo-rules.yml" | sha256sum }}
-        checksum/config: {{ printf "%s-%s" (toYaml .Values.services) (toYaml .Values.discovery.nodes) | sha256sum }}
     spec:
       serviceAccountName: prometheus
       securityContext:
@@ -137,6 +173,9 @@ spec:
               readOnly: true
             - name: pki
               mountPath: /etc/prometheus/pki
+              readOnly: true
+            - name: rules
+              mountPath: /etc/prometheus/rules
               readOnly: true
           readinessProbe:
             httpGet:
@@ -162,6 +201,9 @@ spec:
           secret:
             secretName: prometheus-pki
             defaultMode: 0440
+        - name: rules
+          configMap:
+            name: prometheus-rules
 
 ---
 apiVersion: v1
@@ -222,6 +264,34 @@ data:
             customQuery: true
             query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
 ---
+# Ticket #61: dashboards como código. Os JSON vêm de files/dashboards/ (os mesmos que o Docker Compose monta)
+# e o provider é igual a grafana/provisioning/dashboards/dashboards.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-provider
+  namespace: {{ .Release.Namespace }}
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: sidis
+        folder: SIDIS
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: {{ .Release.Namespace }}
+data:
+{{ (.Files.Glob "files/dashboards/*.json").AsConfig | indent 2 }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -236,6 +306,9 @@ spec:
     metadata:
       labels:
         app: grafana
+      annotations:
+        # um dashboard alterado reinicia o Grafana, que só lê os ficheiros provisionados ao arrancar
+        checksum/dashboards: {{ (.Files.Glob "files/dashboards/*.json").AsConfig | sha256sum }}
     spec:
       securityContext:
         fsGroup: 472
@@ -266,6 +339,12 @@ spec:
           volumeMounts:
             - name: datasources
               mountPath: /etc/grafana/provisioning/datasources
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
             - name: pki
               mountPath: /etc/grafana/pki
               readOnly: true
@@ -289,6 +368,12 @@ spec:
         - name: datasources
           configMap:
             name: grafana-datasources
+        - name: dashboard-provider
+          configMap:
+            name: grafana-dashboard-provider
+        - name: dashboards
+          configMap:
+            name: grafana-dashboards
         - name: pki
           secret:
             secretName: grafana-pki

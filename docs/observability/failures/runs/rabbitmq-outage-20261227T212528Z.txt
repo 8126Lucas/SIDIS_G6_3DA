@@ -1,0 +1,80 @@
+[21:25:28.538Z] EXPERIÊNCIA 2 (F1): RabbitMQ, modo outage
+[21:25:30.643Z] dados: 20 aeronaves novas (FX-5eb66069), rota 2 LIS-MAD, partidas a partir de 2027-03-07
+[21:25:30.830Z] estado estável: circuit breakers do flight-service fechados
+[21:25:32.241Z] FALHA kubectl scale deploy/rabbitmq --replicas=0
+[21:25:32.736Z] T+  0.5s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 6, 'AWAITING_SLOT': 4, 'COMPLETED': 3}
+[21:25:34.031Z] T+  1.8s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 23, 'AWAITING_SLOT': 4, 'COMPLETED': 3}
+[21:25:38.868Z] 5 pedidos novos com o broker em baixo
+[21:25:40.450Z] T+  8.2s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 28, 'AWAITING_SLOT': 4, 'COMPLETED': 3}
+[21:26:54.895Z] T+ 82.7s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 27, 'AWAITING_SLOT': 4, 'COMPLETED': 3, 'REJECTED': 1}
+[21:27:04.939Z] T+ 92.7s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 25, 'AWAITING_SLOT': 4, 'COMPLETED': 3, 'REJECTED': 3}
+[21:27:06.242Z] T+ 94.0s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 20, 'AWAITING_SLOT': 4, 'COMPLETED': 3, 'REJECTED': 8}
+[21:27:07.503Z] T+ 95.3s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 19, 'AWAITING_SLOT': 4, 'COMPLETED': 3, 'REJECTED': 9}
+[21:27:13.502Z] REPOR kubectl scale deploy/rabbitmq --replicas=1
+[21:27:16.407Z] T+104.2s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 17, 'AWAITING_SLOT': 4, 'COMPLETED': 3, 'REJECTED': 11}
+[21:27:17.653Z] T+105.4s  Sagas: {'AWAITING_AIRCRAFT': 10, 'AWAITING_ROUTE_VALIDATION': 14, 'AWAITING_SLOT': 4, 'COMPLETED': 3, 'REJECTED': 14}
+[21:27:26.158Z] RECUPERADO RabbitMQ Ready 113.9 s depois da falha
+[21:27:27.504Z] T+115.3s  Sagas: {'AWAITING_AIRCRAFT': 5, 'AWAITING_ROUTE_VALIDATION': 5, 'AWAITING_SLOT': 4, 'COMPLETED': 8, 'REJECTED': 23}
+[21:27:28.703Z] T+116.5s  Sagas: {'AWAITING_AIRCRAFT': 5, 'AWAITING_ROUTE_VALIDATION': 3, 'AWAITING_SLOT': 6, 'COMPLETED': 8, 'REJECTED': 23}
+[21:27:29.864Z] T+117.6s  Sagas: {'AWAITING_AIRCRAFT': 5, 'AWAITING_ROUTE_VALIDATION': 3, 'AWAITING_SLOT': 4, 'COMPLETED': 10, 'REJECTED': 23}
+[21:27:33.384Z] T+121.1s  Sagas: {'AWAITING_AIRCRAFT': 5, 'AWAITING_ROUTE_VALIDATION': 3, 'AWAITING_SLOT': 1, 'COMPLETED': 10, 'REJECTED': 26}
+[21:27:36.911Z] T+124.7s  Sagas: {'AWAITING_AIRCRAFT': 5, 'AWAITING_ROUTE_VALIDATION': 3, 'COMPLETED': 10, 'REJECTED': 27}
+[21:27:47.619Z] T+135.4s  Sagas: {'AWAITING_AIRCRAFT': 1, 'AWAITING_ROUTE_VALIDATION': 1, 'COMPLETED': 16, 'REJECTED': 27}
+[21:27:48.806Z] T+136.6s  Sagas: {'AWAITING_ROUTE_VALIDATION': 1, 'COMPLETED': 17, 'REJECTED': 27}
+[21:27:53.528Z] T+141.3s  Sagas: {'COMPLETED': 17, 'REJECTED': 28}
+
+Resultados
+   POST antes    30 pedidos,   0 falhados  p50 321 ms  p95 579 ms  códigos {202: 30}
+   POST falha    15 pedidos,   0 falhados  p50 241 ms  p95 382 ms  códigos {202: 15}
+   última Saga terminada 141.3 s depois da falha
+   contadores (diferença): {'saga_started': 45, 'saga_completed': 17, 'saga_compensated': 28, 'retry com sucesso à 2.ª': 0, 'retry esgotado': 0, 'cortadas pelo circuit breaker': 0}
+   OK     o RabbitMQ voltou a ficar pronto
+   OK     pelo menos 10 Sagas em curso apanhadas pela falha (42)
+   OK     todos os pedidos foram aceites (202) (45 de 45)
+   estados finais: {'COMPLETED': 17, 'REJECTED TIMEOUT_ROUTE_VALIDATION': 24, 'REJECTED TIMEOUT_SLOT_RESERVATION': 4}
+   duração das Sagas: mediana 114.22 s, máxima 135.91 s
+   OK     todas as Sagas aceites terminaram (17 COMPLETED + 28 REJECTED de 45)
+   OK     voos coerentes com a Saga (COMPLETED = SCHEDULED, REJECTED = REJECTED) ({'SCHEDULED': 17, 'REJECTED': 28})
+   OK     um voo diferente por Saga
+   OK     sem slots nem reservas de aeronave em duplicado (0 slots, 0 reservas)
+   OK     cada Saga COMPLETED tem o seu slot e a sua aeronave
+   OK     nenhuma Saga REJECTED ficou com slot ou aeronave (0 órfãos [])
+   OK     os contadores do Prometheus batem com os pedidos (45 = 17 + 28)
+   OK     filas das Sagas duráveis (8 filas)
+   OK     DLQ vazias (11 DLQ)
+
+   Saga 075fbe2b-c2d1-430f-88df-1a50e4c15edb
+   21:25:32.142Z flight-service    trace=e1aad206e8feb60282645440c03cb41e SFO saga started sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb flightId=1070 aircraft=FD578CC89
+   21:25:32.147Z flight-service    trace=e1aad206e8feb60282645440c03cb41e SFO command sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=VALIDATE_ROUTE messageId=e6116988-2db9-4718-b588-14b4013dcbba
+   21:25:32.185Z flight-service    trace=e1aad206e8feb60282645440c03cb41e SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb handled ROUTE_VALIDATED -> AWAITING_SLOT
+   21:25:32.190Z flight-service    trace=e1aad206e8feb60282645440c03cb41e SFO command sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=RESERVE_SLOT messageId=192f47b0-b15f-42fd-a7c1-c97d5aa01931
+   21:25:32.293Z flight-service    trace=e1aad206e8feb60282645440c03cb41e SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb handled SLOT_RESERVED -> AWAITING_AIRCRAFT
+   21:25:32.318Z flight-service    trace=e1aad206e8feb60282645440c03cb41e SFO command sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=RESERVE_AIRCRAFT messageId=e654817d-2070-4739-80d0-60c39e3efe86
+   21:26:03.008Z flight-service    trace=- SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb resending command of state AWAITING_AIRCRAFT (attempt 2)
+   21:26:04.031Z flight-service    trace=- SFO command not sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=RESERVE_AIRCRAFT: java.net.ConnectException: Connection refused (connect failed)
+   21:26:38.525Z flight-service    trace=- SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb resending command of state AWAITING_AIRCRAFT (attempt 3)
+   21:26:40.575Z flight-service    trace=- SFO command not sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=RESERVE_AIRCRAFT: java.net.ConnectException: Connection refused (connect failed)
+   21:27:15.954Z flight-service    trace=- SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb resending command of state AWAITING_AIRCRAFT (attempt 4)
+   21:27:15.960Z flight-service    trace=- SFO command not sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=RESERVE_AIRCRAFT: java.net.ConnectException: Connection refused (connect failed)
+   21:27:16.734Z flight-service    trace=- SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb resending command of state AWAITING_AIRCRAFT (attempt 5)
+   21:27:17.753Z flight-service    trace=- SFO command not sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=RESERVE_AIRCRAFT: java.net.ConnectException: Connection refused (connect failed)
+   21:27:46.885Z flight-service    trace=- SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb resending command of state AWAITING_AIRCRAFT (attempt 6)
+   21:27:46.888Z flight-service    trace=- SFO command sent sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb type=RESERVE_AIRCRAFT messageId=93b9f335-0534-43e7-b4eb-d92f3404a2d6
+   21:27:46.918Z flight-service    trace=db38c43148568f1a87b00189de27acb3 SFO saga sagaId=075fbe2b-c2d1-430f-88df-1a50e4c15edb handled AIRCRAFT_RESERVED -> COMPLETED
+
+   Saga 10142b23-4764-468f-85ab-9dd034728bcd
+   21:25:32.634Z flight-service    trace=30a7126a12c74fca7d2891deea68aaab SFO saga started sagaId=10142b23-4764-468f-85ab-9dd034728bcd flightId=1101 aircraft=F74D088D8
+   21:25:32.638Z flight-service    trace=30a7126a12c74fca7d2891deea68aaab SFO command not sent sagaId=10142b23-4764-468f-85ab-9dd034728bcd type=VALIDATE_ROUTE: java.net.ConnectException: Connection refused (connect failed)
+   21:26:06.996Z flight-service    trace=- SFO saga sagaId=10142b23-4764-468f-85ab-9dd034728bcd resending command of state AWAITING_ROUTE_VALIDATION (attempt 2)
+   21:26:07.000Z flight-service    trace=- SFO command not sent sagaId=10142b23-4764-468f-85ab-9dd034728bcd type=VALIDATE_ROUTE: java.net.ConnectException: Connection refused (connect failed)
+   21:26:08.478Z flight-service    trace=- SFO saga sagaId=10142b23-4764-468f-85ab-9dd034728bcd resending command of state AWAITING_ROUTE_VALIDATION (attempt 3)
+   21:26:11.549Z flight-service    trace=- SFO command not sent sagaId=10142b23-4764-468f-85ab-9dd034728bcd type=VALIDATE_ROUTE: java.net.ConnectException: Connection refused (connect failed)
+   21:26:15.650Z flight-service    trace=- SFO saga sagaId=10142b23-4764-468f-85ab-9dd034728bcd resending command of state AWAITING_ROUTE_VALIDATION (attempt 4)
+   21:26:16.673Z flight-service    trace=- SFO command not sent sagaId=10142b23-4764-468f-85ab-9dd034728bcd type=VALIDATE_ROUTE: java.net.ConnectException: Connection refused (connect failed)
+   21:26:24.959Z flight-service    trace=- SFO saga sagaId=10142b23-4764-468f-85ab-9dd034728bcd resending command of state AWAITING_ROUTE_VALIDATION (attempt 5)
+   21:26:28.029Z flight-service    trace=- SFO command not sent sagaId=10142b23-4764-468f-85ab-9dd034728bcd type=VALIDATE_ROUTE: java.net.ConnectException: Connection refused (connect failed)
+   21:26:33.727Z flight-service    trace=- SFO saga sagaId=10142b23-4764-468f-85ab-9dd034728bcd resending command of state AWAITING_ROUTE_VALIDATION (attempt 6)
+   21:26:35.773Z flight-service    trace=- SFO command not sent sagaId=10142b23-4764-468f-85ab-9dd034728bcd type=VALIDATE_ROUTE: java.net.ConnectException: Connection refused (connect failed)
+   21:27:05.680Z flight-service    trace=- SFO saga rejected sagaId=10142b23-4764-468f-85ab-9dd034728bcd flightId=1101 reason=TIMEOUT_ROUTE_VALIDATION
+
+Resultado: 12 OK, 0 falhas
