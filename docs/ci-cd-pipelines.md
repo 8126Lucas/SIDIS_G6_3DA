@@ -8,13 +8,13 @@ The repository has two GitHub Actions workflows in `.github/workflows/`: **CI** 
 
 ### 1.1. Triggers
 
-* `push` to `main` or to branch `1241008`.
+* `push` to `main` (this run is what triggers CD).
 * `pull_request` targeting `main`.
 * A pull request with the label `documentation` skips `compile`, and therefore every job that depends on it. `secret-scan` still runs.
 
 ### 1.2. Jobs
 
-The workflow has five jobs on `ubuntu-latest`; the Java ones use JDK 21 (Temurin, Maven cache).
+The `helm-lint` job runs `helm lint` and `helm template` on `deploy/helm/sidis`, and `promtool check rules` and `promtool test rules` (image `prom/prometheus:v2.53.0`) on the alert rules and the SLO rules. The other five jobs are listed below; all run on `ubuntu-latest`; the Java ones use JDK 21 (Temurin, Maven cache).
 
 | Job | What it does |
 | :--- | :--- |
@@ -65,6 +65,7 @@ Two kinds of tests run in `./mvnw verify`:
   * `flight-service` `TracingPropagationTest` (HTTP → RabbitMQ → listener in one trace) needs the job's broker.
   * `aircraft-service` `TracingGrpcPropagationTest`, `flight-service` `CentralizedLogsTest` and `SensitiveDataMaskingTest` are self-contained.
   * `aircraft-service` `ObservabilityHttpTest` (E2E) checks in the real Jaeger and Loki that a request through gateway → aircraft → route (gRPC) is one trace with logs of the three services, and that a JWT sent in the request never reaches either of them. `flight-service` `SfoSagaObservabilityHttpTest` (E2E) runs a real SFO: the Loki query by `sagaId` returns logs of route, airport and aircraft, and the R0 curfew compensation is one trace in Jaeger. The step `Iniciar Jaeger e Loki` starts `jaegertracing/jaeger:2.13.0` (`16686`, `4318`) and `grafana/loki:3.6.3` (`3100`, `loki/loki-config.yaml`) and waits for `/ready`. The job sets `JAEGER_QUERY_URL` and `LOKI_URL`; without them the test is skipped. Details in [`observability-tracing-and-logs.md`](observability-tracing-and-logs.md).
+* **Health checks (#61):** `HealthProbesTest` in each of the five business services loads the service's real health groups with the `test` profile and the job's PostgreSQL, points RabbitMQ to a closed port, and checks that readiness answers `503` with `rabbit` `DOWN` and `db` `UP` while liveness answers `200`. The alert rules have their own `promtool` tests (`deploy/helm/sidis/files/alerts/sidis.rules.test.yml`), which run in the `helm-lint` job ([`observability-metrics-and-alerts.md`](observability-metrics-and-alerts.md), section 6.1).
 
 `discovery-service` has a self-contained test (it starts its own server on a random port).
 
@@ -76,14 +77,9 @@ Consequences:
 * The 120-second wait is fixed: if a service takes longer to register, the first tests can fail with `503` from the gateway.
 * The service logs are not uploaded as artifacts; `java-tests` prints their last 100 lines on failure, `postman-tests` does not.
 
-### 1.5. Local run and remaining points
+### 1.5. Local run
 
 The system was started locally the same way as `postman-tests` (same containers plus Keycloak, jars with `-Dspring.profiles.active=test`) on 2026-12-04: every module registered in Eureka and, on a fresh database, `SIDIS HTTP Tests` passed (76 requests, 57 assertions, 0 failures). The gateway needs up to 30 seconds after the services register before it routes to them (`503` until its Eureka cache refreshes); the fixed 120-second wait covers this.
-
-Remaining points:
-
-* **Branch trigger.** The `push` trigger includes a personal branch (`1241008`).
-* **New jobs not yet run on GitHub.** `secret-scan` and `mtls-tests` were run locally with the same commands on 2026-12-15 (gitleaks: no leaks; `Mtls*Test`: 40 tests, 0 failures) but not by GitHub Actions yet.
 
 ### 1.6. Secret scanning (`secret-scan`)
 
@@ -109,49 +105,50 @@ What each class checks: [`security-mtls-and-secrets.md`](security-mtls-and-secre
 
 ---
 
+### Contract tests
+
+The contract tests run inside `./mvnw verify` (job `java-tests`), with no extra services. A failure fails CI, so CD does not run for that commit. The contracts are described in [`contracts/README.md`](../contracts/README.md).
+
+In `java-tests`, the step `Gerar os pactos do consumidor` runs before the system is started, so a broken consumer pact fails the job early.
+
 ## 2. CD — `SIDIS Monorepo CD` (`cd.yml`)
 
 ### 2.1. Trigger
 
-* `workflow_run` of `SIDIS Monorepo CI`, type `completed`; the jobs run only if the CI conclusion is `success`.
+`workflow_run` of `SIDIS Monorepo CI` on `main`; runs only if CI succeeded and was started by a `push`. It builds the exact commit that CI tested.
 
 ### 2.2. Jobs
 
 | Job | What it does |
 | :--- | :--- |
-| `build-services` | Checks out the code, builds every module with the Maven wrapper (`chmod +x mvnw && ./mvnw clean package -DskipTests`), lowercases the repository owner name, and uploads all `**/target/*.jar` files as the `maven-artifacts` artifact (kept 1 day). |
-| `push-images` | Matrix over the 7 modules (`fail-fast: false`): downloads the jars, logs in to `ghcr.io` with `GITHUB_TOKEN`, builds `<module>/Dockerfile`, and pushes `ghcr.io/<owner>/<module>:latest`. |
+| `push-images` | For each of the 7 modules, builds the multi-stage `Dockerfile` of the repository root (`--build-arg MODULE`) and pushes `ghcr.io/<owner>/<image>` with the tags `<short sha>` and `latest`. |
+| `deploy` | Creates a temporary k3d cluster, imports the new images, creates the Kubernetes Secrets, installs the chart with `values.yaml` (the full environment, on a cluster with one server and two agents), checks the rollout of every Deployment and StatefulSet and runs `deploy/helm/sidis/tests/run-all.sh --postman`. |
 
-The workflow declares `permissions: contents: read, packages: write`, which `GITHUB_TOKEN` needs to push to `ghcr.io`.
+The cluster is deleted when the job ends: the pipeline validates the deployment but does not keep a running environment.
 
-Every `Dockerfile` uses `eclipse-temurin:21-jre-alpine`, copies `target/*.jar` and runs it with `-Xmx256m`.
+The per-module Dockerfiles are still used by `docker compose` and by the local k3d instructions; they copy a JAR built outside Docker.
 
-### 2.3. Published images
+### 2.3. Setup
 
-Images appear under **Packages** on the repository owner's GitHub page:
-
-* `ghcr.io/<owner>/aircraft-service:latest`, `airport-service`, `discovery-service`, `flight-service`, `maintenance-service`, `route-service`. `auth-service` is no longer built (replaced by Keycloak, which uses the official `quay.io/keycloak/keycloak` image).
-
-`docker-compose.yml` uses the same names (with `REPO_OWNER`) and a `build:` section, so `docker compose up` can pull the published images or build them locally.
-
-### 2.4. Known limitations
-
-* **Gateway image name.** The matrix entry is `APIgateway`, so the tag is `ghcr.io/<owner>/APIgateway:latest`. Docker image names must be lowercase, so this build is expected to fail; `docker-compose.yml` also expects `api-gateway`, not `APIgateway`.
-* **Code that is built.** For `workflow_run` events, `actions/checkout` checks out the latest commit of the default branch (`main`), not the commit that the CI tested. A successful CI on a pull request or on branch `1241008` therefore republishes the current `main`.
-* **Single tag.** Only `latest` is pushed, so previous images are overwritten and there is no version history.
-* **Tests are not repeated.** CD builds with `-DskipTests` and relies on the CI result.
+In **Settings → Secrets and variables → Actions**, create the secret `ENV_FILE` with the full contents of `.env` (see `.env.example`). GHCR access uses the automatic `GITHUB_TOKEN`.
 
 ---
 
-## 3. Using the Images in a Presentation
+## 3. How to Test
+
+### 3.1. Locally (JDK 21, Docker, Helm)
 
 ```bash
-export REPO_OWNER=<github-owner-in-lowercase>
-docker compose pull --ignore-pull-failures   # images that exist in GHCR
-./mvnw clean package -DskipTests             # only needed for images that must be built locally
-docker compose --profile pc<n> up -d         # on each PC, with .env filled from .env.example
+./mvnw verify                                   # all tests
+# contract tests only: first the consumer writes the pacts, then both sides are checked
+./mvnw test -pl flight-service -am \
+  -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw test -pl aircraft-service,airport-service,flight-service,route-service -am \
+  -Dtest='*ContractTest,*PactTest' -Dsurefire.failIfNoSpecifiedTests=false
+docker build --build-arg MODULE=flight-service -t flight-service .
+helm lint deploy/helm/sidis
 ```
 
-Images that were not pulled are built from the local `Dockerfile`s, which copy `target/*.jar`, so the Maven build must run first. This is currently the case for the gateway (see section 2.4).
+### 3.2. In GitHub
 
-The system is then available through HAProxy at `https://192.168.137.1`, the Eureka dashboards at `http://<IP_PC1>:8761` and `http://<IP_PC3>:8762`, and the HAProxy dashboard at `http://192.168.137.1:8404/stats`. Pulling from GHCR may require `docker login ghcr.io` if the packages are private.
+A pull request to `main` runs CI only. CD runs after a push to `main`. To try CD without touching the group repository, use a fork: enable Actions, create the secret `ENV_FILE` and merge into the fork's `main`.

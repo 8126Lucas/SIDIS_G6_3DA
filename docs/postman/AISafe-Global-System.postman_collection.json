@@ -8266,6 +8266,353 @@
               }
             }
           ]
+        },
+        {
+          "name": "Journey 3 - Scheduling Sagas: one completed, one rejected by the curfew",
+          "description": "Starts two SFO Sagas through `POST /api/v3/flights`: a valid flight (`COMPLETED`) and a departure at 03:00, when LIS is closed (`REJECTED`, reason `CURFEW`, rule R0). Run the requests in order.\n\nEach run adds, in Prometheus: 2 to `saga_started_total`, 1 to `saga_completed_total` and 1 to `saga_compensated_total{reason=\"CURFEW\"}`. With so few Sagas the compensation rate is above 5 %, so the alert `SidisSagaCompensationRateAbove5Percent` fires for about 5 minutes.",
+          "item": [
+            {
+              "name": "1. Add a model to the catalog - 201",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Own data for this journey, new in every run. The flights leave LIS (open 07:00-22:00) in the next 10 months.",
+                      "const id = Date.now().toString(36).toUpperCase();",
+                      "const day = (30 + Math.floor(Math.random() * 270)) * 86400000;",
+                      "const date = new Date(Date.now() + day).toISOString().slice(0, 10);",
+                      "const pad = (n) => String(n).padStart(2, \"0\");",
+                      "const minute = pad(Math.floor(Math.random() * 60));",
+                      "const hour = 8 + Math.floor(Math.random() * 11);",
+                      "const values = {",
+                      "    sagaModel: \"PM-SModel-\" + id,",
+                      "    sagaReg: \"S-\" + id, // sfo_saga keeps at most 10 characters",
+                      "    sagaDeparture: `${date}T${pad(hour)}:${minute}:00`,",
+                      "    sagaArrival: `${date}T${pad(hour + 1)}:${minute}:00`,",
+                      "    sagaCurfewDeparture: `${date}T03:${minute}:00`,",
+                      "    sagaCurfewArrival: `${date}T04:${minute}:00`",
+                      "};",
+                      "Object.entries(values).forEach(([key, value]) => pm.collectionVariables.set(key, value));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/catalog/model",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalog",
+                    "model"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"modelName\": \"{{sagaModel}}\",\n  \"manufacturer\": \"Boeing\",\n  \"modelImage\": [\n    \"https://example.com/images/a320.jpg\"\n  ],\n  \"specs\": {\n    \"fuelCapacityLiters\": 90000,\n    \"maximumRangeKm\": 9000,\n    \"cruisingSpeedKph\": 850,\n    \"standardSeatingCapacity\": 200\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "2. Add an aircraft of that model - 201",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/hangar/aircraft",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "hangar",
+                    "aircraft"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"registrationNumber\": \"{{sagaReg}}\",\n  \"modelName\": \"{{sagaModel}}\",\n  \"manufacturingDate\": \"2020-01-15\",\n  \"totalOperationalHours\": 1000,\n  \"totalFlightHours\": 800,\n  \"availability\": \"AVAILABLE\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "3. Find the route LIS-MAD - 200",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Active route from LIS to MAD stored\", function () {",
+                      "    const route = pm.response.json().find((r) => r.originIataCode === \"LIS\" && r.destinationIataCode === \"MAD\" && r.status === \"ACTIVE\");",
+                      "    pm.expect(route, \"active route LIS-MAD\").to.be.an(\"object\");",
+                      "    pm.collectionVariables.set(\"sagaRouteId\", route.routeId);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/routes",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "routes"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "4. Start a Saga for a valid flight - 202",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 202\", function () {",
+                      "    pm.response.to.have.status(202);",
+                      "});",
+                      "pm.test(\"Saga id stored\", function () {",
+                      "    const data = pm.response.json();",
+                      "    pm.expect(data.sagaId).to.be.a(\"string\").and.not.empty;",
+                      "    pm.expect(pm.response.headers.get(\"Location\")).to.include(data.sagaId);",
+                      "    pm.collectionVariables.set(\"sagaId\", data.sagaId);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v3/flights",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v3",
+                    "flights"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"routeId\": {{sagaRouteId}},\n  \"aircraftRegistrationNumber\": \"{{sagaReg}}\",\n  \"scheduledDeparture\": \"{{sagaDeparture}}\",\n  \"scheduledArrival\": \"{{sagaArrival}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "5. The Saga ends COMPLETED - 200",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// The Saga is asynchronous: wait until it ends (at most 20 s) before sending this request.",
+                      "const url = pm.variables.replaceIn(\"{{baseUrl}}/api/v3/flights/sagas/{{sagaId}}\");",
+                      "const header = { Authorization: \"Bearer \" + pm.collectionVariables.get(\"token\") };",
+                      "const poll = (left) => pm.sendRequest({ url, method: \"GET\", header }, (err, res) => {",
+                      "    const state = !err && res.code === 200 ? res.json().state : null;",
+                      "    if (state !== \"COMPLETED\" && state !== \"REJECTED\" && left > 0) {",
+                      "        setTimeout(() => poll(left - 1), 500);",
+                      "    }",
+                      "});",
+                      "poll(40);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Saga completed\", function () {",
+                      "    pm.expect(pm.response.json().state).to.eql(\"COMPLETED\");",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v3/flights/sagas/{{sagaId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v3",
+                    "flights",
+                    "sagas",
+                    "{{sagaId}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "6. Start a Saga for a departure in the curfew - 202",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 202\", function () {",
+                      "    pm.response.to.have.status(202);",
+                      "});",
+                      "pm.test(\"Saga id stored\", function () {",
+                      "    const data = pm.response.json();",
+                      "    pm.expect(data.sagaId).to.be.a(\"string\").and.not.empty;",
+                      "    pm.expect(pm.response.headers.get(\"Location\")).to.include(data.sagaId);",
+                      "    pm.collectionVariables.set(\"sagaCurfewId\", data.sagaId);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v3/flights",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v3",
+                    "flights"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"routeId\": {{sagaRouteId}},\n  \"aircraftRegistrationNumber\": \"{{sagaReg}}\",\n  \"scheduledDeparture\": \"{{sagaCurfewDeparture}}\",\n  \"scheduledArrival\": \"{{sagaCurfewArrival}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "7. The Saga ends REJECTED by the curfew - 200",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// The Saga is asynchronous: wait until it ends (at most 20 s) before sending this request.",
+                      "const url = pm.variables.replaceIn(\"{{baseUrl}}/api/v3/flights/sagas/{{sagaCurfewId}}\");",
+                      "const header = { Authorization: \"Bearer \" + pm.collectionVariables.get(\"token\") };",
+                      "const poll = (left) => pm.sendRequest({ url, method: \"GET\", header }, (err, res) => {",
+                      "    const state = !err && res.code === 200 ? res.json().state : null;",
+                      "    if (state !== \"COMPLETED\" && state !== \"REJECTED\" && left > 0) {",
+                      "        setTimeout(() => poll(left - 1), 500);",
+                      "    }",
+                      "});",
+                      "poll(40);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Saga rejected with reason CURFEW\", function () {",
+                      "    const data = pm.response.json();",
+                      "    pm.expect(data.state).to.eql(\"REJECTED\");",
+                      "    pm.expect(data.failureReason).to.eql(\"CURFEW\");",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v3/flights/sagas/{{sagaCurfewId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v3",
+                    "flights",
+                    "sagas",
+                    "{{sagaCurfewId}}"
+                  ]
+                }
+              }
+            }
+          ]
         }
       ]
     },
@@ -8909,6 +9256,42 @@
     },
     {
       "key": "auditorToken",
+      "value": ""
+    },
+    {
+      "key": "sagaModel",
+      "value": ""
+    },
+    {
+      "key": "sagaReg",
+      "value": ""
+    },
+    {
+      "key": "sagaDeparture",
+      "value": ""
+    },
+    {
+      "key": "sagaArrival",
+      "value": ""
+    },
+    {
+      "key": "sagaCurfewDeparture",
+      "value": ""
+    },
+    {
+      "key": "sagaCurfewArrival",
+      "value": ""
+    },
+    {
+      "key": "sagaRouteId",
+      "value": ""
+    },
+    {
+      "key": "sagaId",
+      "value": ""
+    },
+    {
+      "key": "sagaCurfewId",
       "value": ""
     }
   ]

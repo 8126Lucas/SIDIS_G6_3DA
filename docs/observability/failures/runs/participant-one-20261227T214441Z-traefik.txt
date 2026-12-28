@@ -1,0 +1,5 @@
+time="2026-12-27T21:45:19Z" level=error msg="Error while dialing backend: dial tcp 10.42.2.47:7979: connect: connection refused"
+time="2026-12-27T21:45:19Z" level=error msg="Error while dialing backend: dial tcp 10.42.2.15:7979: connect: connection refused"
+time="2026-12-27T21:45:19Z" level=error msg="Error while dialing backend: dial tcp 10.42.2.15:7979: connect: connection refused"
+time="2026-12-27T21:45:20Z" level=error msg="Error while dialing backend: dial tcp 10.42.2.15:7979: connect: connection refused"
+time="2026-12-27T21:45:20Z" level=error msg="Error while dialing backend: dial tcp 10.42.2.15:7979: connect: connection refused"

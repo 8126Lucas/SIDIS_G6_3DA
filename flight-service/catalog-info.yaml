@@ -1,0 +1,27 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: flight-service
+  description: "Flight Operations: voos e orquestração da saga SFO"
+  annotations:
+    github.com/project-slug: 8126Lucas/SIDIS_G6_3DA
+spec:
+  type: service
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  providesApis: [flight-rest-api]
+  consumesApis: [aircraft-rest-api, airport-rest-api, route-rest-api]
+  dependsOn: [resource:postgres-flight, resource:redis-flight, resource:rabbitmq, resource:keycloak, component:discovery-service, component:aircraft-service, component:airport-service, component:route-service]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: flight-rest-api
+spec:
+  type: openapi
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ../docs/openapi/flight-service.json

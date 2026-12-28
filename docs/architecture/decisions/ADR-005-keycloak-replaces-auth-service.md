@@ -4,6 +4,8 @@
 
 **Status:** Accepted
 
+**Author:** Martim Ferreira (1230850)
+
 **Domain:** all services, `APIgateway` (WP4 - Authentication and Authorisation, issue #58)
 
 ## 1. Context

@@ -26,6 +26,26 @@ jobs:
       - name: Analisar o histórico (regras em .gitleaks.toml, achados antigos já tratados em .gitleaksignore)
         run: gitleaks git . --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner
 
+  # VALIDAÇÃO DO HELM CHART
+  helm-lint:
+    name: Validação do Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: helm lint e template
+        run: |
+          helm lint deploy/helm/sidis
+          helm template sidis deploy/helm/sidis -n sidis > /dev/null
+
+      - name: promtool (regras de alerta e de SLO)
+        run: |
+          promtool() {
+            docker run --rm --entrypoint promtool -v "$PWD/deploy/helm/sidis/files:/rules:ro" -w /rules \
+              prom/prometheus:v2.53.0 "$@"
+          }
+          promtool check rules alerts/sidis.rules.yml slo-rules.yml
+          promtool test rules alerts/sidis.rules.test.yml slo-rules.test.yml
+
   # 1. VERIFICAÇÃO DE COMPILAÇÃO (Fail-Fast)
   compile:
     name: Compilação Preliminar
@@ -189,6 +209,13 @@ jobs:
       - name: Dar permissões de execução
         run: chmod +x mvnw
 
+      - name: Gerar os pactos do consumidor
+        env:
+          PACT_DO_NOT_TRACK: "true"
+        run: |
+          rm -rf contracts/pacts
+          ./mvnw -B test -pl flight-service -am -Dtest='*ConsumerPactTest' -Dsurefire.failIfNoSpecifiedTests=false
+
       - name: Iniciar Keycloak (realm aisafe)
         run: |
           docker run -d --name keycloak -p 8180:8180 \
@@ -256,6 +283,22 @@ jobs:
                   throw "$name com testes em falta ou ignorados."
               }
           }
+
+      - name: Exportar as especificações OpenAPI
+        run: bash scripts/exportar-openapi.sh
+
+      - name: Avisar se o OpenAPI versionado está desatualizado
+        run: |
+          git diff --quiet -- docs/openapi || echo "::warning::docs/openapi está desatualizado em relação ao código"
+
+      - name: Guardar pactos e OpenAPI
+        uses: actions/upload-artifact@v4
+        with:
+          name: contratos
+          path: |
+            contracts/pacts
+            docs/openapi
+          if-no-files-found: error
 
       - name: Mostrar logs em caso de falha
         if: failure()

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.List;
 
+@Deprecated
 @RestController
 @RequestMapping("/api/flights")
 public class FlightController {

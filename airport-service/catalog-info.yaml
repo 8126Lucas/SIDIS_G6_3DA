@@ -1,0 +1,27 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: airport-service
+  description: "Airports: aeroportos e slots"
+  annotations:
+    github.com/project-slug: 8126Lucas/SIDIS_G6_3DA
+spec:
+  type: service
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  providesApis: [airport-rest-api]
+  consumesApis: [route-rest-api]
+  dependsOn: [resource:postgres-airport, resource:redis-airport, resource:rabbitmq, resource:keycloak, component:discovery-service, component:route-service]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: airport-rest-api
+spec:
+  type: openapi
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ../docs/openapi/airport-service.json

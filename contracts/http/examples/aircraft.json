@@ -1,0 +1,12 @@
+{
+  "registrationNumber": "CS-TQA",
+  "modelName": "A320",
+  "status": "AVAILABLE",
+  "manufacturingDate": "2020-01-01",
+  "totalOperationalHours": 1500.0,
+  "totalFlightHours": 1200.0,
+  "meanRange": 5000.0,
+  "features": [
+    "GPS"
+  ]
+}

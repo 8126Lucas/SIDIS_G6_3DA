@@ -5,7 +5,7 @@ skinparam nodesep 90
 skinparam ranksep 90
 skinparam linetype polyline
 
-title Container Diagram (C4 - Level 2) - AISafe Flight Management System (Assignment 3)
+title Container Diagram (C4 - Level 2) - AISafe Flight Management System (Iteration 3)
 
 System_Ext(postman, "API Client (Postman)", "Simulates HTTP/REST requests to the system.")
 
@@ -19,24 +19,24 @@ System_Boundary(aisafe_boundary, "AISafe Flight Management System") {
     ' Security
     Container(keycloak, "Keycloak", "Keycloak 26 (PC1, port 8180)", "OAuth2 / OIDC authorization server, realm aisafe.\nRoles ADMIN, FLIGHT_PLANNER, MAINTENANCE_ENGINEER,\nAUDITOR, SERVICE. One confidential client per service.\nRS256 tokens, 5 min.")
 
-    ' Business services (CQRS + WP1/WP3)
-    Container(aircraft_service, "Aircraft Service (x2)", "Spring Boot, JPA, Redis, AMQP, gRPC :10081", "Catalog and fleet; Event Sourcing (snapshots every 11,\ntime-travel /api/v3); SFO T3 pivot (36 min turnaround).")
-    Container(maintenance_service, "Maintenance Service (x2)", "Spring Boot, JPA, Redis, AMQP, gRPC client", "Templates and maintenance records.")
-    Container(airport_service, "Airport Service (x2)", "Spring Boot, JPA, Redis, AMQP, OpenCSV", "Airports, runways, certifications;\nSFO T2b slot & R0 curfew check.")
-    Container(route_service, "Route Service (x2)", "Spring Boot, JPA, Redis, AMQP, gRPC :10131", "Routes and history;\nSFO T2a route validation.")
-    Container(flight_service, "Flight Operations Service (x2)", "Spring Boot, JPA, Redis, AMQP", "Flight scheduling, utilization reports;\nSFO Saga orchestrator (/api/v3) & SfoSagaMetrics.")
+    ' Business services (all CQRS: commands to PostgreSQL, queries from Redis)
+    Container(aircraft_service, "Aircraft Service (x2)", "Spring Boot, JPA, Spring Data Redis, AMQP", "Catalog of models and fleet (hangar).")
+    Container(maintenance_service, "Maintenance Service (x2)", "Spring Boot, JPA, Spring Data Redis, AMQP", "Templates and maintenance records.")
+    Container(airport_service, "Airport Service (x2)", "Spring Boot, JPA, Spring Data Redis, AMQP, OpenCSV", "Airports, runways and certifications.")
+    Container(route_service, "Route Service (x2)", "Spring Boot, JPA, Spring Data Redis, AMQP", "Routes and their history.")
+    Container(flight_service, "Flight Operations Service (x2)", "Spring Boot, JPA, Spring Data Redis, AMQP", "Flight scheduling and utilization reports.")
 
     ' Shared data infrastructure
-    ContainerDb(postgres, "PostgreSQL", "PostgreSQL 15 (PC5)", "Write model (source of truth): aircraft_db (incl.\naircraft_events/snapshots), maintenance_db, airport_db,\nflight_db (sfo_saga), route_db, SFO receipts.")
+    ContainerDb(postgres, "PostgreSQL", "PostgreSQL 15 (PC5)", "Write model (source of truth): aircraft_db,\nmaintenance_db, airport_db, flight_db, route_db.")
     ContainerDb(redis, "Redis Clusters", "Redis 7, 3 nodes per service", "Read model (Query side),\none cluster per service.")
-    ContainerQueue(rabbitmq, "RabbitMQ", "RabbitMQ 3.12", "CQRS sync queues, SFO Saga (sfo.commands,\nsfo.replies), sidis.dlx & 11 quorum DLQs (ADR-014).")
+    ContainerQueue(rabbitmq, "RabbitMQ", "RabbitMQ 3.12", "Topic exchanges and sync queues\nthat project writes into Redis.")
 
-    Container(prometheus, "Prometheus", "Prometheus 2.53 (PC1)", "Scrapes /actuator/prometheus (incl. saga_*\nmetrics) of instances found in Eureka.")
+    Container(prometheus, "Prometheus", "Prometheus 2.53 (PC1)", "Scrapes /actuator/prometheus of the\ninstances found in Eureka and the\nRabbitMQ queues; evaluates the alert\nrules (p95, circuit breakers, #61).")
 
     ' Observability (#60, ADR-011)
-    Container(jaeger, "Jaeger", "Jaeger 2.13 (PC1, in memory)", "Distributed traces (OTLP :4318),\nUI on :16686 (cap: 5 000 traces).")
+    Container(jaeger, "Jaeger", "Jaeger 2.13 (PC1, in memory)", "Distributed traces (OTLP :4318),\nUI on :16686.")
     ContainerDb(loki, "Loki", "Grafana Loki 3.6 (PC1)", "Centralized logs (OTLP :3100),\nindexed by service_name; trace_id and\nsagaId as metadata. 7-day retention.")
-    Container(grafana, "Grafana", "Grafana 11.2 (PC1, :3000)", "Dashboards; links a log line to its trace\nand a trace to its logs.")
+    Container(grafana, "Grafana", "Grafana 11.2 (PC1, :3000)", "Dashboards as code (HTTP per service,\nRabbitMQ queues, Sagas (SFO)); links a log\nline to its trace and a trace to its logs.")
 }
 
 ' Entry
@@ -45,26 +45,26 @@ Rel_D(postman, haproxy, "REST requests, Bearer JWT", "HTTPS :443")
 Rel_D(haproxy, api_gateway, "Forwards the TLS connection", "TCP, round robin")
 
 ' Routing (user token forwarded; every service validates it again with its own audience)
-Rel_D(api_gateway, aircraft_service, "/api/hangar/~**, /api/catalog/~**, /api/v3/aircraft/~**", "HTTPS + mTLS, Bearer JWT")
+Rel_D(api_gateway, aircraft_service, "/api/hangar/~**, /api/catalog/~**", "HTTPS + mTLS, Bearer JWT")
 Rel_D(api_gateway, maintenance_service, "/api/maintenance/**", "HTTPS + mTLS, Bearer JWT")
 Rel_D(api_gateway, airport_service, "/api/airports/**", "HTTPS + mTLS, Bearer JWT")
 Rel_D(api_gateway, route_service, "/api/routes/**", "HTTPS + mTLS, Bearer JWT")
-Rel_D(api_gateway, flight_service, "/api/flights/~**, /api/v3/flights/~**", "HTTPS + mTLS, Bearer JWT")
+Rel_D(api_gateway, flight_service, "/api/flights/**", "HTTPS + mTLS, Bearer JWT")
 Rel_L(api_gateway, discovery_service, "Registers & discovers", "Eureka")
 Rel_R(api_gateway, keycloak, "Public keys", "JWKS")
 Rel_U(flight_service, keycloak, "JWKS; service token\n(Client Credentials)", "OIDC")
 
 ' Data
-Rel_D(aircraft_service, postgres, "Events & receipts", "JDBC")
+Rel_D(aircraft_service, postgres, "Commands", "JDBC")
 Rel_D(maintenance_service, postgres, "Commands", "JDBC")
-Rel_D(airport_service, postgres, "Commands & receipts", "JDBC")
-Rel_D(route_service, postgres, "Commands & receipts", "JDBC")
-Rel_D(flight_service, postgres, "Commands & sfo_saga", "JDBC")
-Rel_D(aircraft_service, rabbitmq, "Sync & SFO events", "AMQPS (mTLS)")
+Rel_D(airport_service, postgres, "Commands", "JDBC")
+Rel_D(route_service, postgres, "Commands", "JDBC")
+Rel_D(flight_service, postgres, "Commands", "JDBC")
+Rel_D(aircraft_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
 Rel_D(maintenance_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
-Rel_D(airport_service, rabbitmq, "Sync & SFO events", "AMQPS (mTLS)")
-Rel_D(route_service, rabbitmq, "Sync & SFO events", "AMQPS (mTLS)")
-Rel_D(flight_service, rabbitmq, "Sync & SFO cmds/replies", "AMQPS (mTLS)")
+Rel_D(airport_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
+Rel_D(route_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
+Rel_D(flight_service, rabbitmq, "Sync events", "AMQPS (mTLS)")
 Rel_D(aircraft_service, redis, "Queries", "Redis")
 Rel_D(maintenance_service, redis, "Queries", "Redis")
 Rel_D(airport_service, redis, "Queries", "Redis")
@@ -74,9 +74,10 @@ Rel_D(flight_service, redis, "Queries", "Redis")
 ' Monitoring
 Rel_U(prometheus, discovery_service, "Finds targets", "Eureka SD")
 ' Prometheus then scrapes every instance over HTTPS with its own client certificate (mTLS)
+Rel_U(prometheus, rabbitmq, "Queue metrics (:15691)", "HTTPS + mTLS")
 
 ' Observability: every gateway and business service exports like flight_service does
-Rel_R(flight_service, jaeger, "Spans (W3C traceparent over HTTP, gRPC, AMQP)", "OTLP/HTTP")
+Rel_R(flight_service, jaeger, "Spans (W3C traceparent propagated over HTTP, gRPC, AMQP)", "OTLP/HTTP")
 Rel_R(flight_service, loki, "Logs with trace_id / sagaId, credentials masked", "OTLP/HTTP")
 Rel_U(grafana, loki, "LogQL queries", "HTTP")
 Rel_U(grafana, jaeger, "Traces", "HTTP")
@@ -86,25 +87,19 @@ SHOW_LEGEND()
 
 note as N1
   Every service registers in Eureka, and the services call each other over
-  HTTPS and gRPC (ADR-008) through Eureka (global-network-and-ports.md, §8).
+  HTTPS and gRPC through Eureka (see global-network-and-ports.md, section 8).
   Those arrows are left out to keep the diagram readable.
 
-  Resilience (WP3, ADR-013..016): all 5 domain services apply Resilience4j
-  CircuitBreaker (100, 45%/16) -> Retry (200, 2 attempts, jitter) -> Bulkhead
-  (300, 10 permits), 900 ms REST/gRPC timeouts, and HTTP 503 fallback.
-  RabbitMQ consumers retry twice (jitter) before dead-lettering via sidis.dlx.
-
-  Security (ADR-005, ADR-006): every business service is an OAuth2 resource
-  server; inter-service calls carry a service token (SERVICE), and SFO carries
-  principal in SagaMessage + x-principal header.
+  Security (ADR-005, ADR-006): every business service is an OAuth2
+  resource server and talks to Keycloak like flight_service does
+  (JWKS + its own confidential client). Calls between services carry a
+  service token (role SERVICE); calls to a peer instance relay the user's token.
 
   Transport (ADR-009, profile mtls): gateway -> services, service -> service
-  (REST and gRPC), services -> RabbitMQ and Prometheus -> services use mutual
-  TLS (private CA). Eureka, Keycloak, PostgreSQL, Redis and OTLP exports remain
-  plain text (credentials masked before export, ADR-011).
-
-  Topology note: shows the 5-PC Docker Compose layout; k3d/Helm differences
-  (Traefik Ingress, Redis Sentinel, HTTPS Prometheus/Grafana) are in Report §7.2.
+  (REST and gRPC), services -> RabbitMQ and Prometheus -> services/RabbitMQ use mutual
+  TLS with certificates of the group's private CA (pki/generate-certs.sh).
+  Eureka, Keycloak, PostgreSQL, Redis and OTLP (to Jaeger and Loki) are
+  still plain text; tokens and passwords are masked before export (ADR-011).
 end note
 
 @enduml

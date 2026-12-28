@@ -1,0 +1,27 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: maintenance-service
+  description: "Maintenance: registos e modelos de manutenção"
+  annotations:
+    github.com/project-slug: 8126Lucas/SIDIS_G6_3DA
+spec:
+  type: service
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  providesApis: [maintenance-rest-api]
+  consumesApis: [aircraft-rest-api, aircraft-grpc-api]
+  dependsOn: [resource:postgres-maintenance, resource:redis-maintenance, resource:rabbitmq, resource:keycloak, component:discovery-service, component:aircraft-service]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: maintenance-rest-api
+spec:
+  type: openapi
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ../docs/openapi/maintenance-service.json

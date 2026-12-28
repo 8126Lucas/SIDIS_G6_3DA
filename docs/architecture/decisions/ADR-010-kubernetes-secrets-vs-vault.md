@@ -2,7 +2,7 @@
 
 **Date:** December 15, 2026
 
-**Status:** Accepted (Docker Compose part implemented; Kubernetes Secrets creation pending in #59)
+**Status:** Accepted (implemented in Docker Compose and, with `create-secrets.sh`, in Kubernetes)
 
 **Author:** Martim Ferreira (1230850)
 

@@ -1,0 +1,39 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: aircraft-service
+  description: "Aircraft and Maintenance: frota e catálogo de modelos"
+  annotations:
+    github.com/project-slug: 8126Lucas/SIDIS_G6_3DA
+spec:
+  type: service
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  providesApis: [aircraft-rest-api, aircraft-grpc-api]
+  consumesApis: [flight-rest-api, route-rest-api, route-grpc-api]
+  dependsOn: [resource:postgres-aircraft, resource:redis-aircraft, resource:rabbitmq, resource:keycloak, component:discovery-service, component:flight-service, component:route-service]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: aircraft-rest-api
+spec:
+  type: openapi
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ../docs/openapi/aircraft-service.json
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: aircraft-grpc-api
+spec:
+  type: grpc
+  lifecycle: production
+  owner: sidis-g6-3da
+  system: aisafe
+  definition:
+    $text: ./src/main/proto/aircraft.proto

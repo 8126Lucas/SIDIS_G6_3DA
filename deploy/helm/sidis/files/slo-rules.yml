@@ -1,0 +1,21 @@
+# SLIs por serviço (um job sidis-<serviço> por cada um). Objetivos em docs/slo.md.
+groups:
+  - name: sidis-slis
+    interval: 30s
+    rules:
+      - record: sli:http_availability:ratio_rate5m
+        expr: |
+          1 - (
+            (
+              sum by (job) (rate(http_server_requests_seconds_count{job=~"sidis-.*", uri!~"/actuator.*", status=~"5.."}[5m]))
+              or
+              sum by (job) (rate(http_server_requests_seconds_count{job=~"sidis-.*", uri!~"/actuator.*"}[5m])) * 0
+            )
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~"sidis-.*", uri!~"/actuator.*"}[5m]))
+          )
+      - record: sli:http_latency_500ms:ratio_rate5m
+        expr: |
+          sum by (job) (rate(http_server_requests_seconds_bucket{job=~"sidis-.*", uri!~"/actuator.*", le="0.5"}[5m]))
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~"sidis-.*", uri!~"/actuator.*"}[5m]))
