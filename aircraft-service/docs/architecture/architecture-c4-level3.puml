@@ -1,100 +1,119 @@
 @startuml
 skinparam linetype polyline
 skinparam nodesep 25
-skinparam ranksep 55
+skinparam ranksep 50
 skinparam shadowing false
 skinparam componentStyle uml2
 
-title Component Diagram (C4 - Level 3) - Aircraft Service (As Implemented, CQRS + Event Sourcing)
+title Component Diagram (C4 - Level 3) - Aircraft Service (As Implemented: CQRS, Event Sourcing, SFO T3, WP3)
 
 component "API Gateway\n<<Spring Cloud Gateway>>" as api_gateway
-database "PostgreSQL\naircraft_db\n<<Event Store & Catalog>>" as aircraft_pg
+component "Maintenance Service\n<<gRPC Client :10081>>" as maintenance_service
+database "PostgreSQL (aircraft_db)\n<<Event Store, Catalog & SFO>>" as aircraft_pg
 database "Redis Cluster\nAircraft, AircraftModel\n<<Read model>>" as aircraft_redis
-queue "RabbitMQ\naircraft.exchange\naircraftmodel.exchange" as rabbit
-component "Route Service\n<<Microservice>>" as route_service
-component "Flight Service\n<<Microservice>>" as flight_service
+queue "RabbitMQ (AMQPS :5671)\naircraft.exchange, aircraftmodel.exchange,\nsfo.commands, sfo.replies, sidis.dlx" as rabbit
+component "Route Service\n<<REST & gRPC :10131>>" as route_service
+component "Flight Service\n<<REST>>" as flight_service
+component "Jaeger :4318 &\nLoki :3100\n<<OTLP/HTTP>>" as otlp_backends
 
 package "Aircraft Service [Container]" {
-    component "AircraftSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
+    component "AccessLogFilter +\nAircraftSecurityConfig\n<<OAuth2 Resource Server,\nJwtDecoderConfig + KeycloakJwtConverter>>" as security_filter
+    component "GrpcServerLifecycle (:10081)\n<<mTLS ClientAuth.REQUIRE,\nObservation + GrpcAccessLog + JWT>>\n+ AircraftGrpcOutboundAdapter" as grpc_server
 
-    component "ModelCatalogController\n<<Spring REST Controller>>" as catalog_controller
-    component "HangarController\n<<Spring REST Controller>>" as hangar_controller
-    component "HangarViewController\n<<Spring MVC Controller>>" as view_controller
+    component "ModelCatalogController\n<<Spring REST>>" as catalog_controller
+    component "HangarController\n<<Spring REST>>" as hangar_controller
+    component "HangarTemporalController\n<<Spring REST v3 (Time Travel)>>" as temporal_controller
+    component "HangarViewController\n<<Spring MVC>>" as view_controller
 
     package "Command & Event Sourcing side" {
-        component "AddModelUseCase\n<<UseCase>>" as add_model_uc
-        component "AircraftModelUpdater\n<<Spring Service>>" as model_updater
-        component "AddAircraftUseCase\n<<UseCase>>" as add_aircraft_uc
-        component "AircraftLifeCycleUpdaterService\n<<Spring Service>>" as lifecycle_svc
+        component "AddModelUseCase" as add_model_uc
+        component "AircraftModelUpdater" as model_updater
+        component "AddAircraftUseCase" as add_aircraft_uc
+        component "AircraftLifeCycleUpdaterService" as lifecycle_svc
         component "Aircraft\n<<Event-Sourced Aggregate>>\nrehydrate() / apply()" as aircraft_agg
-        component "AircraftEventUpcaster\n<<Schema Migration>>" as upcaster
-        component "EventStoreImpl\n<<Append-Only Store>>" as event_store
+        component "AircraftEventUpcaster\n<<Lazy v1 Upcasting>>" as upcaster
+        component "EventStoreImpl\n<<Append-Only, snapshot % 11 == 0,\nUNIQUE(aggregate_id, version)>>" as event_store
         component "AircraftEventJpaRepository\n<<Spring Data JPA>>" as event_repo
+        component "AircraftSnapshotJpaRepository\n<<Spring Data JPA>>" as snapshot_repo
         component "AircraftModelCommandRepository\n<<Spring Data JPA>>" as model_cmd_repo
     }
 
     package "Query side" {
-        component "AircraftModelSearchService\n<<Spring Service>>" as model_search_svc
-        component "AircraftSearchService\n<<Spring Service>>" as aircraft_search_svc
-        component "FlightSearchService\n<<Spring Service>>" as flight_search_svc
-        component "FuelEfficiencyService\n<<UseCase>>" as fuel_uc
-        component "RouteSearchService\n<<Spring Service>>" as route_search_svc
-        component "CalculationsService\n<<Spring Service>>" as calc_svc
+        component "AircraftModelSearchService" as model_search_svc
+        component "AircraftSearchService" as aircraft_search_svc
+        component "FlightSearchService" as flight_search_svc
+        component "FuelEfficiencyService" as fuel_uc
+        component "RouteSearchService" as route_search_svc
+        component "CalculationsService" as calc_svc
         component "AircraftModelQueryRepository\n<<Spring Data Redis>>" as model_query_repo
         component "AircraftQueryRepository\n<<Spring Data Redis>>" as aircraft_query_repo
     }
 
-    package "Synchronisation & Replay" {
-        component "RabbitMQConfig\n<<topic exchanges, durable queues,\nJSON converter>>" as rabbit_config
+    package "Synchronisation, SFO T3 & Replay" {
+        component "RabbitMQConfig\n<<max-attempts=2 w/ jitter,\nsidis.dlx & 3 quorum DLQs>>" as rabbit_config
+        component "AfterCommitRabbitMqPublisher\n<<@TransactionalEventListener\nAFTER_COMMIT>>" as after_commit_pub
         component "AircraftModelRedisProjector\n<<@RabbitListener>>" as model_projector
         component "AircraftRedisProjector\n<<@RabbitListener + Replay>>" as aircraft_projector
+        component "SfoAircraftListener\n<<SFO T3 Pivot, 36 min turnaround,\nMDC sagaId, receipt + 1st-event lock>>" as sfo_listener
     }
 
-    component "RouteRestClientService\n<<RestClient Adapter>>\nResilience4j Retry (1 retry)" as route_client
-    component "FlightRestClientService\n<<RestClient Adapter>>\nResilience4j Retry (1 retry)" as flight_client
-    component "PeerForwarder\n<<DiscoveryClient + RestClient>>" as peer_forwarder
-    component "ServiceTokenInterceptor\n<<ClientHttpRequestInterceptor>>\n+ ServiceTokenProvider\n(shared builder, 900 ms connect/read)" as jwt_interceptor
+    package "Outgoing Clients (WP3: CB 100 -> Retry 200 -> Bulkhead 300)" {
+        component "RouteGrpcAdapter (@Primary)\n<<routeGrpc, 900 ms deadline>>\n+ EurekaGrpcChannelManager" as route_grpc
+        component "RouteRestClientService\n<<routeRest, 900 ms simple()>>" as route_client
+        component "FlightRestClientService\n<<flightRest, 900 ms simple()>>" as flight_client
+        component "PeerForwarder\n<<DiscoveryClient + RestClient>>" as peer_forwarder
+        component "ServiceTokenInterceptor\n+ ServiceTokenProvider\n(shared builder, mTLS)" as jwt_interceptor
+    }
 
-    component "Bootstrap\n<<ApplicationRunner>>" as bootstrapper
-
-    component "GlobalExceptionHandler\n<<@RestControllerAdvice>>" as exception_handler
+    component "Bootstrap\n<<ApplicationRunner,\npg_advisory_xact_lock>>" as bootstrapper
+    component "GlobalExceptionHandler\n<<@RestControllerAdvice:\n404, 409, 503 transient/CB/BH, 500>>" as exception_handler
+    component "Observability Exporters\n<<TraceVolumeLimit (outer) ->\nTelemetryMasking (inner) +\nOtlpLogExportConfig (sagaId)>>" as obs
 }
 
-api_gateway --> security_filter : "Routes /api/hangar/~**, /api/catalog/~**\n(user JWT, forwarded unchanged)\n[HTTP/JSON]"
+api_gateway --> security_filter : "/api/hangar/~**, /api/catalog/~**,\n/api/v3/aircraft/~**\n[HTTPS + mTLS, Bearer JWT]"
+maintenance_service --> grpc_server : "GetAircraftByRegistration\n[gRPC mTLS, Bearer SERVICE]"
+grpc_server --> aircraft_query_repo : "read model lookup"
+
 security_filter --> hangar_controller : "token + role OK"
 security_filter --> catalog_controller : "token + role OK"
 security_filter --> view_controller : "token + role OK"
+security_filter --> temporal_controller : "token + role OK*"
 
 ' --- commands ---
 catalog_controller --> add_model_uc : "POST /model"
 catalog_controller --> model_updater : "PATCH /model/{modelName}"
-hangar_controller --> lifecycle_svc : "availability change"
+hangar_controller --> lifecycle_svc : "PATCH /{reg}"
 hangar_controller --> add_aircraft_uc : "POST /aircraft"
+temporal_controller --> event_store : "GET /state?at=...\n(loadAt)"
 
 add_model_uc --> model_cmd_repo : "save"
 model_updater --> model_cmd_repo : "findByModelName / save"
 add_aircraft_uc --> model_cmd_repo : "findByModelName"
 add_aircraft_uc --> event_store : "append AircraftRegistered (v1)"
-add_aircraft_uc --> aircraft_agg : "rehydrate()"
-lifecycle_svc --> event_repo : "findByAggregateIdOrderByVersionAsc"
-lifecycle_svc --> aircraft_agg : "rehydrate() + domain transition"
-lifecycle_svc --> event_store : "append status event (v+1)"
-aircraft_agg --> upcaster : "upcast(event)"
+lifecycle_svc --> event_store : "load() + append (v+1)"
 event_store --> event_repo : "saveAndFlush"
+event_store --> snapshot_repo : "save/load snapshot\n(every 11 events)"
+event_store --> aircraft_agg : "rehydrate()"
+aircraft_agg --> upcaster : "upcast(event)"
 
-add_model_uc --> rabbit : "aircraftmodel.event.created"
-model_updater --> rabbit : "aircraftmodel.event.updated"
-add_aircraft_uc --> rabbit : "aircraft.event.created"
-lifecycle_svc --> rabbit : "aircraft.event.updated"
+add_model_uc --> after_commit_pub : "PendingMessage"
+model_updater --> after_commit_pub : "PendingMessage"
+add_aircraft_uc --> after_commit_pub : "PendingMessage"
+lifecycle_svc --> after_commit_pub : "PendingMessage"
+sfo_listener --> after_commit_pub : "SFO reply (AFTER_COMMIT)"
+after_commit_pub --> rabbit : "sync events & sfo.replies\n[AMQPS]"
 
-' --- projections & replay ---
-rabbit --> model_projector : "aircraftmodel.sync.queue"
-rabbit --> aircraft_projector : "aircraft.sync.queue"
+' --- projections, SFO & replay ---
+rabbit --> model_projector : "aircraftmodel.sync.queue\n(.dlq on exhaustion)"
+rabbit --> aircraft_projector : "aircraft.sync.queue\n(.dlq on exhaustion)"
+rabbit --> sfo_listener : "aircraft-service.sfo.commands\n(.dlq on invalid/exhausted)"
 model_projector --> model_query_repo : "save AircraftModelRedis"
 aircraft_projector --> aircraft_query_repo : "save / deleteAll AircraftRedis"
-aircraft_projector --> event_repo : "findAllByOrderByAggregateIdAscVersionAsc\n(rebuildFromEventStore)"
+aircraft_projector --> event_repo : "rebuildFromEventStore()"
 aircraft_projector --> aircraft_agg : "rehydrate() on replay"
-rabbit_config ..> rabbit : "declares"
+sfo_listener --> event_repo : "PESSIMISTIC_WRITE\n(1st event) + readiness"
+sfo_listener --> aircraft_pg : "sfo_aircraft_receipts &\nsfo_aircraft_bookings"
+rabbit_config ..> rabbit : "declares exchanges,\nqueues & sidis.dlx"
 
 ' --- queries ---
 catalog_controller --> model_search_svc : "GET /{modelName}"
@@ -113,28 +132,37 @@ flight_search_svc --> aircraft_query_repo : "findById"
 fuel_uc --> aircraft_query_repo : "findAll / findById"
 
 ' --- stores ---
-model_cmd_repo --> aircraft_pg : "aircraft_models_catalog\n[JDBC/JPA]"
-event_repo --> aircraft_pg : "aircraft_events (append-only)\n[JDBC/JPA]"
+model_cmd_repo --> aircraft_pg : "aircraft_models_catalog"
+event_repo --> aircraft_pg : "aircraft_events (jsonb)"
+snapshot_repo --> aircraft_pg : "aircraft_snapshots"
 model_query_repo --> aircraft_redis : "AircraftModel:<modelName>"
 aircraft_query_repo --> aircraft_redis : "Aircraft:<registration>"
 bootstrapper --> model_cmd_repo : "seeds catalog"
-bootstrapper --> event_store : "appends initial event streams"
-bootstrapper --> rabbit : "republishes on start"
+bootstrapper --> event_store : "seeds initial streams"
+bootstrapper --> rabbit : "republishes after commit"
 
-' --- outgoing HTTP ---
+' --- outgoing calls ---
 flight_search_svc --> flight_client : "all flights"
 fuel_uc --> flight_client : "all flights"
-fuel_uc --> route_client : "route by id"
+fuel_uc --> route_grpc : "route by id"
 calc_svc --> flight_client : "flights by aircraft"
-hangar_controller --> route_client : "GET all routes"
+hangar_controller --> route_grpc : "all routes"
 hangar_controller --> flight_client : "legacy fuel efficiency"
-route_client --> jwt_interceptor : "outgoing request"
-flight_client --> jwt_interceptor : "outgoing request"
-peer_forwarder --> jwt_interceptor : "GET /api/hangar/aircraft/{reg}\non other instances"
-jwt_interceptor --> route_service : "HTTP RestClient\n(Bearer service token)"
-jwt_interceptor --> flight_service : "HTTP RestClient\n(Bearer service token)"
-jwt_interceptor -[hidden]down- aircraft_pg
-jwt_interceptor -[hidden]down- aircraft_redis
-jwt_interceptor -[hidden]down- rabbit
+route_grpc ..> route_client : "delegates getRoutesByAircraft"
+route_grpc --> route_service : "gRPC + mTLS\n(SERVICE token, 900 ms)"
+route_client --> jwt_interceptor
+flight_client --> jwt_interceptor
+peer_forwarder --> jwt_interceptor : "GET on peer\n(user JWT)"
+jwt_interceptor --> route_service : "HTTPS + mTLS\n(900 ms)"
+jwt_interceptor --> flight_service : "HTTPS + mTLS\n(900 ms)"
+obs --> otlp_backends : "Spans (100/trace, 4096 chars)\n& masked logs [HTTP]"
+
+note bottom of exception_handler
+  *HangarTemporalController still retains 4 unused legacy role names in @PreAuthorize.
+  WP3 (ADR-013..016): CB (45%/16, order 100) -> Retry (2 attempts, jitter, order 200)
+  -> Bulkhead (10 permits, 0 ms, order 300). HTTP 503 for CB/BH/timeout/500,502,503,504;
+  other downstream 5xx (501/505) return 500. Post-commit broker failures in
+  AfterCommitRabbitMqPublisher log outside MDC sagaId (relies on orchestrator resend).
+end note
 
 @enduml

@@ -1,9 +1,7 @@
 name: SIDIS Monorepo CD
 
 on:
-  workflow_run:
-    workflows: ["SIDIS Monorepo CI"]
-    types: [completed]
+  push:
     branches: [main]
 
 permissions:
@@ -15,9 +13,6 @@ concurrency:
 
 jobs:
   push-images:
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -37,14 +32,12 @@ jobs:
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Definir nome e tag da imagem
         id: meta
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          SHA="${{ github.event.workflow_run.head_sha }}"
+          SHA="${{ github.sha }}"
           echo "name=ghcr.io/$OWNER/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
           echo "tag=${SHA::7}" >> "$GITHUB_OUTPUT"
 
@@ -79,12 +72,10 @@ jobs:
       packages: read
     env:
       K3D_VERSION: v5.8.3
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_SHA: ${{ github.sha }}
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Instalar k3d e criar o cluster
         run: |
