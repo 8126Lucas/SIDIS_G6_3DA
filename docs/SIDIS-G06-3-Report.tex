@@ -1,0 +1,1024 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{geometry}
+\geometry{top=1.5cm, bottom=1.55cm, left=1.45cm, right=1.45cm}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xltabular}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage[english]{babel}
+\usepackage[breaklinks=true]{hyperref}
+
+\sloppy
+\setcounter{tocdepth}{2}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt plus 1pt}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlist{itemsep=1pt, topsep=2pt, parsep=0pt, partopsep=0pt, leftmargin=1.4em}
+\captionsetup{font=footnotesize, labelfont=bf, skip=3pt}
+
+\titlespacing*{\section}{0pt}{8pt plus 2pt minus 1pt}{3.5pt plus 1pt}
+\titlespacing*{\subsection}{0pt}{5.5pt plus 1.5pt minus 1pt}{2pt plus 1pt}
+\titlespacing*{\subsubsection}{0pt}{3.5pt plus 1pt minus 0.5pt}{1.5pt plus 0.5pt}
+\titlespacing*{\paragraph}{0pt}{3pt plus 1pt minus 0.5pt}{0.45em}
+
+% Document info
+\title{\textbf{AISafe Flight Management System: Production-Ready}\\[2pt]\large Sistemas Distribuídos 2026/2027 -- Assignment 3}
+\author{Lucas Santos (1241008) \and Gustavo Abrantes (1231121) \and Tiago Silva (1201107) \and Martim Ferreira (1230850)}
+\date{December 29, 2026}
+
+\begin{document}
+
+% -------------------- Page 1: Cover + Abstract --------------------
+\maketitle
+\vspace{2cm}
+
+\begin{abstract}\small
+This report documents the architectural evolution of the AISafe Flight Management System for Assignment~3 (Group~\textbf{G~=~6}) toward a production-ready microservices platform governed by 16~ADRs (\texttt{ADR-003}--\texttt{ADR-018}). For cross-service consistency, it introduces Event Sourcing with snapshots every 11~events (\texttt{aircraft-service}), lazy read-time upcasting, and temporal queries (\texttt{GET /api/v3/aircraft/\{id\}/state}), alongside an orchestrated Schedule Flight Operation (SFO) Saga enforcing the Group~6 36\,min turnaround and R0 night curfew (\texttt{ADR-007}), and a proposed choreographed design for unscheduled maintenance (\texttt{ADR-012}). Observability correlates metrics (Prometheus~\texttt{2.53.0}, 15\,s scrape/eval, RabbitMQ mTLS metrics on \texttt{:15691}, \texttt{SfoSagaMetrics}, actuator health groups, 3~provisioned Grafana~\texttt{11.2.0} dashboards, and 3~Prometheus alert rules with \texttt{promtool} tests verified in CI; \texttt{ADR-018}), centralized ECS logs (Loki~\texttt{3.6.3}, 7-day retention), and OpenTelemetry traces (Jaeger~\texttt{2.13.0}, W3C \texttt{traceparent}, 100\% sampling) with RGPD credential masking and pseudonymization-based erasure design (\texttt{ADR-011}, \texttt{ADR-017}). Fault tolerance implements the WP3 Resilience4j stack across five domain services --- 11 circuit breakers (45\% / 16-call window), single-retry exponential backoff with $\pm$20\% jitter, 900\,ms timeouts, 11 bulkheads, HTTP~\texttt{503} fallback, and 11 quorum DLQs (\texttt{ADR-013}--\texttt{ADR-016}) --- passing 134/134 focused WP3 tests (Dec~25) and 157/157 executed tests at commit \texttt{5845e65} (4 \texttt{MtlsAmqpTest} skipped), with full CI passing green after commit \texttt{322e73e}. Across 15 live \texttt{k3d} failure runs (Dec~27, incl.\ Variant~F1), every accepted Saga terminated without duplicates: 440/440 (Exp.~1a), 211/211 (Exp.~1b), 180/180 (RabbitMQ restart/kill), and 90/90 (100\,s outage, exposing 3 orphaned slots in 1 run). Security combines Keycloak~\texttt{26.0.7} OAuth2/OIDC (67 implemented endpoints), end-to-end mTLS/AMQPS (verified live), 14 Kubernetes Secrets, and \texttt{gitleaks}. Deployed on \texttt{k3d} via Helm (12~ConfigMaps), the platform validates HPA (\texttt{PASS~14/FAIL~0}), Redis Sentinel failover (12\,s, \texttt{30/30} HTTP~\texttt{200}), Canary rollouts on \texttt{flight-service}, HTTP SLOs with initial data (7/7 OK; degraded to \texttt{0.00\%} on unpaginated \texttt{flight-service} with 1\,836 flights), Pact~V3/JSON Schema/\texttt{.proto} contracts (D0), Variant~A2 cursor pagination and RFC~9745/8594 deprecation (\texttt{flight-service}), committed OpenAPI~3.1 specs (CI drift-checked), and a Backstage catalogue. The automated \texttt{cd.yml} pipeline runs green end-to-end on \texttt{push} to \texttt{main} (7~images pushed to GHCR, ephemeral 3-node \texttt{k3d} deployment with full \texttt{values.yaml}, and \texttt{run-all.sh --postman}). Key remaining items are the documented R3/C3/P2 defects.
+
+\vspace{0.35cm}
+\noindent\textbf{Keywords:} Microservices, Saga Pattern, Event Sourcing, CQRS, Resilience4j, OpenTelemetry, Mutual TLS, OAuth2/OIDC, Kubernetes, Helm, Canary Deployment, Contract Testing, ISO/IEC~25010.
+\end{abstract}
+
+\vfill
+\begin{center}
+    \includegraphics[width=0.20\textwidth]{ISEP-LOGO.jpg}
+\end{center}
+\vspace{0.2cm}
+\clearpage
+
+% -------------------- Page 2: TOC --------------------
+\begingroup
+\small
+\setlength{\parskip}{0pt}
+\tableofcontents
+\endgroup
+\clearpage
+
+% ====================================================================
+\section{Group Parameters and Variants}
+
+As defined in the assignment specification, operational parameters and functional variants are parameterized by the group identifier (\textbf{G = 6}). All derived values and assigned variants are consolidated below with traceability to the codebase and report sections.
+
+\subsection{Calculated Parameters}
+Table~\ref{tab:parameters} summarizes the formulas evaluated for $G = 6$ and identifies where each parameter is enforced and verified.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.4cm} l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Parameter} & \textbf{Formula} & \textbf{Value ($G=6$)} & \textbf{Application / Verification} \\
+\midrule
+Minimum Turnaround (WP1) & $30 + G\text{ min}$ & \textbf{36 min} & SFO Saga T3 (\texttt{TURNAROUND\_MINUTES = 36} in \texttt{SfoAircraftListener}; \texttt{ADR-007}, \texttt{SfoAircraftPersistenceTest}) \\
+Snapshot Interval (WP1) & $5 + (G \bmod 7)$ & \textbf{11 events} & \texttt{aircraft-service} Event Store (\texttt{AircraftSnapshot} / \texttt{EventStoreImplTest\#shouldCreateSnapshotAtVersion11}) \\
+Retry Max Attempts (WP3) & $2 + (G \bmod 3)$ & \textbf{2 attempts} & Resilience4j Retry (REST/gRPC reads) and Spring AMQP listener retry (\texttt{max-attempts=2}: 1 initial + 1 retry, 800--1\,200\,ms jitter; \texttt{ADR-014}, \texttt{ADR-015}) \\
+CB Failure Threshold (WP3) & $40 + 5(G \bmod 5)\%$ & \textbf{45\%} & Resilience4j Circuit Breaker (\texttt{failure-rate-threshold=45}; \texttt{ADR-013}) \\
+CB Sliding Window (WP3) & $10 + G\text{ calls}$ & \textbf{16 calls} & Resilience4j Circuit Breaker (\texttt{COUNT\_BASED}, \texttt{sliding-window-size=16}, \texttt{minimum-number-of-calls=16}; \texttt{ADR-013}) \\
+Timeout (WP3) & $800 + 50(G \bmod 4)\text{ ms}$ & \textbf{900 ms} & \texttt{aisafe.resilience.timeout=900ms} (REST connect/read, Apache pool wait in \texttt{flight-service}, and gRPC deadline; \texttt{ADR-016}) \\
+\bottomrule
+\end{tabularx}
+\caption{Group 6 calculated parameters ($G = 6$) and enforcement points.}
+\label{tab:parameters}
+\end{table}
+
+In both Resilience4j Retry (\texttt{ADR-015}) and Spring AMQP listener semantics (\texttt{ADR-014}), \texttt{max-attempts=2} corresponds to one initial invocation plus at most one retry after a 1\,s exponential backoff base with $\pm$20\% jitter (800--1\,200\,ms). Synchronous retries apply solely to idempotent REST \texttt{GET} and gRPC read operations across all five domain services (never to route \texttt{PATCH} updates). Spring Retry (\texttt{@EnableRetry}) has been removed from \texttt{aircraft-service} and \texttt{maintenance-service}.
+
+\subsection{Group Variants}
+Table~\ref{tab:variants} lists the variant combination assigned to Group~6, with primary verification artifacts and target sections.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm} c >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{5.3cm}}
+\toprule
+\textbf{Dimension} & \textbf{Variant} & \textbf{Requirement} & \textbf{Primary Reference} \\
+\midrule
+R (Business Rule) & \textbf{R0} & Night curfew: departures within the departure airport's curfew window are rejected in T2b. & Sec.~2.2 / \texttt{SfoDepartureHours} (\texttt{ADR-007}, \#65, \texttt{SfoBrokerIntegrationTest}) \\
+A (API v3 Breaking Change) & \textbf{A2} & Collection endpoints return an envelope with cursor-based pagination (scoped to \texttt{flight-service} v3; v2 retained elsewhere). & Sec.~6.1, Appendix~B (\texttt{FlightV3Controller}, \texttt{ApiV2DeprecationFilter}, \texttt{FlightApiVersioningTest}) \\
+F (Failure Experiment) & \textbf{F1} & Restart of the message broker while at least 10 SFO Sagas are in progress. & Sec.~5.2.2 (\texttt{docs/failure-experiments.md}; 180/180 \texttt{SCHEDULED} on restart/kill; 3 orphaned slots in 1/2 100\,s outages) \\
+D (Deployment / Contracts) & \textbf{D0} & Canary deployment on \texttt{flight-service}; message contract tests for replies sent by Aircraft \& Maintenance to SFO (T3). & Canary: \texttt{deploy/helm/sidis} (\texttt{test-canary.sh}); Pact~V3: Sec.~7.7 (\texttt{contracts/pacts/}) \\
+Q (Quality Characteristics) & \textbf{Q2} & Reliability (availability) and Compatibility (interoperability), plus Security and Performance efficiency (and Maintainability notes). & Sec.~8 (\texttt{docs/quality-evaluation-iso25010.md}) \\
+\bottomrule
+\end{tabularx}
+\caption{Group 6 assigned variants and traceability across the deliverable.}
+\label{tab:variants}
+\end{table}
+
+For Variant~D0, Canary deployment is implemented and validated on \texttt{flight-service} via two Deployments (\texttt{track=stable} and \texttt{track=canary}) behind a shared ClusterIP Service (Section~7.4), verified by \texttt{deploy/helm/sidis/tests/test-canary.sh}.
+
+% ====================================================================
+\section{Architecture Documentation}
+
+\subsection{C4 Diagrams}
+The repository maintains PlantUML C4 models under \texttt{docs/} for Levels~1 and~2, complemented by per-service Level~3 component diagrams under \texttt{<service>/docs/architecture/} (alongside \texttt{global-logical-view-level1.puml}, \texttt{physical-view-deployment.puml}, \texttt{cqrs-data-flow.puml}, and \texttt{domain-model-ddd.puml}). Note that the global C4 Level~1 and Level~2 views reflect the five-PC Docker Compose lab topology (HAProxy, two API Gateways, and distributed Redis/RabbitMQ); the Kubernetes/\texttt{k3d} deployment differences (Traefik Ingress, Redis Sentinel, HTTPS Prometheus/Grafana, single-replica infrastructure, and Canary tracks) are detailed in Section~7.2. The PlantUML source for Level~2 was updated for \texttt{\#61} and commit \texttt{322e73e} (RabbitMQ metrics scraping over HTTPS+mTLS on \texttt{:15691}, alert rules, and Grafana dashboards as code for HTTP, RabbitMQ, and Sagas (SFO)). Figures~\ref{fig:c4-l1l2}--\ref{fig:c4-flight-l3} are placed on dedicated float pages to preserve diagram legibility (excluded from the 25-page text budget).
+
+% Dedicated float page: C4 Level 1 + Level 2
+\begin{figure}[p]
+    \centering
+    \includegraphics[width=0.92\textwidth,height=0.41\textheight,keepaspectratio]{diagrams/system-context-c4-level1.png}
+    \caption{C4 Level~1 --- System Context diagram (\texttt{docs/system-context-c4-level1.puml}), showing external actors (\emph{Admin}, \emph{Flight Planner}, \emph{Maintenance Engineer}, \emph{Auditor}), Keycloak, and Postman/REST clients.}
+    \label{fig:c4-l1l2}
+    \vspace{0.5cm}
+    \includegraphics[width=\textwidth,height=0.46\textheight,keepaspectratio]{diagrams/container-diagram-c4-level2.png}
+    \caption{C4 Level~2 --- Container diagram (\texttt{docs/container-diagram-c4-level2.puml}), showing HAProxy, API Gateways, the five domain services, Eureka nodes, PostgreSQL, Redis, RabbitMQ (with \texttt{sidis.dlx}, quorum DLQs, and \texttt{:15691} mTLS metrics), Keycloak, Prometheus (rules/alerts), Jaeger, Loki, and Grafana (dashboards as code).}
+    \label{fig:c4-containers}
+\end{figure}
+
+\begin{figure}[p]
+    \centering
+    \includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{diagrams/aircraft-service-c4-level3.png}
+    \caption{C4 Level~3 --- \texttt{aircraft-service} component diagram (CQRS, Event Sourcing, temporal queries, gRPC, SFO T3 pivot, WP3 resilience, and observability).}
+    \label{fig:c4-aircraft-l3}
+\end{figure}
+
+\begin{figure}[p]
+    \centering
+    \includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{diagrams/flight-service-c4-level3.png}
+    \caption{C4 Level~3 --- \texttt{flight-service} component diagram (CQRS, SFO Saga orchestrator, \texttt{SfoSagaMetrics}, WP3 resilience, and observability).}
+    \label{fig:c4-flight-l3}
+\end{figure}
+
+\subsection{Orchestrated Saga: Schedule Flight Operation (SFO)}
+Scheduling a flight modifies state owned by four microservices (\texttt{flight}, \texttt{route}, \texttt{airport}, and \texttt{aircraft}) and requires explicit ordering so a failed aircraft reservation triggers slot release. Per \texttt{ADR-007} (status updated to \emph{Implemented} across \texttt{\#51}, \texttt{\#53}, \texttt{\#55}, \texttt{\#65}), SFO uses \textbf{orchestration}: \texttt{flight-service} persists each Saga in a versioned \texttt{sfo\_saga} row (\texttt{SfoSagaInstance}) and exchanges v1 JSON envelopes (\texttt{SagaMessage}) over RabbitMQ direct exchange \texttt{sfo.commands} and topic exchange \texttt{sfo.replies}.
+
+Clients initiate the workflow via \texttt{POST /api/v3/flights}, receiving \texttt{202 Accepted} with \texttt{Location: /api/v3/flights/sagas/\{sagaId\}}, and poll state via \texttt{GET /api/v3/flights/sagas/\{sagaId\}}. Before T1 writes any row or command, \texttt{flight-service} performs synchronous route and aircraft lookups protected by Resilience4j (\texttt{ADR-013}, \texttt{ADR-015}, \texttt{ADR-016}); if either dependency times out, saturates its bulkhead, has an open circuit, or remains unavailable, the endpoint returns HTTP~\texttt{503 Service Unavailable} without starting a Saga. Each message carries \texttt{messageId}, \texttt{sagaId}, \texttt{flightId}, \texttt{type}, \texttt{schemaVersion} (\texttt{1}), \texttt{principal}, \texttt{occurredAt}, and \texttt{payload}; the initiating username also travels in the \texttt{x-principal} header and is stored in \texttt{SfoSagaInstance.principal}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.8cm} >{\raggedright\arraybackslash}p{1.9cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{1.9cm} >{\raggedright\arraybackslash}p{3.0cm}}
+\toprule
+\textbf{Step} & \textbf{Service} & \textbf{Action and Routing Key} & \textbf{Type} & \textbf{Compensation} \\
+\midrule
+T1 & \texttt{flight} & Create flight in \texttt{PENDING} state & Compensable & Flight $\rightarrow$ \texttt{REJECTED} \\
+T2a & \texttt{route} & \texttt{route.validate}: verify route is operational & Read-only & None \\
+T2b & \texttt{airport} & \texttt{airport.reserve-slot}: verify operational status, active certification, R0 curfew, and unique slot & Compensable & \texttt{airport.release-slot} (\texttt{RELEASE\_SLOT}) \\
+T3 & \texttt{aircraft} & \texttt{aircraft.reserve}: check current readiness and 36\,min turnaround; persist booking & \textbf{Pivot} & None \\
+T4 & \texttt{flight} & Transition flight to \texttt{SCHEDULED} & Retriable & None \\
+\bottomrule
+\end{tabularx}
+\caption{SFO orchestrated Saga steps, transaction types, and compensations (\texttt{ADR-007}).}
+\label{tab:sfo-steps}
+\end{table}
+
+\paragraph{Departure Curfew Rule (R0, T2b).}
+In \texttt{SfoDepartureHours}, the origin airport enforces its own \texttt{operationalHours} against the local \texttt{scheduledDeparture} timestamp (no UTC offset, server-timezone independent). Opening is inclusive and closing is exclusive (e.g., \texttt{06:00-23:00} rejects 23:00--05:59; default \texttt{07:00-22:00} rejects 22:00--06:59; \texttt{24h} disables the curfew; overnight windows are supported). Missing or unparseable hours fail closed. Outside the window, \texttt{airport-service} replies \texttt{SLOT\_REJECTED} (\texttt{CURFEW}); no slot is persisted, T3 is skipped, and the pending flight becomes \texttt{REJECTED}. In T3, \texttt{aircraft-service} checks event-stream readiness (\texttt{isReadyForFlight()}) and overlapping bookings within $\pm 36$\,min (\texttt{TURNAROUND\_MINUTES = 36}); future maintenance windows are not queried.
+
+\paragraph{Known Orchestrator Limits (\texttt{ADR-007}, Dec~27 update).}
+Three open defects were identified during live testing (Section~5.2): (1)~when giving up in T2b, the Saga transitions directly to \texttt{REJECTED} and sends \texttt{RELEASE\_SLOT} only once (a dropped message leaves the slot booked; transitioning to \texttt{COMPENSATING\_SLOT} would enable retries); (2)~every \texttt{flight-service} replica runs the 30\,s retry job concurrently, so the 5 attempts can expire prematurely ($\sim$26\,s in a 100\,s outage); and (3)~\texttt{sfo\_saga.aircraft\_registration} accepts at most 10~characters while \texttt{aircraft-service} accepts longer registrations, causing HTTP~\texttt{500} on Saga scheduling.
+
+\subsection{Choreographed Saga: Unscheduled Maintenance (GAUM, Proposed Design)}
+Because an unscheduled defect can disrupt zero, one, or several future flights while keeping the aircraft grounded even without a substitute, \texttt{ADR-012} (issue~\#66) \textbf{proposes} a \textbf{choreographed} workflow over a proposed RabbitMQ topic exchange \texttt{gaum.events}. \emph{GAUM is a documented design artifact only; no runtime implementation is deployed.}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.75cm} >{\raggedright\arraybackslash}p{2.1cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{4.6cm}}
+\toprule
+\textbf{Step} & \textbf{Owner} & \textbf{Local Transaction} & \textbf{Emitted Event(s)} \\
+\midrule
+G1 & \texttt{maintenance} & Open \texttt{INLINE} record with registration and interval & \texttt{UnscheduledMaintenanceReported} \\
+G2 & \texttt{aircraft} & Validate registration; append \texttt{AircraftSentToMaintenance} and block bookings & \texttt{AircraftGrounded} / \texttt{GroundingRejected} \\
+G3 & \texttt{maintenance} & Transition record to \texttt{ONGOING} & \texttt{MaintenanceStarted} \\
+G4 & \texttt{flight} & Independently identify affected future flights (zero or more) & \texttt{FlightDisrupted} / \texttt{NoFlightsAffected} \\
+G5 & \texttt{aircraft} & Reserve eligible substitute respecting turnaround and readiness & \texttt{SubstituteReserved} / \texttt{NoSubstituteAvailable} \\
+G6 & \texttt{flight} & Recheck flight version; assign substitute or cancel flight & \texttt{FlightReassigned} / \texttt{ReassignmentRejected} / \texttt{FlightCanceled} \\
+G7 & \texttt{airport} & Release original departure slot by original SFO reservation ID & \texttt{DepartureSlotReleased} \\
+\bottomrule
+\end{tabularx}
+\caption{Proposed GAUM choreographed Saga steps (\texttt{ADR-012}; design only, not implemented in runtime).}
+\label{tab:gaum-steps}
+\end{table}
+
+Grounding survives flight-recovery failures. \texttt{ReassignmentRejected} releases only the provisional booking identified by \texttt{replacementId} (\texttt{SubstituteReleased}); \texttt{FlightCanceled} triggers G7 and closes the original booking. Maintenance completion with clearance restores availability only if no other grounding remains, and does not reinstate canceled flights. Ordering and transient failures are addressed in the design via local transactional outboxes, event deduplication, and correlation identifiers (\texttt{maintenanceId}, \texttt{eventId}, \texttt{causationId}, and attempt key \texttt{(maintenanceId, flightId, attempt)}). With no affected flights, G4 emits \texttt{NoFlightsAffected} (zero loop iterations); clearance is independent of recovery duration. Figure~\ref{fig:gaum-flow} shows the event flow, and Table~\ref{tab:saga-comparison} contrasts both Saga patterns.
+
+\begin{figure}[p]
+    \centering
+    \includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{diagrams/gaum-choreography.png}
+    \caption{Proposed GAUM choreographed Saga event flow (rendered from \texttt{docs/wp1-sagas.md}; dashed arrows denote RabbitMQ events).}
+    \label{fig:gaum-flow}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Aspect} & \textbf{SFO (Orchestration)} & \textbf{GAUM (Proposed Choreography)} \\
+\midrule
+Control & Flight orchestrator issues commands and accepts replies for the current step. & Each participant reacts to an event and publishes its own result. \\
+Progress & One versioned \texttt{sfo\_saga} row per scheduling request. & Maintenance record, aircraft history, and an attempt per affected flight. \\
+Failure & Before pivot, a rejected booking triggers slot release and flight rejection. & Failed reassignment releases substitute; grounding remains in force. \\
+Duplicate delivery & Participant replays saved decision for the Saga and operation. & Each participant checks event IDs and current reassignment attempt. \\
+Recovery & Retrier resends pending command; client polls one Saga. & Local outboxes retry publication; operators track incident and flight IDs. \\
+Main trade-off & Easy to inspect sequence; adding a step changes the orchestrator. & Independent parallel reactions; sequence must be reconstructed from events. \\
+\bottomrule
+\end{tabularx}
+\caption{Comparison between SFO orchestration and proposed GAUM choreography (\texttt{docs/wp1-sagas.md}).}
+\label{tab:saga-comparison}
+\end{table}
+
+\noindent\textbf{Illustrative scenario.} If an aircraft is grounded before two scheduled departures, the first flight can retain its slot and depart with a substitute, while the second is canceled and releases its slot back to \texttt{airport-service}. Both belong to the same incident, and neither authorizes the grounded aircraft to fly.
+
+% ====================================================================
+\section{Event Sourcing and Distributed Transactions}
+
+\subsection{Event Sourcing Implementation}
+In \texttt{aircraft-service}, the \texttt{Aircraft} aggregate is persisted as an append-only stream of domain events (\texttt{AircraftEvent}) managed by \texttt{EventStoreImpl} via \texttt{AircraftEventJpaRepository}. Each event records an aggregate ID (\texttt{registrationNumber}), sequential \texttt{version}, \texttt{schemaVersion} (written as \texttt{1}), \texttt{eventType}, JSON payload, and audit \texttt{userId} resolved via \texttt{PrincipalPropagation.currentPrincipal().orElse("system")}. State is reconstructed deterministically rather than overwritten in place.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Category} & \textbf{Handled Event Types (14 total in \texttt{Aircraft.apply(AircraftEvent)})} \\
+\midrule
+Lifecycle \& Status & \texttt{AircraftRegistered}, \texttt{AircraftActivated}, \texttt{AircraftDeactivated}, \texttt{AircraftRetired}, \texttt{AircraftSentToMaintenance}, \texttt{AircraftSentInFlight} \\
+Usage \& Metrics & \texttt{AircraftOperationalHoursUpdated}, \texttt{AircraftFlightHoursUpdated}, \texttt{AircraftMeanRangeUpdated} \\
+Equipment \& Attributes & \texttt{AircraftComponentInstalled}, \texttt{AircraftComponentRemoved}, \texttt{AircraftCertificationAdded}, \texttt{AircraftFeatureAdded}, \texttt{AircraftSpecsUpdated} \\
+\bottomrule
+\end{tabularx}
+\caption{Domain events applied when rehydrating the \texttt{Aircraft} aggregate (unsupported types throw \texttt{IllegalArgumentException}; deserialization errors throw \texttt{IllegalStateException} with event ID and type).}
+\label{tab:aircraft-events}
+\end{table}
+
+\texttt{EventStoreImpl.load(aggregateId)} uses two static rehydration paths on \texttt{Aircraft}: (1)~\textbf{snapshot-based replay}, loading the highest-\texttt{version} \texttt{AircraftSnapshot} via \texttt{AircraftSnapshotJpaRepository} and applying strictly newer events ascending; or (2)~\textbf{full replay}, loading the complete ordered stream (throwing \texttt{ResourceNotFoundException} if empty).
+
+\paragraph{Persistence, Snapshots, Optimistic Concurrency, and Upcasting.}
+Events live in PostgreSQL table \texttt{aircraft\_events} (\texttt{UUID} PK; non-null \texttt{aggregate\_id}, \texttt{version}, \texttt{schema\_version} default~\texttt{1}, \texttt{event\_type}, \texttt{user\_id}, immutable \texttt{created\_at} via \texttt{LocalDateTime.now()}, and native \texttt{jsonb} payload). Following Group~6 ($N = 5 + (6 \bmod 7) = 11$), \texttt{EventStoreImpl.append(...)} calls \texttt{saveSnapshot(aggregateId, expectedVersion)} whenever \texttt{expectedVersion \% 11 == 0} (verified by \texttt{EventStoreImplTest\#shouldCreateSnapshotAtVersion11}), rehydrating via \texttt{load(aggregateId)}, serializing with Spring's \texttt{ObjectMapper}, and saving \texttt{AircraftSnapshot}.
+
+Optimistic concurrency relies on \texttt{@UniqueConstraint(columnNames = \{"aggregate\_id", "version"\})}. \texttt{EventStoreImpl.append(...)} executes \texttt{saveAndFlush} inside \texttt{try/catch}, converting \texttt{DataIntegrityViolationException} into \texttt{DomainException}, which \texttt{GlobalExceptionHandler} maps to \textbf{HTTP~409 Conflict} (\texttt{ErrorDetails}, alongside \texttt{409} handlers for \texttt{ObjectOptimisticLockingFailureException} and \texttt{IllegalStateException}). Before dispatching on \texttt{eventType}, \texttt{Aircraft.apply} runs \texttt{AircraftEventUpcaster.upcast(event)} (lazy read-time migration without mutating stored rows): missing \texttt{schemaVersion} defaults to \texttt{1}, and for \texttt{AircraftRegistered} v1 events, missing/null \texttt{meanRange} and \texttt{status} become \texttt{0.0} and \texttt{"INACTIVE"}.
+
+\paragraph{Temporal Queries.}
+\texttt{HangarTemporalController} (OpenAPI tag \emph{Aircraft v3 (Time Travel)}) exposes \texttt{GET /api/v3/aircraft/\{id\}/state?at=\{ISO-8601\}} returning \texttt{ResponseEntity<Aircraft>}, restricted via \texttt{@PreAuthorize} to \texttt{ADMIN}, \texttt{FLIGHT\_PLANNER}, \texttt{MAINTENANCE\_ENGINEER}, and \texttt{AUDITOR} (excluding \texttt{SERVICE}; four legacy role literals remain in the annotation with no Keycloak effect, Section~6.1). Spring parses \texttt{at} as \texttt{Instant} and converts it via \texttt{LocalDateTime.ofInstant(at, ZoneId.systemDefault())} before calling \texttt{EventStoreImpl.loadAt(aggregateId, at)}, which picks the highest-version snapshot with \texttt{createdAt <= at} and replays subsequent events up to \texttt{at} (or the whole stream up to \texttt{at} if none exists), mapping empty history to HTTP~\texttt{404}. Relying on JVM default timezone rather than UTC \texttt{Instant} end-to-end leaves temporal queries sensitive to timezone/DST drift (Section~9).
+
+\paragraph{Read-Model Rebuild, Safe Startup, and After-Commit Publication.}
+At startup, \texttt{Bootstrap} acquires PostgreSQL's transaction-scoped advisory lock (\texttt{pg\_advisory\_xact\_lock(8081001)}) to prevent duplicate seeding across replicas; when Redis is empty, it syncs models from PostgreSQL and rebuilds aircraft projections via \texttt{AircraftRedisProjector.rebuildFromEventStore()} (\texttt{findAllByOrderByAggregateIdAscVersionAsc()}). To avoid publishing events for rolled-back transactions, \texttt{Bootstrap} uses a \texttt{TransactionSynchronization.afterCommit()} callback (\texttt{aircraftmodel.event.created} and \texttt{aircraft.event.created}), while application services (\texttt{AddAircraftUseCase}, \texttt{AircraftLifeCycleUpdaterService}, \texttt{AddModelUseCase}, \texttt{AircraftModelUpdater}) emit internal \texttt{PendingMessage} records handled by \texttt{AfterCommitRabbitMqPublisher} (\texttt{@TransactionalEventListener(phase = AFTER\_COMMIT, fallbackExecution = true)}). Unlike a full Transactional Outbox, a process crash or broker outage immediately after commit can still drop messages (Section~9).
+
+\paragraph{Serialization Hardening Validated by CI.}
+Running \texttt{rebuildFromEventStore()} at startup caught a latent Jackson defect in CI on \texttt{AircraftCertificationAdded}: \texttt{AircraftCertification} exposed a derived \texttt{isValid()} method without getters/setters for its fields (\texttt{aircraftCertificationId}, \texttt{name}, \texttt{category}, \texttt{startAt}, \texttt{expiresAt}), serializing only \texttt{\{"valid": \dots\}} and failing replay with \texttt{UnrecognizedPropertyException}. Fixed by adding getters/setters, annotating \texttt{isValid()} with \texttt{@JsonIgnore} (null-guarding \texttt{expiresAt}), adding \texttt{@JsonIgnoreProperties(ignoreUnknown = true)}, and annotating immutable \texttt{SeatingPack} with \texttt{@JsonCreator}/\texttt{@JsonProperty}.
+
+\subsection{Saga Isolation Countermeasures}
+SFO combines three isolation mechanisms (\texttt{ADR-007}):
+\begin{itemize}
+    \item \textbf{Semantic locks:} new flights stay \texttt{PENDING} until T4; \texttt{sfo\_departure\_slots} carry owning \texttt{sagaId} (unique on \texttt{(origin, departure)}); \texttt{sfo\_aircraft\_bookings} are keyed by \texttt{sagaId}.
+    \item \textbf{Pessimistic locking:} \texttt{airport-service} takes \texttt{PESSIMISTIC\_WRITE} on the origin \texttt{Airport} entity before status/curfew/certification/slot checks; \texttt{aircraft-service} locks the \emph{first event} (\texttt{ORDER BY e.version}, limit~1) in \texttt{AircraftEvent} before readiness and turnaround checks (serializing competing SFO bookings, though not blocking concurrent \texttt{EventStoreImpl.append(...)} writes).
+    \item \textbf{Optimistic concurrency:} \texttt{SfoSagaInstance} uses JPA \texttt{@Version} to reject conflicting transitions across replicas.
+\end{itemize}
+
+\subsection{Idempotency, Payload Validation, and Reply Recovery}
+Each participant maintains a local receipt table keyed by \texttt{saga\_id} (\texttt{sfo\_route\_receipts}, \texttt{sfo\_airport\_receipts}, \texttt{sfo\_aircraft\_receipts}) storing \texttt{flight\_id}, first \texttt{command\_id}, and serialized JSON reply (plus \texttt{release\_id} and \texttt{release\_reply} in \texttt{airport-service}). On arrival, each listener executes PostgreSQL's atomic upsert \texttt{insert into ... (saga\_id, flight\_id) values (?1, ?2) on conflict do nothing}, then locks the row with \texttt{PESSIMISTIC\_WRITE}, committing receipt and business state together:
+\begin{itemize}
+    \item \textbf{Duplicate commands/retries:} broker redeliveries and orchestrator retries carrying a new \texttt{messageId} replay the saved decision (original \texttt{messageId} and rejection reason) without re-running the check.
+    \item \textbf{Out-of-order and mismatched messages:} \texttt{airport-service} rejects \texttt{messageId} reuse across reserve/release, deletes only slots owned by the requesting \texttt{sagaId}, and records \texttt{SLOT\_ALREADY\_RELEASED} if \texttt{RELEASE\_SLOT} precedes \texttt{RESERVE\_SLOT}. All participants reject \texttt{flightId} mismatches.
+    \item \textbf{Orchestrator deduplication:} \texttt{SfoSagaInstance.acceptReply(reply)} checks non-null \texttt{messageId}, matching \texttt{sagaId}/\texttt{flightId}, \texttt{schemaVersion == 1}, expected state, and membership in \texttt{sfo\_processed\_replies} (\texttt{@UniqueConstraint} on \texttt{(saga\_id, message\_id)}).
+    \item \textbf{Malformed payloads:} null commands, blank strings, invalid timestamps, \texttt{windowEnd <= windowStart}, or non-integer/overflowing \texttt{routeId} throw \texttt{AmqpRejectAndDontRequeueException} \emph{before} creating a receipt, routing straight to the DLQ (\texttt{ADR-014}).
+\end{itemize}
+
+\paragraph{Post-Commit Publication Asymmetry.}
+\texttt{airport-service} and \texttt{route-service} use programmatic \texttt{TransactionTemplate} and publish immediately after commit (so broker failures raise to the listener, triggering retry and receipt replay). By contrast, \texttt{aircraft-service} uses \texttt{AfterCommitRabbitMqPublisher} (\texttt{AFTER\_COMMIT}) inside \texttt{@Transactional}: a post-commit send failure is logged without propagating, the booking stays committed, and \texttt{SagaStuckRetrier} triggers resend. All three listeners bind \texttt{sagaId} via \texttt{MDC.putCloseable}, but in \texttt{aircraft-service} the \texttt{try} block closes before \texttt{AFTER\_COMMIT} runs, so post-commit error logs may omit \texttt{sagaId}.
+
+\paragraph{Verification.}
+Ten suites --- \texttt{SfoAircraftListenerTest}, \texttt{SfoAircraftPublicationTest}, \texttt{SfoAircraftPersistenceTest} (PostgreSQL~\texttt{15}), \texttt{SfoAirportListenerTest}, \texttt{SfoRouteListenerTest}, \texttt{SfoReplyPersistenceTest}, \texttt{SfoSagaOrchestratorTest}, \texttt{SfoBrokerIntegrationTest} (RabbitMQ~\texttt{3.12}, simulated participants), \texttt{SfoDependencyFailureTest}, and \texttt{SfoSagaMetricsTest} --- verify duplicate replay, rollback atomicity, \texttt{ConstraintViolationException} on \texttt{sfo\_processed\_replies}, first-event locking, malformed payload rejection with MDC cleanup, the 36\,min boundary (11:35/09:25 rejected vs.\ 11:36/09:24 accepted), R0 curfew compensation, T3 slot release before rejection, lost-reply recovery (\texttt{TIMEOUT\_ROUTE\_VALIDATION}), pre-T1 outage refusal, and transactional metrics. Live multi-service contention across deployed replicas is validated in Section~5.2 (\texttt{docs/failure-experiments.md}).
+
+% ====================================================================
+\section{Observability}
+
+Observability integrates metrics, health checks, dashboards, and alerts (\textbf{Prometheus} and \textbf{Grafana}, \texttt{ADR-018}, \texttt{\#61}), centralized structured logs (\textbf{Grafana Loki}), and distributed tracing (\textbf{OpenTelemetry} $\rightarrow$ \textbf{Jaeger~v2}), with RGPD controls (\texttt{ADR-011}, \texttt{ADR-017}, \texttt{\#60}).
+
+\subsection{Metrics, Health Groups, Dashboards, Alerts, and SLOs}
+Prometheus (\texttt{prom/prometheus:v2.53.0}, single replica, port~\texttt{9090}, \texttt{fsGroup: 65534}) runs with \textbf{15\,s scrape and evaluation intervals} (\texttt{global.scrape\_interval: 15s}, \texttt{evaluation\_interval: 15s}) and 2-day TSDB retention (\texttt{--storage.tsdb.retention.time=2d}). A dedicated \texttt{ServiceAccount} with namespace-scoped RBAC (\texttt{Role}/\texttt{RoleBinding}: \texttt{get}, \texttt{list}, \texttt{watch} on \texttt{pods}) discovers running service and gateway pods via annotations (\texttt{prometheus.io/scrape}, \texttt{path}, \texttt{port}, \texttt{scheme}), scraping \texttt{/actuator/prometheus} over mTLS HTTPS using \texttt{prometheus-pki} (\texttt{tls\_config.server\_name = <service>.<namespace>.svc.cluster.local}). Eureka nodes (\texttt{discovery-node1:8761}, \texttt{-node2:8762}) are scraped statically over plain HTTP. Live \texttt{k3d} runs (\texttt{\#61}, \texttt{\#62}) confirmed active scraping of \texttt{resilience4j\_circuitbreaker\_*}, \texttt{resilience4j\_retry\_*}, and \texttt{saga\_*} series.
+
+\textbf{RabbitMQ metrics (\texttt{\#61}).} The \texttt{rabbitmq\_prometheus} plugin serves HTTPS with mandatory client certificates on port~\texttt{15691} (\texttt{rabbitmq/20-tls.conf}; plain listener \texttt{15692} cannot be disabled in 3.12 and is bound to \texttt{127.0.0.1}). Prometheus runs two mTLS jobs: \texttt{sidis-rabbitmq} (\texttt{/metrics}, node totals) and \texttt{sidis-rabbitmq-queues} (\texttt{/metrics/detailed?family=queue\_coarse\_metrics\&family=queue\_consumer\_count}). Compose scrapes \texttt{rabbitmq-\{1,2,3\}} on host ports \texttt{15691/15693/15694} via \texttt{extra\_hosts} (as \texttt{expand-env} does not expand targets).
+
+\textbf{Health groups (\texttt{\#61}, \texttt{ADR-018}).} All seven services enable \texttt{management.endpoint.health.probes.enabled=true}: \texttt{/actuator/health/liveness} includes \texttt{livenessState} only (so DB/broker outages do not trigger restart loops), while \texttt{/actuator/health/readiness} checks \texttt{readinessState,db,rabbit} (\texttt{show-components=always}; Redis excluded intentionally so read-side loss does not halt writes/Sagas) on the five business services, and \texttt{readinessState} only on gateway and discovery. \texttt{HealthProbesTest} in all five services (green in CI \texttt{java-tests}; PostgreSQL \texttt{localhost:5432}, RabbitMQ \texttt{localhost:1}) confirms liveness \texttt{200 UP} and readiness \texttt{503 DOWN} (\texttt{db: UP}, \texttt{rabbit: DOWN}). In Kubernetes, business services still use \texttt{tcpSocket} probes due to mTLS \texttt{client-auth=need} (Section~9).
+
+\textbf{HTTPS UIs and Dashboards as Code (\texttt{\#61}).} Both UIs serve HTTPS with private-CA certificates (port-forward only): Prometheus via \texttt{--web.config.file=/etc/prometheus/web.yml} (\texttt{/-/ready}, \texttt{/-/healthy}); Grafana (\texttt{grafana/grafana:11.2.0}, \texttt{fsGroup: 472}, \texttt{SSL\_CERT\_FILE=/etc/grafana/pki/ca.crt}) provisions \textbf{Prometheus}, \textbf{Loki} (\texttt{derivedFields} $\rightarrow$ Jaeger), and \textbf{Jaeger} (\texttt{tracesToLogsV2} over $\pm$5\,min) via \texttt{grafana-datasources}, plus \textbf{three read-only dashboards} in folder \textbf{SIDIS} loaded from \texttt{deploy/helm/sidis/files/dashboards/} (mounted by Compose; ConfigMap \texttt{grafana-dashboards} with \texttt{checksum/dashboards} in Helm; \texttt{allowUiUpdates: false}, \texttt{disableDeletion: true}):
+\begin{itemize}
+    \item \texttt{sidis-services.json} (\emph{SIDIS - Serviços (HTTP)}): req/s, 5xx/4xx rates, p50/p95/p99 per service, $\le$500\,ms share, top-10 slowest endpoints (excluding \texttt{/actuator.*}).
+    \item \texttt{sidis-rabbitmq.json} (\emph{SIDIS - RabbitMQ (filas)}): ready/unacked/DLQ counts, consumerless queues, broker throughput, queue table (\texttt{max by (queue)} avoids double counting).
+    \item \texttt{sidis-sagas.json} (\emph{SIDIS - Sagas (SFO)}): started/completed/compensated totals, 5\,m compensation rate, compensations by reason (highlighting \texttt{CURFEW}), mean/max duration (no histogram), 14-reason table (note: Prometheus \texttt{increase()} extrapolation gave 54 vs.\ exact counter 53).
+\end{itemize}
+
+\textbf{SFO Metrics, Histogram Bounds, and Alert Rules (\texttt{\#61}, \texttt{ADR-018}).}
+Each \texttt{flight-service} replica exposes Micrometer meters via \texttt{SfoSagaMetrics} strictly in \texttt{TransactionPhase.AFTER\_COMMIT} (reset on restart; verified in \texttt{SfoSagaMetricsTest}): \texttt{saga\_started\_total} (T1), \texttt{saga\_completed\_total} (T4), \texttt{saga\_compensated\_total\{reason="..."\}} (14 bounded labels, recorded after slot release on T3 rejection), and \texttt{saga\_duration\_seconds\_\{count,sum,max\}} (\texttt{outcome="completed"|"compensated"}). All six instrumented modules define 11 explicit histogram bounds (\texttt{25ms,50ms,100ms,200ms,300ms,400ms,500ms,750ms,1s,2s,5s}; 12 buckets incl.\ \texttt{+Inf}) after commit \texttt{322e73e} removed the duplicate \texttt{100ms,500ms,1s} override (\texttt{discovery-service} retains \texttt{100ms,500ms,1s}, still exact at \texttt{500\,ms}).
+
+\texttt{deploy/helm/sidis/files/alerts/sidis.rules.yml} (ConfigMap \texttt{prometheus-rules}, \texttt{checksum/rules}, evaluated every 15\,s; no Alertmanager) defines three alerts (Table~\ref{tab:promql}) with runbook in \texttt{docs/observability-metrics-and-alerts.md} and 6 \texttt{promtool} test cases in \texttt{sidis.rules.test.yml} (checked against 5 mutated rules; executed and green in CI job \texttt{helm-lint} alongside \texttt{slo-rules.test.yml} since commit \texttt{322e73e}). All three fired live: (1)~\textbf{CB alert} (Dec~23, 16 calls to stopped \texttt{route-service}): \texttt{pending} at 24\,s, \texttt{firing} at 80\,s (summing \texttt{open|half\_open|forced\_open} avoids 10\,s resets); (2)~\textbf{p95 alert} (Dec~23, Redis paused \texttt{19:27:54}, p95 24\,ms$\rightarrow$5\,s): \texttt{pending} \texttt{19:29:43}, \texttt{firing} \texttt{19:34:50} (repeated \texttt{19:40:46}$\rightarrow$\texttt{19:47:28}); and (3)~\textbf{SFO alert} (Dec~27, \texttt{k3d}): 53 Sagas matched exact counters (40 completed, 6 \texttt{CURFEW}, 3 \texttt{SLOT\_TAKEN}, 2 \texttt{AIRPORT\_NOT\_CERTIFIED}, 2 \texttt{TURNAROUND}); 40 valid + 1 valid + 6 \texttt{CURFEW} at \texttt{20:34:57} fired at \texttt{20:35:30} (\texttt{12.6\%}), clearing at \texttt{20:40:31}. Evidence PNGs are archived in \texttt{docs/observability/metrics/}.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.9cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{3cm}}
+\toprule
+\textbf{Alert / Query} & \textbf{PromQL Expression} & \textbf{Window / Live Result} \\
+\midrule
+\texttt{SidisLatencyP95Above500ms} (\textit{warning}) & \texttt{histogram\_quantile(0.95, sum by (le, application) (rate(http\_server\_requests\_seconds\_bucket\{uri!\textasciitilde"/actuator.*"\}[5m]))) > 0.5} & \texttt{for: 5m}; fired Dec~23 (Redis paused, 5\,s p95) \\
+\texttt{SidisCircuitBreakerOpen} (\textit{critical}) & \texttt{sum without (state) (resilience4j\_circuitbreaker\_state\{state=\textasciitilde"open|half\_open|forced\_open"\}) > 0} & \texttt{for: 1m}; fired Dec~23 at 80\,s (\texttt{routeGrpc}) \\
+\texttt{SidisSagaCompensationRateAbove5Percent} (\textit{warning}) & \texttt{(sum(increase(saga\_duration\_seconds\_count\{outcome="compensated"\}[5m])) / sum(increase(saga\_duration\_seconds\_count[5m])) > 0.05) and (sum(increase(saga\_duration\_seconds\_count[5m])) > 0)} & No \texttt{for} (5\,m in \texttt{increase}); fired Dec~27 (\texttt{12.6\%}) \\
+\bottomrule
+\end{tabularx}
+\caption{Versioned Prometheus alert rules (\texttt{deploy/helm/sidis/files/alerts/sidis.rules.yml}; runbook in \texttt{docs/observability-metrics-and-alerts.md}).}
+\label{tab:promql}
+\end{table}
+
+\paragraph{Service SLIs, SLOs, and Load Verification (\texttt{docs/slo.md}).}
+Prometheus mounts \texttt{deploy/helm/sidis/files/slo-rules.yml} (\texttt{checksum/slo-rules}, \texttt{30\,s} interval) defining two recording rules per \texttt{sidis-.*} job (excluding \texttt{/actuator.*}, HTTP only; gRPC/RabbitMQ excluded): \texttt{sli:http\_availability:ratio\_rate5m} (target \textbf{$\ge$99\%}, 1\% error budget) and \texttt{sli:http\_latency\_500ms:ratio\_rate5m} (target \textbf{$\ge$95\%}). Table~\ref{tab:slo-results} compares three \texttt{scripts/slo-load-test.py} runs on Dec~27, 2026 (10~threads, 120\,s, five gateway \texttt{GET} lists + \texttt{/eureka/apps}): both initial-data runs (6 flights) passed 7/7 with HTTP~\texttt{200} on every request, whereas the unpaginated \texttt{GET /api/flights} payload at \textbf{1\,836 flights} ($\sim$320\,kB, $\sim$0.5\,s idle) broke latency SLOs on \texttt{flight-service} (\textbf{0.00\%}) and \texttt{api-gateway} (\textbf{78.73\%}), even as HPA scaled the gateway \texttt{2$\rightarrow$5}.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c c c c c}
+\toprule
+& \multicolumn{2}{c}{\textbf{14:55 UTC (Initial)}} & \multicolumn{2}{c}{\textbf{22:11 UTC (Initial, P1)}} & \multicolumn{2}{c}{\textbf{22:00 UTC (1\,836 flights, P2)}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+\textbf{Service (Job)} & \textbf{Req.} & \textbf{$\le$500\,ms} & \textbf{Req.} & \textbf{$\le$500\,ms} & \textbf{Req.} & \textbf{$\le$500\,ms} \\
+\midrule
+\texttt{api-gateway} & 3\,491 & 99.54\% (OK) & 3\,614 & 99.91\% (OK) & 2\,866 & \textbf{78.73\% (FAIL)} \\
+\texttt{aircraft-service} & 684 & 100.00\% (OK) & 742 & 100.00\% (OK) & 547 & 97.83\% (OK) \\
+\texttt{airport-service} & 668 & 100.00\% (OK) & 730 & 95.32\% (OK) & 571 & 100.00\% (OK) \\
+\texttt{route-service} & 711 & 99.35\% (OK) & 694 & 100.00\% (OK) & 568 & 100.00\% (OK) \\
+\texttt{flight-service} & 661 & 99.95\% (OK) & 731 & 99.64\% (OK) & 568 & \textbf{0.00\% (FAIL)} \\
+\texttt{maintenance-service} & 687 & 100.00\% (OK) & 714 & 100.00\% (OK) & 580 & 95.17\% (OK) \\
+\texttt{discovery} & 1\,436 & 100.00\% (OK) & 1\,538 & 100.00\% (OK) & 1\,328 & 100.00\% (OK) \\
+\bottomrule
+\end{tabularx}
+\caption{HTTP SLI/SLO load tests on Dec~27, 2026 (\texttt{docs/slo-results.md}, \texttt{docs/observability/quality/slo-run-*.md}; \textbf{100.00\% availability} across all 7 services in all 3 runs; target $\ge$99\% avail., $\ge$95\% $\le$500\,ms).}
+\label{tab:slo-results}
+\end{table}
+
+\subsection{Centralized Structured Logging}
+\textbf{Grafana Loki} (\texttt{grafana/loki:3.6.3}) runs as a single-replica StatefulSet (\texttt{logging.yaml}, \texttt{checksum/config}, \texttt{fsGroup: 10001}, \texttt{2\,Gi} PVC, port~\texttt{3100}; PC1 \texttt{loki-data} in Compose) in single-binary mode (\texttt{auth\_enabled: false}, TSDB \texttt{v13}, \texttt{allow\_structured\_metadata: true}), ingesting OTLP/HTTP at \texttt{http://loki:3100/otlp/v1/logs}.
+
+All six instrumented modules (\texttt{APIgateway} and the five domain services) register \texttt{OtlpLogExportConfig}, programmatically attaching \texttt{opentelemetry-logback-appender-1.0} (\texttt{2.15.0-alpha}, OTel API~\texttt{1.49.0}) via \texttt{SmartInitializingSingleton} to preserve Spring Boot console formatting: plain text in local/CI and \textbf{ECS JSON} (\texttt{LOGGING\_STRUCTURED\_FORMAT\_CONSOLE=ecs}) in Compose/Kubernetes, carrying \texttt{traceId}, \texttt{spanId}, and \texttt{sagaId}. In Loki, \texttt{service.name} maps to indexed label \texttt{service\_name}, while \texttt{trace\_id}, \texttt{span\_id}, and \texttt{sagaId} are structured metadata. Under RGPD, \texttt{EXPORTED\_MDC\_KEYS} is a closed allow-list containing only \texttt{"sagaId"}.
+
+Minimal access logs run before Spring Security (capturing \texttt{401}/\texttt{403}, skipping \texttt{/actuator/**}, omitting query strings, headers, tokens, bodies, and usernames): \texttt{AccessLogWebFilter} (\texttt{APIgateway}, \texttt{HIGHEST\_PRECEDENCE}) and \texttt{AccessLogFilter} (servlet services, \texttt{HIGHEST\_PRECEDENCE + 10}) log \texttt{HTTP <METHOD> <PATH> -> <STATUS> (<MS> ms)}; \texttt{GrpcAccessLogInterceptor} logs \texttt{gRPC <service>/<method> -> <CODE> (<MS> ms)} (\texttt{aircraft-service}, \texttt{route-service}). Key LogQL queries: \texttt{\{service\_name=\textasciitilde".+"\} | trace\_id="<traceId>"} (full timeline), \texttt{... | sagaId="<sagaId>"} (SFO participants; orchestrator omits \texttt{sagaId} in MDC), and \texttt{... |= "-> 5"} (HTTP~\texttt{5xx}).
+
+\subsection{Distributed Tracing (OpenTelemetry)}
+Tracing uses \textbf{Micrometer Tracing} bridged to \textbf{OpenTelemetry} (\texttt{micrometer-tracing-bridge-otel}, \texttt{opentelemetry-exporter-otlp}, no Java agent) exporting over OTLP/HTTP to \textbf{Jaeger~v2} (\texttt{jaegertracing/jaeger:2.13.0}; OTLP \texttt{4317}/\texttt{4318}, UI \texttt{16686}). Per \texttt{ADR-011}, Jaeger~v2 and Loki were chosen over ELK/Zipkin to fit lab/cluster memory budgets with replaceable OTLP backends. Eureka nodes are uninstrumented. Context uses W3C \texttt{traceparent} at \textbf{100\% sampling} (\texttt{management.tracing.sampling.probability=1.0}) so rare failures and compensations are captured (Table~\ref{tab:trace-propagation}).
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.0cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Hop} & \textbf{Instrumentation Mechanism} \\
+\midrule
+Client $\rightarrow$ Gateway $\rightarrow$ Service & Spring Cloud Gateway / MVC observations with \texttt{spring.reactor.context-propagation=auto} on WebFlux. \\
+Service $\rightarrow$ Service (REST) & \texttt{GlobalRestClientConfig} uses Boot's \texttt{RestClientBuilderConfigurer} (\texttt{ObjectProvider}) to inject \texttt{traceparent}. \\
+Service $\rightarrow$ Service (gRPC) & \texttt{ObservationGrpcClientInterceptor} (\texttt{EurekaGrpcChannelManager}) and \texttt{ObservationGrpcServerInterceptor} (\texttt{GrpcServerLifecycle}, ordered before access-log/JWT interceptors). \\
+Service $\rightarrow$ RabbitMQ $\rightarrow$ Service & \texttt{spring.rabbitmq.\{template,listener.simple\}.observation-enabled=true} (plus \texttt{setObservationEnabled(true)} on custom \texttt{RabbitTemplate} beans in \texttt{aircraft-service} and \texttt{maintenance-service}). \\
+\bottomrule
+\end{tabularx}
+\caption{End-to-end trace context propagation across HTTP, REST, gRPC, and AMQP.}
+\label{tab:trace-propagation}
+\end{table}
+
+\paragraph{Safeguards Against Telemetry Floods.}
+Pre-DLQ Compose loops ($\sim$1\,400 failures/30\,s, $\sim$58\,MB/min logs) exhausted Jaeger's 512\,MiB container. Four safeguards prevent recurrence: (1)~\textbf{noise filtering} (\texttt{TracingNoiseFilterConfig} drops \texttt{/actuator/**}/\texttt{/eureka/**}; Spring Security and scheduler observations disabled); (2)~\textbf{exporter volume limits} (\texttt{TraceVolumeLimitConfig}: 4\,096-char attribute/stack-trace truncation via \texttt{SpanLimits}; \texttt{SpansPerTraceLimitingExporter} LRU-tracking 10\,000 traces at max 100 spans/trace/instance with one overflow \texttt{WARN}); (3)~\textbf{explicit exporter ordering} (concrete \texttt{BeanPostProcessor, Ordered} classes enforce \textbf{limit (outer, \texttt{ORDER+10}) $\rightarrow$ masking (inner, \texttt{LOWEST\_PRECEDENCE-20}) $\rightarrow$ OTLP}, dropping excess spans before regex masking); and (4)~\textbf{Jaeger memory cap} (\texttt{jaeger-config.yaml} limits storage to \textbf{5\,000 traces}, evicting oldest first).
+
+\paragraph{RGPD Controls, Erasure Design (\texttt{ADR-017}), and Verification.}
+\texttt{TelemetryMaskingConfig} wraps \texttt{SpanExporter} and \texttt{LogRecordExporter}, passing bodies, attributes, exceptions, and status descriptions through \texttt{SensitiveDataMasker} (redacting JWTs, \texttt{Bearer}/\texttt{Basic}, and password/secret/token/API-key fields with \texttt{[REDACTED]}). Only technical \texttt{preferred\_username} identifiers are used in telemetry (no emails/full names). Under \textbf{\texttt{ADR-017}} (\emph{Proposed}), identity stays exclusively in Keycloak; business DBs hold usernames only in \texttt{aircraft\_events.user\_id}, \texttt{sfo\_saga.principal} (plus Saga messages), \texttt{company\_maintenance\_records.\{technicians\_username, supervisor\_id\}} (and Redis copy), free text (\texttt{description}, \texttt{completion\_notes}), and business \texttt{airport\_contacts}. Erasure removes the Keycloak account (plus seed realm) and, after the 5\,min token lifetime, replaces usernames with an irreversible random pseudonym (\texttt{erased-<UUID>}), preserving event-store immutability, followed by manual free-text cleanup, \texttt{maintenance-service} restart, and DLQ inspection. Retention is 7\,d (Loki), 5\,000 traces (Jaeger memory), 2\,d (Prometheus \texttt{k3d}), 5\,min (tokens), and \emph{pending} for events/Sagas/maintenance. On Dec~27, replacing \texttt{user\_id} across 44 events rebuilt all 9 aircraft identically (reverted); the maintenance \texttt{UPDATE} affected 4 rows inside a rolled-back transaction (steps~2, 5, 6 and \texttt{sfo\_saga} untested). Automated suites cover \texttt{CentralizedLogsTest}, \texttt{SensitiveDataMaskingTest} (5/5), \texttt{TraceVolumeLimitTest}, \texttt{TracingPropagationTest}, \texttt{TracingGrpcPropagationTest}, and CI's \texttt{ObservabilityHttpTest}.
+
+\subsection{End-to-End SFO Trace Verification}
+Two complete SFO traces captured on 22~December~2026 (CI profile \texttt{test}, Jaeger~\texttt{2.13.0}, Loki~\texttt{3.6.3}) are archived in \texttt{docs/observability/traces/} (Table~\ref{tab:sfo-traces}) and verified continuously by \texttt{SfoSagaObservabilityHttpTest} in CI (skipped if \texttt{JAEGER\_QUERY\_URL}/\texttt{LOKI\_URL} is unset).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2cm} >{\raggedright\arraybackslash}p{5cm} >{\raggedright\arraybackslash}p{1.9cm} c >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Scenario} & \textbf{\texttt{traceId} / \texttt{sagaId}} & \textbf{Result} & \textbf{Spans} & \textbf{Services and Observed Duration} \\
+\midrule
+Successful SFO & \texttt{e332516608fd438b846e8742a2348969} \newline \texttt{06a31155-9e65-46e1-be24-6e9fcddcbac4} & \texttt{COMPLETED} & 23 & All 5 services (\texttt{APIgateway}, \texttt{flight}, \texttt{route}, \texttt{airport}, \texttt{aircraft}); HTTP \texttt{202} in $\sim$193.3\,ms, final projection at $\sim$440.0\,ms. \\
+\addlinespace[2pt]
+R0 curfew compensation (+30\,min) & \texttt{4bc57e17d0fe4052be529809c89af28f} \newline \texttt{db6242e3-fafd-43a0-aaf6-b75cb403e2c0} & \texttt{REJECTED} (\texttt{CURFEW}) & 19 & 5 services (\texttt{aircraft} only via sync pre-Saga \texttt{GET /api/hangar/aircraft/\{reg\}}; async T3 skipped); HTTP \texttt{202} in $\sim$65.4\,ms, final \texttt{REJECTED} projection at $\sim$199.1\,ms. \\
+\bottomrule
+\end{tabularx}
+\caption{Archived SFO Saga traces captured from the local CI environment (\texttt{docs/observability/traces/}; single-host timings).}
+\label{tab:sfo-traces}
+\end{table}
+
+% ====================================================================
+\section{Resilience and Fault Tolerance}
+
+\subsection{WP3 Resilience Stack and Dead-Letter Queues}
+All five domain services enforce a unified \textbf{Resilience4j} stack on outgoing synchronous REST and gRPC calls, paired with aligned retry/backoff/jitter and dead-letter queues on RabbitMQ consumers (\texttt{ADR-013}--\texttt{ADR-016}, issues~\#67--\#71). Each replica holds independent in-memory instances per destination and protocol (cleared on restart), totaling \textbf{11 Circuit Breakers and 11 Semaphore Bulkheads} (9 REST and 2 gRPC; Table~\ref{tab:cb-matrix}).
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{3.4cm}}
+\toprule
+\textbf{Caller Service} & \textbf{REST Instances} & \textbf{gRPC Instances} \\
+\midrule
+\texttt{flight-service} & \texttt{routeRest}, \texttt{airportRest}, \texttt{aircraftRest} & --- \\
+\texttt{airport-service} & \texttt{routeRest} & --- \\
+\texttt{route-service} & \texttt{airportRest}, \texttt{aircraftRest} & --- \\
+\texttt{aircraft-service} & \texttt{routeRest}, \texttt{flightRest} & \texttt{routeGrpc} \\
+\texttt{maintenance-service} & \texttt{aircraftRest} & \texttt{aircraftGrpc} \\
+\bottomrule
+\end{tabularx}
+\caption{Independent Resilience4j Circuit Breaker, Retry, and Bulkhead instances (\texttt{ADR-013}, \texttt{ADR-015}, \texttt{ADR-016}).}
+\label{tab:cb-matrix}
+\end{table}
+
+\paragraph{Proxy Order and Timeouts (\texttt{ADR-016}, \#69).}
+The root POM imports \texttt{resilience4j-bom:2.4.0} before \texttt{spring-cloud-dependencies} to bind explicit aspect order across all five services: \textbf{Circuit Breaker} (\texttt{100}) $\rightarrow$ \textbf{Retry} (\texttt{200}) $\rightarrow$ \textbf{Bulkhead} (\texttt{300}), asserted in \texttt{FlightCircuitBreakerTest}. Placing Bulkhead inside Retry releases permits before backoff; an open circuit skips retries and records one final outcome per completed read. All services set \texttt{aisafe.resilience.timeout=900ms} ($800 + 50(6 \bmod 4)$): \texttt{GlobalRestClientConfig} applies 900\,ms to REST connect/read (plus \texttt{connectionRequestTimeout} and disabled retries in \texttt{flight-service}'s Apache \texttt{HttpComponents}; the other four use \texttt{SimpleClientHttpRequestFactory}). gRPC stubs set a fresh 900\,ms deadline per attempt (replacing 3\,s) with \texttt{disableRetry()}. \texttt{RestTimeoutTest} verifies both Apache (\texttt{flight-service}) and \texttt{simple()} (\texttt{route-service}: prepared \texttt{HttpURLConnection} 900\,ms connect/read + 1\,600\,ms slow server). Total latency can exceed 900\,ms across connect, reads, and backoff; no separate \texttt{TimeLimiter} bean is used.
+
+\paragraph{Retry with Exponential Backoff and Jitter (\texttt{ADR-015}, \#68).}
+Spring Retry (\texttt{@EnableRetry}/\texttt{@Retryable}) and LoadBalancer retries are removed/disabled. Resilience4j \texttt{@Retry} enforces \textbf{2 total attempts} ($2 + (6 \bmod 3)$), 1\,s base, multiplier~2, and $\pm$20\% jitter (\textbf{800--1\,200\,ms}). \texttt{TransientReadFailure} limits retries to: (1)~\textbf{REST \texttt{GET}}: empty discovery (\texttt{"No instances available for ..."}), \texttt{ResourceAccessException} excluding \texttt{SSLException}/\texttt{InterruptedException}, wrapped body \texttt{SocketTimeoutException}, and HTTP~\texttt{500}/\texttt{502}/\texttt{503}/\texttt{504}; (2)~\textbf{gRPC reads}: \texttt{UNAVAILABLE} or \texttt{DEADLINE\_EXCEEDED} (empty Eureka discovery maps to \texttt{Status.UNAVAILABLE} and retries once; missing/invalid \texttt{grpc.port} fails immediately; non-contract \texttt{getRoutesByAircraft}/\texttt{findAll} delegate directly to REST). \texttt{RouteRestClientService.update} (\texttt{PATCH}), HTTP~\texttt{4xx} (incl.\ \texttt{408}/\texttt{429}), and business errors are never retried.
+
+\paragraph{Circuit Breakers (\texttt{ADR-013}, \#67).}
+With \textbf{45\%} failure-rate threshold and a \texttt{COUNT\_BASED} window of \textbf{16 calls} (\texttt{minimum-number-of-calls=16}), a circuit stays \texttt{CLOSED} at 7/16 failures (43.75\%) and opens at 8/16 (50\%). After \textbf{10\,s} in \texttt{OPEN}, \texttt{HALF\_OPEN} permits \textbf{3 probes}: 2--3 failures reopen; 0--1 close with a fresh window. Ignored exceptions: \texttt{HttpClientErrorException}, \texttt{BulkheadFullException}, \texttt{DomainException} (\texttt{flight}/\texttt{route}), and gRPC \texttt{GrpcClientError} statuses (\texttt{INVALID\_ARGUMENT}, \texttt{NOT\_FOUND}, \texttt{ALREADY\_EXISTS}, \texttt{FAILED\_PRECONDITION}, \texttt{OUT\_OF\_RANGE}, \texttt{UNAUTHENTICATED}, \texttt{PERMISSION\_DENIED}); missing aircraft (\texttt{NOT\_FOUND}) in \texttt{maintenance-service} resolves to \texttt{""} (success). Trade-offs: \texttt{408}/\texttt{429} are ignored and gRPC \texttt{CANCELLED} counts as failure.
+
+\paragraph{Bulkheads and HTTP 503 Fallback (\texttt{ADR-016}, \#69).}
+All 11 bulkheads cap concurrency at \textbf{10 calls} with \textbf{0\,ms wait} (\texttt{BulkheadFullException} ignored by Retry and CB). Accepted edge case (documented in \texttt{ADR-013}/\texttt{016}, verified in \texttt{FlightCircuitBreakerTest}): if attempt~1 gets \texttt{503}, releases its permit before backoff, and attempt~2 hits a full bulkhead, Retry propagates \texttt{BulkheadFullException} and the CB ignores the local rejection, leaving attempt~1 uncounted even though the caller receives \texttt{503}. \texttt{GlobalExceptionHandler} returns \textbf{HTTP~\texttt{503 Service Unavailable}} (\texttt{ErrorDetails}: \texttt{"A required service is temporarily unavailable."}) for \texttt{CallNotPermittedException}, \texttt{BulkheadFullException}, \texttt{ResourceAccessException} (incl.\ wrapped \texttt{SSLException}/\texttt{InterruptedException}), \texttt{TransientReadFailure}-matched errors in \texttt{handleOther} (\texttt{500}/\texttt{502}/\texttt{503}/\texttt{504}, body timeouts, missing Eureka instances), and gRPC \texttt{UNAVAILABLE}/\texttt{DEADLINE\_EXCEEDED}/\texttt{RESOURCE\_EXHAUSTED}/\texttt{INTERNAL}. Other downstream \texttt{5xx} (e.g., \texttt{501}/\texttt{505}) are neither retried nor mapped to \texttt{503}; they return \texttt{500} while still counting as circuit failures. Pre-T1 SFO failures create no flight, Saga, or command.
+
+\paragraph{RabbitMQ Listener Retries and Dead-Letter Queues (\texttt{ADR-014}, \texttt{ADR-015}, \#70).}
+Spring AMQP listeners bind \texttt{max-attempts}, \texttt{initial-interval}, and \texttt{multiplier} to \texttt{\$\{resilience4j.retry.configs.default.*\}}, giving \textbf{2 total attempts} (800--1\,200\,ms jitter via \texttt{ExponentialBackOffPolicy} + \texttt{IntervalFunction.ofRandomized}) with \texttt{default-requeue-rejected=false}. \texttt{SagaStuckRetrier} runs independently. A custom \texttt{RabbitRetryTemplateCustomizer} (\texttt{SimpleRetryPolicy}, \texttt{traverseCauses=true}) bypasses retries for \texttt{AmqpRejectAndDontRequeueException} and both \texttt{MessageConversionException} types. Business rejections (e.g., \texttt{SLOT\_REJECTED}) use the normal reply path. Exhausted/rejected messages carry a single \texttt{x-death} (\texttt{reason=rejected}, \texttt{count=1}) via durable direct exchange \texttt{sidis.dlx} into \textbf{11 durable quorum DLQs} (\texttt{<source>.dlq}, no consumers/TTL/further DLX): \textbf{7 CQRS queues} (\texttt{aircraft}, \texttt{aircraftmodel}, \texttt{airport}, \texttt{route}, \texttt{flight}, \texttt{maintenance}, \texttt{maintenancetemplate} \texttt{.sync.queue}; preserving \texttt{x-single-active-consumer} on \texttt{airport}, \texttt{route}, \texttt{flight}) and \textbf{4 SFO Saga quorum queues} (\texttt{route-service.sfo.commands}, \texttt{airport-service.sfo.commands}, \texttt{aircraft-service.sfo.commands}, \texttt{flight-service.sfo.replies}).
+
+\paragraph{Integrated Validation (\texttt{docs/sfo-resilience-validation.md}, \#71).}
+On Dec~25, 2026, \texttt{scripts/test-sfo-resilience.ps1} (Windows, Maven~\texttt{3.9.16}, JDK~25 targeting Java~21, disposable \texttt{postgres:15-alpine} and \texttt{rabbitmq:3.12-management-alpine}) passed \textbf{134/134 tests across 27 suites} (Table~\ref{tab:wp3-validation}); \textbf{75/75 selected WP3 tests} passed on Dec~26 (\texttt{ADR-016}). Separately, a clean JDK~21 checkout at commit \texttt{5845e65} (Dec~27) passed \textbf{157/157 executed tests} (0 failures, 4 skipped \texttt{MtlsAmqpTest}, which require a dedicated broker and are covered live in Section~6.2). CI runs \texttt{DeadLetterIntegrationTest} and \texttt{SfoBrokerIntegrationTest} against an isolated \texttt{rabbitmq-sfo} container. Redeclaring existing queues with changed quorum/DLX arguments triggers \texttt{PRECONDITION\_FAILED}; DLQs require manual inspection/replay.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} c c >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Module} & \textbf{Suites} & \textbf{Passed} & \textbf{Key Verified Scenarios} \\
+\midrule
+\texttt{aircraft-service} & 7 & 27 & \texttt{SfoAircraftPersistenceTest} (PostgreSQL~15, 36\,min boundary), snapshot v11, gRPC 900\,ms deadline, CB/BH/retry \\
+\texttt{airport-service} & 3 & 27 & R0 curfew windows, duplicate reserve/release, CB/retry, DLQ topology \\
+\texttt{route-service} & 3 & 12 & Concurrent validation, rollback, CB/BH/retry, DLQ topology \\
+\texttt{flight-service} & 11 & 53 & \texttt{SfoBrokerIntegrationTest}, \texttt{SfoDependencyFailureTest} (503 pre-T1), \texttt{SfoSagaMetricsTest}, \texttt{RestTimeoutTest}, \texttt{RetryPolicyTest}, \texttt{DeadLetterIntegrationTest} \\
+\texttt{maintenance-service} & 3 & 15 & gRPC 900\,ms deadline, empty discovery retry, CB/BH/retry, DLQ topology \\
+\midrule
+\textbf{Total} & \textbf{27} & \textbf{134} & \textbf{0 failures, 0 errors, 0 skipped} \\
+\bottomrule
+\end{tabularx}
+\caption{Focused SFO and WP3 validation run on December~25, 2026 (\texttt{scripts/test-sfo-resilience.ps1}).}
+\label{tab:wp3-validation}
+\end{table}
+
+\subsection{Live Failure Experiments on Kubernetes (\texttt{docs/failure-experiments.md}, \#62)}
+Fifteen live runs executed on Dec~27, 2026 (UTC) against the full Helm profile on single-host \texttt{k3d} (2~\texttt{aircraft-service} replicas, 5~\texttt{flight-service} pods incl.\ canary, 1~stateless RabbitMQ pod; runs used a local chart copy with \texttt{--address 127.0.0.1} on the RabbitMQ readiness probe, now committed in \texttt{322e73e}). Automated scripts (\texttt{failure\_experiments.py}, \texttt{test-failure-participant.sh}, \texttt{test-failure-rabbitmq.sh}; \texttt{--failures} in \texttt{run-all.sh}) ensured closed circuit breakers before injecting faults, burst 40~flight requests, verified PostgreSQL consistency across all three DBs, checked durability of the 8~Saga queues and emptiness of all 11~DLQs, and archived raw logs and 7~PNGs under \texttt{docs/observability/failures/}. \textbf{Every accepted Saga terminated with zero duplicated flights, slots, or aircraft bookings} (Table~\ref{tab:failure-summary}).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} c c >{\raggedright\arraybackslash}p{2.35cm} >{\raggedright\arraybackslash}X c}
+\toprule
+\textbf{Scenario (Fault)} & \textbf{Runs} & \textbf{In Prog.} & \textbf{Saga Outcomes} & \textbf{Observed Recovery / Resilience} & \textbf{Pass} \\
+\midrule
+1a. Kill 1 \texttt{aircraft} pod (\texttt{--force}) & 5 & 6--15 & 440/440 \texttt{COMPLETED} & 2nd pod Ready 20.7--26.8\,s; median Saga 0.12--0.34\,s (max 0.89--1.58\,s); 0/305--345 failed in 4 runs; 5/340 (1.5\%) in 1 run due to gateway HPA \texttt{4$\rightarrow$2}. & 4/5 \\
+1b. Scale \texttt{aircraft} to 0 (40\,s) & 4 & 6--11 & 211/211 \texttt{COMPLETED} & Ready 61.2--66.8\,s; all reqs OK \textbf{+20.6 / +25.3\,s} post-Ready (86.5--87.4\,s total); 59--62 retries exhausted; 17--23 cut by CB; 21--60 reads $>$15\,s. & 2/4$^\dagger$ \\
+2a. RabbitMQ \texttt{rollout restart} (F1) & 2 & 41 & 90/90 \texttt{COMPLETED} & Ready 19.2--19.7\,s; last Saga 39.6--40.8\,s; 45/45 HTTP~\texttt{202} accepted while down (5 sent during outage). & 2/2 \\
+2b. RabbitMQ pod kill (\texttt{--force}, F1) & 2 & 34--38 & 90/90 \texttt{COMPLETED} & Ready 12.8--13.1\,s; last Saga 39.0--41.4\,s; 45/45 HTTP~\texttt{202} accepted while down. & 2/2 \\
+2c. RabbitMQ scaled to 0 (100\,s, F1) & 2 & 38--42 & 44 \texttt{COMPLETED}, 46 \texttt{REJECTED} & Ready 112.8--113.9\,s; last Saga 141.3--141.6\,s; \texttt{TIMEOUT\_ROUTE\_VALIDATION} (24/13), \texttt{TIMEOUT\_SLOT\_RESERVATION} (4/5); \textbf{3 orphaned slots} in run~2. & 1/2 \\
+\bottomrule
+\end{tabularx}
+\caption{Summary of the 15 live failure-experiment runs on Dec~27, 2026 (\texttt{docs/failure-experiments.md}). $^\dagger$First 2 runs failed an initial 15\,s post-Ready script cutoff.}
+\label{tab:failure-summary}
+\end{table}
+
+\subsubsection{Experiment 1: Participant Instance Stop (\texttt{aircraft-service})}
+In mode \texttt{one} (1a), the surviving replica handled requeued messages transparently (e.g., Saga \texttt{1179ef8d-d4c7-4f69-a562-ce7b64470926}, trace \texttt{ac3bbdcd4b0fbeb1b5a099cf5dab0979}: dying listener rejected message at \texttt{21:41:22.349Z}; Saga completed at \texttt{21:41:22.946Z}), totaling 1\,635/1\,640 successful requests (\textbf{99.7\%}). The sole failed run (\texttt{21:45:13Z}) correlated with HPA scaling \texttt{api-gateway} \texttt{4$\rightarrow$2}: Traefik logged 5 \texttt{connection refused} errors to the terminating pod IPs (\texttt{participant-one-20261227T214441Z-traefik.txt}). In mode \texttt{all} (1b), pre-T1 \texttt{POST /api/v3/flights} failed fast with HTTP~\texttt{503} (median $\sim$1\,s: initial + retry + fallback) without creating Sagas, while accepted Sagas waited and completed upon return (e.g., Saga \texttt{7161e799-140f-4409-ae40-f2f40d5c4f89}, trace \texttt{346be11b5e9d5bc5d470df613a304e3b}, finished 1.8\,s post-Ready; duplicate reply ignored). All 5 \texttt{flight-service} circuit breakers opened, probed \texttt{half\_open}, and closed by \texttt{21:45:00Z} (\texttt{exp1-all-grafana-circuit-breaker.png}).
+
+\subsubsection{Experiment 2: Message Broker Restart (Variant F1)}
+In modes \texttt{restart} (2a) and \texttt{kill} (2b), all 180 requests returned \texttt{202} and completed (Prometheus Saga counters matched exactly), driven by \texttt{flight-service}'s PostgreSQL persistence and 30\,s resend job rather than broker queue survival (as the RabbitMQ pod lacks a PVC). Resent commands start a new trace (e.g., Saga \texttt{101f3e8d-e12f-43da-83b8-f3b1dee61c84}: \texttt{cbaa794bb06a...} $\rightarrow$ \texttt{7318e3b8b9b0...}; correlate via \texttt{sagaId} in Loki). In mode \texttt{outage} (2c, 100\,s), 46/90 Sagas exceeded retries and were rejected. In run~2 (\texttt{21:35:04Z}), \textbf{3 rejected Sagas left slots booked} (\texttt{b2a90518-0414-4c56-ba50-8211349c45d3}, \texttt{e1182d23-47ed-40c7-bdaa-3d78c7aef592}, \texttt{e2ccc98c-05a8-4640-9cf3-2644622368e2}): \texttt{b2a90518} exhausted attempts 2--6 in 26\,s, became \texttt{REJECTED} at \texttt{21:36:44.346Z}, and its sole \texttt{RELEASE\_SLOT} failed with \texttt{Connection refused} at \texttt{21:36:44.350Z}. Table~\ref{tab:problems-found} lists the five concrete issues uncovered.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.03}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.3cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{3.9cm}}
+\toprule
+\textbf{Discovered Problem (Unfixed)} & \textbf{Measured Effect} & \textbf{Recommended Fix} \\
+\midrule
+Single \texttt{RELEASE\_SLOT} on T2b timeout & 3 orphaned slots in 1 of 2 100\,s broker outages & Move to \texttt{COMPENSATING\_SLOT} (retried until reply) \\
+All \texttt{flight} replicas resend same Saga & Attempts 2--6 spent in 26\,s; 28 \& 18/45 rejected & Claim one replica per Saga (\texttt{FOR UPDATE SKIP LOCKED}) \\
+Gateway closes immediately on scale-down & 5 \texttt{connection refused} errors (\texttt{4$\rightarrow$2}) & Add short \texttt{preStop} sleep hook to gateway pods \\
+Gateway lacks HTTP client timeouts & 21--60 reads $>$15\,s during full \texttt{aircraft} outage & Configure connect and response timeouts \\
+Post-Ready \texttt{503} recovery tail & 20.6 and 25.3\,s after pods became Ready & Shorter Eureka cache intervals or accept as limit \\
+\bottomrule
+\end{tabularx}
+\caption{Operational defects revealed by live failure experiments (\texttt{docs/failure-experiments.md}, Sec.~6). Limits: single host, no RabbitMQ PVC, only \texttt{aircraft-service} stopped, and 900\,ms timeout not isolated live (covered by \texttt{RestTimeoutTest}).}
+\label{tab:problems-found}
+\end{table}
+
+% ====================================================================
+\section{Security}
+
+Defense-in-depth combines centralized OAuth2/OIDC and RBAC, internal mTLS/AMQPS, imperative external Secrets, RGPD telemetry masking, non-root containers, and CI secret scanning.
+
+\subsection{Authentication and Authorization}
+\textbf{Keycloak} (\texttt{quay.io/keycloak/keycloak:26.0.7}) imports realm \texttt{aisafe} (\texttt{keycloak/realm-aisafe.json}, synced to \texttt{deploy/helm/sidis/files/realm-aisafe.json}) with \texttt{accessTokenLifespan=300\,s}, \texttt{ssoSessionIdleTimeout=1800\,s}, \texttt{ssoSessionMaxLifespan=36000\,s}, self-registration and email login disabled, brute-force protection enabled, and \texttt{KC\_HOSTNAME=http://keycloak:8180} for consistent issuer validation (\texttt{http://keycloak:8180/realms/aisafe}).
+
+Public client \texttt{aisafe-web} (PKCE~\texttt{S256}, standard + direct access grants) attaches audiences for all five services. Confidential clients use OAuth2 \emph{Client Credentials} (\texttt{SERVICE} role) with least-privilege \texttt{oidc-audience-mapper} scoping: \texttt{aircraft}$\rightarrow$\{\texttt{flight}, \texttt{route}\}, \texttt{airport}$\rightarrow$\{\texttt{route}\}, \texttt{flight}$\rightarrow$\{\texttt{airport}, \texttt{route}, \texttt{aircraft}\}, \texttt{maintenance}$\rightarrow$\{\texttt{aircraft}\}, and \texttt{route}$\rightarrow$\{\texttt{airport}\}. In async SFO messaging (no JWT), \texttt{SagaMessage.principal} and \texttt{x-principal} carry the initiator's identifier (\texttt{ADR-006}). Missing/expired/bad-signature/wrong-issuer/wrong-audience JWTs return HTTP~\texttt{401}; unauthorized roles return \texttt{403} (verified by \textbf{52} \texttt{*JwtSecurityTest} tests and live \texttt{k3d} checks on Dec~27, \texttt{docs/observability/quality/security-live-check.txt}: \texttt{401} no token or tampered signature, \texttt{200} \texttt{planner} on \texttt{GET /api/hangar/aircraft}, \texttt{403} \texttt{planner} on \texttt{fuel-efficiency} and \texttt{auditor} on \texttt{POST /api/v3/flights}; \texttt{admin}/\texttt{auditor} on \texttt{fuel-efficiency} hit HTTP~\texttt{500} due to missing \texttt{range}, Section~8.2). At Spring Security level, \texttt{/actuator/\{health,info,prometheus\}} and OpenAPI paths bypass JWT (mTLS still applies on internal services).
+
+Table~\ref{tab:access-control} covers the \textbf{64 endpoints} generated in \texttt{docs/security-access-matrix.md} (20~\texttt{aircraft}, 10~\texttt{airport}, 6~\texttt{flight}, 17~\texttt{maintenance}, 11~\texttt{route}) plus the \textbf{3 versioned \texttt{GET} endpoints} added by PR~\#90 in \texttt{FlightV3Controller} (\textbf{67 implemented total}; 9 in \texttt{flight-service}). Entries marked~$^1$ accept any valid token (no \texttt{@PreAuthorize}); entries marked~$^2$ (\texttt{HangarTemporalController}) still carry four unused legacy role literals (\texttt{ATCC}, \texttt{BACKOFFICE}, \texttt{MAINTENANCE\_SUPERVISOR}, \texttt{MAINTENANCE\_TECHNICIAN}) ignored by Keycloak. Exact implemented paths include \texttt{GET /api/routes/from/\{airportIataCode\}} and singular \texttt{POST /api/maintenance/record}.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Role (Seed User)} & \textbf{Scope and Endpoint Permissions Across All Five Services (\texttt{\{reg\}}=\texttt{\{registrationNumber\}}, \texttt{\{iata\}}=\texttt{\{iataCode\}})} \\
+\midrule
+\texttt{ADMIN} (\texttt{admin}) \newline \textit{replaces \texttt{BACKOFFICE}} & All 67/67 endpoints. Sole write role on 6 endpoints: \texttt{POST /api/catalog/model}, \texttt{PATCH /api/catalog/model/\{modelName\}}, \texttt{PATCH /api/hangar/aircraft/\{reg\}}, \texttt{POST /api/airports}, \texttt{PATCH /api/airports/\{iata\}/status}, \texttt{POST /api/airports/import}. \\
+\addlinespace[2pt]
+\texttt{FLIGHT\_PLANNER} (\texttt{planner}) \newline \textit{replaces \texttt{ATCC}} & \textbf{Aircraft:} \texttt{POST}/\texttt{GET /api/hangar/aircraft}, \texttt{GET .../\{reg\}}, \texttt{.../compatible-routes}, \texttt{.../analytics/aircraft-availability}, \texttt{.../analytics/status-summary}, \texttt{GET /api/v3/aircraft/\{id\}/state?at=...}~$^2$. \textbf{Airport:} \texttt{POST .../\{iata\}/certifications}, \texttt{PATCH .../\{iata\}/details}, \texttt{GET /api/airports}, \texttt{.../\{iata\}}, \texttt{.../\{iata\}/routes}, \texttt{.../grouped}. \textbf{Flight:} \texttt{POST /api/flights/scheduled}, \texttt{GET /api/\{flights,v3/flights\}/aircraft/\{reg\}}, \texttt{POST /api/v3/flights}, \texttt{GET /api/v3/flights/sagas/\{sagaId\}}. \textbf{Maintenance:} \texttt{GET /api/maintenance/reports/\{costs,hours\}}, \texttt{.../alerts}. \textbf{Route:} \texttt{POST /api/routes}, \texttt{PATCH /api/routes/\{routeId\}}, all \texttt{GET} except \texttt{/export/\{geojson,kml\}}. \\
+\addlinespace[2pt]
+\texttt{MAINTENANCE\_ENGINEER} (\texttt{engineer}) \newline \textit{replaces \texttt{MAINTENANCE\_*}} & \textbf{Aircraft:} \texttt{GET /api/hangar/aircraft/\{reg\}}, \texttt{GET /api/v3/aircraft/\{id\}/state?at=...}~$^2$. \textbf{Maintenance:} \texttt{POST /api/maintenance/templates}, \texttt{GET .../templates/\{id\}}, \texttt{POST /api/maintenance/record}, \texttt{GET}/\texttt{PATCH .../records/\{id\}}, \texttt{PATCH .../records/\{id\}/\{status,complete\}}, \texttt{GET .../turnaround-average}, \texttt{.../ongoing}, \texttt{.../alerts}, \texttt{.../parts/\{inventory,low-stock\}}. \\
+\addlinespace[2pt]
+\texttt{AUDITOR} (\texttt{auditor}) \newline \textit{new role} & Read-only on every role-restricted \texttt{GET} (incl.\ \texttt{GET /api/v3/aircraft/\{id\}/state?at=...}~$^2$, \texttt{GET /api/v3/flights/sagas/\{sagaId\}}, and \texttt{GET /api/\{flights,v3/flights\}/aircraft/\{reg\}}). Exclusive with \texttt{ADMIN} on 11 analytics/export endpoints (10 distinct operations): \texttt{GET /api/hangar/analytics/\{fuel-efficiency, operational-hours, fuel-efficiency/aircraft, fuel-efficiency/routes\}}, \texttt{GET /api/hangar/aircraft-features}, \texttt{GET /api/hangar/view/utilization}, \texttt{GET /api/airports/busiest}, \texttt{GET /api/\{flights,v3/flights\}/reports/route-utilization}, \texttt{GET /api/routes/export/\{geojson,kml\}}. \\
+\addlinespace[2pt]
+\texttt{SERVICE} \newline (\texttt{service-account-<client>}) & \textbf{Aircraft:} \texttt{GET /api/hangar/aircraft}, \texttt{.../\{reg\}}, \texttt{.../analytics/status-summary}. \textbf{Airport:} \texttt{GET /api/airports/\{iata\}}. \textbf{Flight:} \texttt{GET /api/\{flights,v3/flights\}/aircraft/\{reg\}}. \textbf{Route:} \texttt{PATCH /api/routes/\{routeId\}}, \texttt{GET /api/routes/from/\{airportIataCode\}}, \texttt{.../\{routeId\}}, \texttt{/api/routes}. (\textbf{Maintenance:} only~$^1$ endpoints; excludes \texttt{/api/v3/aircraft/\{id\}/state}, \texttt{POST /api/v3/flights}, and \texttt{GET /api/v3/flights/sagas/\{sagaId\}}.) \\
+\addlinespace[2pt]
+Any valid token~$^1$ & \textbf{Aircraft:} \texttt{GET /api/catalog/\{modelName\}}, \texttt{.../rankings}, \texttt{GET /api/hangar/aircraft/\{reg\}/status}, \texttt{GET /api/welcome}. \textbf{Flight:} \texttt{GET /api/flights}, \texttt{GET /api/v3/flights} (also mapped with trailing slash). \textbf{Maintenance:} \texttt{GET /api/welcome}, \texttt{GET /api/maintenance/\{templates,records\}}. \\
+\bottomrule
+\end{tabularx}
+\caption{Keycloak realm \texttt{aisafe} roles and access-control matrix across all 67 implemented endpoints (64 in \texttt{docs/security-access-matrix.md} plus 3~\texttt{FlightV3Controller} \texttt{GET} endpoints; \texttt{ADR-005}, \texttt{ADR-006}).}
+\label{tab:access-control}
+\end{table}
+
+\subsection{Encryption and Secrets}
+A private CA (\texttt{pki/generate-certs.sh}, 365-day leaves) issues \textbf{PKCS12 keystores/shared truststore} (\texttt{both} role) for \texttt{api-gateway} and all five services, plus \textbf{PEM-only certs} for \texttt{rabbitmq} (\texttt{server}), \texttt{prometheus} (\texttt{both}), and \texttt{grafana} (\texttt{server}) (mode \texttt{0644} for Compose non-root; Kubernetes mounts use \texttt{defaultMode: 0440} with \texttt{fsGroup} \texttt{65534}/\texttt{472}). \texttt{ca.key} stays on the operator host and is never packaged in Kubernetes Secrets. Pods register in Eureka with \texttt{EUREKA\_INSTANCE\_PREFER\_IP\_ADDRESS=false} and \texttt{HOSTNAME=<service>} to match Service DNS SANs (Table~\ref{tab:tls-matrix}). Live \texttt{openssl s\_client} checks (Dec~27) verified TLS alert~\texttt{116} (\texttt{certificate required}) without a client cert on both \texttt{aircraft-service:8081} (plain HTTP returns \texttt{400}) and \texttt{rabbitmq:5671} (no plain \texttt{5672}), alongside \textbf{36 passing \texttt{Mtls*Test} tests}. Internal links still unencrypted: Eureka (\texttt{8761}/\texttt{8762}), Keycloak (\texttt{8180}, dev mode), PostgreSQL (\texttt{5432}), Redis/Sentinel (\texttt{6379}/\texttt{26379}), RabbitMQ UI (\texttt{15672}; plain metrics \texttt{15692} bound to \texttt{127.0.0.1}), HAProxy stats, and OTLP (\texttt{4318}/\texttt{3100}; credentials masked by \texttt{SensitiveDataMasker}, Section~4.3).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Connection} & \textbf{Protocol} & \textbf{Client Auth} & \textbf{Configuration Reference} \\
+\midrule
+Client $\rightarrow$ Ingress / HAProxy $\rightarrow$ \texttt{api-gateway} & HTTPS (\texttt{:7979}/\texttt{:7980}), TCP pass-through & None (\texttt{client-auth=none}) & Traefik \texttt{IngressRouteTCP} / HAProxy TCP mode; \texttt{application-mtls.properties} \\
+\texttt{api-gateway} $\rightarrow$ business services & HTTPS (mTLS) & Gateway cert required & \texttt{spring.cloud.gateway.server.webflux.httpclient.ssl.ssl-bundle=internal} \\
+Service $\rightarrow$ service (REST, \texttt{RestClient}) & HTTPS (mTLS) & Calling service cert (\texttt{need}) & \texttt{GlobalRestClientConfig} (\texttt{aisafe.mtls.bundle}, 900\,ms timeouts) \\
+Service $\rightarrow$ service (gRPC \texttt{:10081}, \texttt{:10131}) & gRPC over TLS / HTTP/2 (mTLS) & Required (\texttt{ClientAuth.REQUIRE}) & \texttt{GrpcServerLifecycle}, \texttt{EurekaGrpcChannelManager} (900\,ms deadline) \\
+Services $\rightarrow$ RabbitMQ (\texttt{:5671}; \texttt{:5672} off) & AMQPS (TLS~1.3/1.2) & Required (\texttt{verify\_peer}, \texttt{fail\_if\_no\_peer\_cert}) & \texttt{rabbitmq/20-tls.conf} (\texttt{listeners.tcp = none}) \\
+Prometheus $\rightarrow$ gateway \& services & HTTPS (mTLS) & \texttt{prometheus} client cert & \texttt{prometheus-pki}, \texttt{tls\_config} in \texttt{monitoring.yaml} \\
+Prometheus $\rightarrow$ RabbitMQ metrics (\texttt{:15691}) & HTTPS (mTLS) & Required (\texttt{verify\_peer}, \texttt{fail\_if\_no\_peer\_cert}) & \texttt{rabbitmq/20-tls.conf} (\texttt{prometheus.ssl.*}), \texttt{monitoring.yaml}, \texttt{prometheus.yml} \\
+Users/tests $\rightarrow$ Prometheus (\texttt{:9090}) & HTTPS & None & \texttt{--web.config.file=/etc/prometheus/web.yml}; CA verified in \texttt{lib.sh} \\
+Users $\rightarrow$ Grafana (\texttt{:3000}) $\rightarrow$ Prometheus & HTTPS & None & \texttt{GF\_SERVER\_PROTOCOL=https}, \texttt{grafana-pki}, \texttt{SSL\_CERT\_FILE=.../ca.crt} \\
+\bottomrule
+\end{tabularx}
+\caption{TLS and mTLS coverage across runtime and observability connections.}
+\label{tab:tls-matrix}
+\end{table}
+
+Credentials live outside Git (only empty keys in \texttt{.env.example}). Before \texttt{helm install}, \texttt{deploy/helm/sidis/scripts/create-secrets.sh} validates env vars, checks PEM/PKCS12 files via \texttt{keytool -list}, and applies \textbf{14 Kubernetes Secrets} imperatively (no \texttt{ca.key}; rotation steps in \texttt{deploy/README.md}): Table~\ref{tab:k8s-secrets}. Per \texttt{ADR-010}, Secrets remain base64-encoded in \texttt{etcd} without encryption at rest in local \texttt{k3d}. All Dockerfiles run as non-root \texttt{appuser:appgroup}; legacy \texttt{auth-service/} was removed on 2026-12-16 (\texttt{ADR-005}). CI executes \textbf{\texttt{gitleaks}} (historical secrets removed in PR~\#59 remain in earlier Git history and should not be reused).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.3cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Kubernetes Secret (Count)} & \textbf{Contents / Purpose} \\
+\midrule
+\texttt{pki-password} (1) & \texttt{PKI\_STORE\_PASSWORD} for Java keystores and truststore. \\
+\texttt{api-gateway-pki}, \texttt{<service>-pki} (6) & \texttt{keystore.p12} and \texttt{truststore.p12}, mounted read-only at \texttt{/pki}. \\
+\texttt{rabbitmq-pki}, \texttt{prometheus-pki}, \texttt{grafana-pki} (3) & \texttt{ca.crt} plus component PEM cert and key (no \texttt{ca.key}). \\
+\texttt{database-secret} (1) & \texttt{DB\_USERNAME}, \texttt{DB\_PASSWORD}, \texttt{POSTGRES\_PASSWORD}, \texttt{SPRING\_DATASOURCE\_USERNAME}. \\
+\texttt{rabbitmq-secret} (1) & \texttt{RABBITMQ\_USERNAME}, \texttt{RABBITMQ\_PASSWORD}, \texttt{RABBITMQ\_ERLANG\_COOKIE}. \\
+\texttt{application-secret} (1) & Keycloak admin (\texttt{KC\_BOOTSTRAP\_ADMIN\_*}), OAuth2 client secrets (\texttt{*\_SERVICE\_CLIENT\_SECRET}), seed user passwords (\texttt{AISAFE\_*\_PASSWORD}). \\
+\texttt{grafana-secret} (1) & \texttt{GF\_SECURITY\_ADMIN\_USER}, \texttt{GF\_SECURITY\_ADMIN\_PASSWORD}. \\
+\bottomrule
+\end{tabularx}
+\caption{The 14 Kubernetes Secrets provisioned outside the Helm chart by \texttt{create-secrets.sh}.}
+\label{tab:k8s-secrets}
+\end{table}
+
+% ====================================================================
+\section{Deployment, CI/CD and Governance}
+
+\subsection{Containerization and Runtime Packaging}
+The root Maven build targets Java~21 with \textbf{Spring Boot~\texttt{3.5.16}}, \textbf{Spring Cloud~\texttt{2025.0.3}}, \textbf{Resilience4j~\texttt{2.4.0}} (\texttt{resilience4j-bom} imported before Spring Cloud to support \texttt{bulkhead-aspect-order}), and \texttt{opentelemetry-logback-appender-1.0} (\texttt{2.15.0-alpha}, OTel API~\texttt{1.49.0}). For CI/CD, the repository root provides a \textbf{multi-stage \texttt{Dockerfile}} with \texttt{.dockerignore} (excluding \texttt{.git}, \texttt{.github}, \texttt{**/target}, \texttt{.env}, \texttt{pki}, \texttt{deploy}, \texttt{docs}, \texttt{*.log}): stage~1 (\texttt{maven:3.9-eclipse-temurin-21}) builds \texttt{--build-arg MODULE} with a BuildKit \texttt{.m2} cache mount (\texttt{mvn -B -ntp -pl "\$\{MODULE\}" -am package -DskipTests}); stage~2 (\texttt{eclipse-temurin:21-jre-alpine}) runs \texttt{/app/app.jar} as \texttt{appuser:appgroup} with \texttt{-Xmx256m}. Helm injects \texttt{-XX:TieredStopAtLevel=1} and \texttt{-XX:+UseSerialGC} via \texttt{JAVA\_TOOL\_OPTIONS} to cut startup time and memory footprint. Legacy per-module single-stage Dockerfiles remain for \texttt{docker compose} and local \texttt{k3d}; \texttt{auth-service/} was removed on 2026-12-16.
+
+\subsection{Kubernetes Topology and Helm Chart}
+The stack lives in \texttt{deploy/helm/sidis} (namespace \texttt{sidis}) on \textbf{k3d} (1~server, 2~agents, port \texttt{8443:443@loadbalancer}). Two profiles exist: \textbf{full (\texttt{values.yaml})} with 2~replicas per stateless business service (4~for \texttt{flight-service}), HPAs on \texttt{maintenance-service}/\texttt{api-gateway}, and 3+3 Redis/Sentinel (quorum~2); and \textbf{local (\texttt{values-local.yaml})} with 1~replica (3~for \texttt{flight-service}) and 1+1 Redis/Sentinel (quorum~1). Only \texttt{api-gateway} is exposed via Traefik \texttt{IngressRouteTCP}; \texttt{keycloak}, \texttt{discovery-node1}, \texttt{prometheus}, \texttt{grafana}, \texttt{jaeger}, and \texttt{loki} use \texttt{kubectl port-forward} (Table~\ref{tab:k8s-components}).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}p{1.65cm} >{\raggedright\arraybackslash}p{2.0cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Component} & \textbf{Kind} & \textbf{Replicas (F/L)} & \textbf{Port(s), Image, and Notes} \\
+\midrule
+\texttt{aircraft-service} & Deployment & 2 / 1 & \texttt{8081}, gRPC \texttt{10081}; \texttt{aircraft\_db}, \texttt{redis-ha-aircraft} \\
+\texttt{airport-service} & Deployment & 2 / 1 & \texttt{8091}; \texttt{airport\_db}, \texttt{redis-ha-airport} \\
+\texttt{flight-service} & Deployment & 4 / 3 & \texttt{8111}; \texttt{flight\_db}, \texttt{redis-ha-flight}; stable + canary (Sec.~7.4) \\
+\texttt{maintenance-service} & Deployment & 2--5 (HPA) / 1 & \texttt{8121}; \texttt{maintenance\_db}, \texttt{redis-ha-maintenance} \\
+\texttt{route-service} & Deployment & 2 / 1 & \texttt{8131}, gRPC \texttt{10131}; \texttt{route\_db}, \texttt{redis-ha-route} \\
+\texttt{api-gateway} & Deployment & 2--5 (HPA) / 1 & \texttt{7979} (HTTPS); JWT validation, \texttt{lb://} via Eureka \\
+\texttt{discovery-node1}, \texttt{-node2} & Deployment & 1 each & \texttt{8761}, \texttt{8762}; peer-replicated Eureka registry \\
+\texttt{keycloak} & Deployment & 1 & \texttt{8180}, mgmt \texttt{9000}; \texttt{keycloak:26.0.7}, realm \texttt{aisafe} imported \\
+\texttt{postgresql} & StatefulSet & 1 & \texttt{5432}; \texttt{postgres:15-alpine}, 5~DBs (\texttt{init.sql}), \texttt{1\,Gi} PVC \\
+\texttt{rabbitmq} & Deployment & 1 & \texttt{5671} (AMQPS), \texttt{15672}, \texttt{15691} (mTLS metrics); \texttt{rabbitmq:3.12-management-alpine}, DLQs (\texttt{ADR-014}) \\
+\texttt{redis-ha-<svc>} ($\times 5$) & StatefulSet & 3 / 1 each & \texttt{6379}; \texttt{redis:7-alpine}, \texttt{1\,Gi} PVC; primary + 2 replicas or standalone \\
+\texttt{redis-ha-<svc>-sentinel} ($\times 5$) & StatefulSet & 3 / 1 each & \texttt{26379}; monitoring and automatic primary failover \\
+\texttt{prometheus} & Deployment & 1 & \texttt{9090} (HTTPS); \texttt{prom/prometheus:v2.53.0}, \texttt{15\,s} scrape/eval, \texttt{2\,d} retention, \texttt{sidis.rules.yml} + \texttt{slo-rules.yml} \\
+\texttt{grafana} & Deployment & 1 & \texttt{3000} (HTTPS); \texttt{grafana:11.2.0}, 3~datasources, 3~provisioned dashboards (\texttt{SIDIS}) \\
+\texttt{jaeger} & Deployment & 1 & \texttt{4317}, \texttt{4318}, \texttt{16686}; \texttt{jaeger:2.13.0}, 5\,000-trace memory cap \\
+\texttt{loki} & StatefulSet & 1 & \texttt{3100}; \texttt{loki:3.6.3}, \texttt{2\,Gi} PVC, 7-day retention (\texttt{168h}) \\
+\bottomrule
+\end{tabularx}
+\caption{Workloads deployed by the \texttt{deploy/helm/sidis} Helm chart (F = \texttt{values.yaml}, L = \texttt{values-local.yaml}).}
+\label{tab:k8s-components}
+\end{table}
+
+\paragraph{ConfigMaps, Discovery, Resources, and Probes.}
+\textbf{Twelve ConfigMaps} inject config without code changes: \texttt{application-config} (profiles \texttt{docker,mtls}, Eureka, \texttt{rabbitmq:5671}, Keycloak issuer, actuator, load-balancer, OTLP endpoints, \texttt{LOGGING\_STRUCTURED\_FORMAT\_CONSOLE=ecs}), \texttt{<service>-config}, \texttt{keycloak-realm}, \texttt{postgres-init}, \texttt{rabbitmq-tls-conf}, \texttt{prometheus-config} (\texttt{web.yml}, \texttt{slo-rules.yml}, rendered via named template \texttt{sidis.prometheusYml}), \texttt{prometheus-rules} (\texttt{sidis.rules.yml}), \texttt{grafana-datasources}, \texttt{grafana-dashboard-provider}, \texttt{grafana-dashboards} (3~JSONs from \texttt{files/dashboards/}), \texttt{loki-config}, and \texttt{jaeger-config}. Checksum annotations restart workloads on change: \texttt{checksum/config} (apps, Loki, Jaeger, RabbitMQ, Prometheus), \texttt{checksum/rules} and \texttt{checksum/slo-rules} (Prometheus), and \texttt{checksum/dashboards} (Grafana). \texttt{api-gateway} sets \texttt{SPRING\_CLOUD\_GATEWAY\_SERVER\_WEBFLUX\_HTTPCLIENT\_POOL\_TYPE=DISABLED} so \texttt{kube-proxy} spreads connections across pods.
+
+Default budgets: business services/gateway \texttt{150m/256Mi} req (\texttt{1000m/512Mi} limit); \texttt{maintenance-service} \texttt{200m/384Mi} (\texttt{1000m/768Mi}); \texttt{prometheus}, \texttt{jaeger}, \texttt{loki} \texttt{100m/256Mi} (\texttt{500m/512Mi}); \texttt{grafana} \texttt{100m/128Mi} (\texttt{500m/384Mi}). Probes: \texttt{tcpSocket} on business services (mTLS \texttt{client-auth=need} blocks kubelet HTTP, so their readiness groups remain unused in Kubernetes); HTTPS \texttt{httpGet} on gateway (\texttt{/actuator/health/*}), Prometheus (\texttt{/-/ready}, \texttt{/-/healthy}), Grafana (\texttt{/api/health}); plain HTTP \texttt{httpGet} on Eureka, Jaeger (\texttt{/}:16686), Loki (\texttt{/ready}:3100); \texttt{pg\_isready}, \texttt{redis-cli ping}, \texttt{rabbitmq-diagnostics} (\texttt{--address 127.0.0.1}, since \texttt{15692} binds to loopback; commit \texttt{322e73e}), and Keycloak mgmt (\texttt{:9000/health/\{started,live,ready\}}).
+
+\subsection{Rolling Updates, Autoscaling, and Redis High Availability}
+\begin{itemize}
+    \item \textbf{Rolling updates:} \texttt{maxSurge: 25\%}, \texttt{maxUnavailable: 25\%} (zero unavailable at 2~replicas); validated under active HPA via \texttt{test-rolling-update.sh}.
+    \item \textbf{HPA:} \texttt{maintenance-service} and \texttt{api-gateway} (min~2, max~5, 60\% CPU; \texttt{scaleUp} 0\,s, \texttt{scaleDown} 120\,s). \texttt{test-hpa.sh} achieved \textbf{PASS~14 / FAIL~0}, scaling \texttt{maintenance-service} \texttt{2 $\rightarrow$ 4 $\rightarrow$ 5 $\rightarrow$ 2}.
+    \item \textbf{Redis Sentinel:} 3+3 per service (quorum~2) with \texttt{--replica-announce-ip "\$SELF\_FQDN"}, \texttt{resolve-hostnames yes}, and \texttt{announce-hostnames yes}. \texttt{test-sentinel.sh} promoted \texttt{redis-ha-aircraft-2} over \texttt{-0} in \textbf{12\,s} with \textbf{30/30} HTTP~\texttt{200} responses, data preserved, and rejoined replica.
+\end{itemize}
+
+\subsection{Canary Deployment Strategy (Variant D0)}
+\texttt{flight-service} splits into \texttt{track=stable} and \texttt{track=canary} behind one ClusterIP Service (pod-count split: \textbf{25\%/50\%} on 4~pods full; \textbf{33\%/66\%} on 3~pods local). Micrometer labels (\texttt{track}, \texttt{version}) drive \texttt{sum by (track) (rate(http\_server\_requests\_seconds\_count\{app="flight-service"\}[1m]))}. \texttt{deploy/helm/sidis/tests/test-canary.sh} saves evidence to \texttt{canary-results-<date>.txt} for both (1)~\textbf{promotion} (\texttt{latest $\rightarrow$ v2}) and (2)~\textbf{automatic rollback} (non-existent image fails readiness while keeping \texttt{track=stable} healthy).
+
+\subsection{Automated Deployment Verification Suite}
+Scripts under \texttt{deploy/helm/sidis/tests/} share \texttt{lib.sh} (credentials, port-forwards, Keycloak tokens, HTTPS \texttt{prom\_snapshot} validating \texttt{ca.crt}). \texttt{run-all.sh} executes core checks (\texttt{smoke-test.sh}, \texttt{test-replicas.sh}, \texttt{test-ingress.sh}) plus optional flags \texttt{--postman}, \texttt{--java}, \texttt{--resilience}, \texttt{--sentinel}, \texttt{--hpa}, \texttt{--rolling}, \texttt{--canary}, and \texttt{--failures} (runs Exp.~1a and Exp.~2a; \texttt{all}/\texttt{kill}/\texttt{outage} run standalone). In Postman runs on \texttt{k3d} (Dec~27), \texttt{AISafe-Global-System} \emph{Journey~3} passed 3/3 (2 Sagas started, 1 completed, 1 \texttt{CURFEW} per run), whereas \texttt{SIDIS HTTP Tests} (CI: 76 requests, 57 assertions) hit 1 transient \texttt{US103} failure (\texttt{INACTIVE}) and 3 unasserted \texttt{500}s (\texttt{US106}, \texttt{US207}, \texttt{US212}); the global collection recorded 49/342 assertion failures (mostly \texttt{OPO} in \texttt{UNDER\_MAINTENANCE} and 2 unreachable \texttt{aircraftDirectUrl} calls).
+
+\subsection{CI/CD Pipeline (GitHub Actions)}
+Two workflows live in \texttt{.github/workflows/} (\texttt{docs/ci-cd-pipelines.md}):
+\begin{itemize}
+    \item \textbf{CI (\texttt{ci.yml}):} runs on \texttt{pull\_request} to \texttt{main} (post-merge \texttt{push} trigger removed to avoid duplicate runs; PR gating blocks failing merges; label \texttt{documentation} skips \texttt{compile}+dependents while \texttt{secret-scan} still runs). Jobs/steps: \texttt{gitleaks git .} (\texttt{.gitleaks.toml}/\texttt{.gitleaksignore}); \texttt{helm-lint} (\texttt{helm lint} + \texttt{template} on \texttt{values.yaml}, plus \texttt{promtool check/test rules} via \texttt{prom/prometheus:v2.53.0} on \texttt{alerts/sidis.rules.yml} and \texttt{slo-rules.yml}); \texttt{java-tests} (fail-fast compile, \textbf{fail-fast contract generation} running \texttt{*ConsumerPactTest} \emph{before} Keycloak and the 120\,s Eureka wait, live \texttt{jaeger:2.13.0} + \texttt{loki:3.6.3} for \texttt{ObservabilityHttpTest}/\texttt{SfoSagaObservabilityHttpTest}, isolated \texttt{rabbitmq-sfo} \texttt{3.12} passing \texttt{SIDIS\_TEST\_RABBIT\_PORT} to \texttt{./mvnw verify} with a \texttt{pwsh} zero-skip check on \texttt{DeadLetterIntegrationTest} and \texttt{SfoBrokerIntegrationTest}, \texttt{HealthProbesTest} in all 5 business services, provider/contract verification inside \texttt{./mvnw verify}, and OpenAPI~3.1 export via \texttt{scripts/exportar-openapi.sh} followed by a non-blocking drift check \texttt{git diff --quiet -- docs/openapi}, uploaded with \texttt{contracts/pacts} as artifact \texttt{contratos}); and Newman/Postman (\texttt{expires\_in} in \texttt{[290,300]}; \texttt{application-test.properties} omits \texttt{/api/v3/aircraft/**} in \texttt{routes[0]}).
+    \item \textbf{CD (\texttt{cd.yml}):} triggered directly on \texttt{push} to \texttt{main} (serialized via \texttt{concurrency: sidis-cd}, using \texttt{github.sha}): (1)~\texttt{push-images} builds all 7 modules (\texttt{APIgateway} as lowercase \texttt{apigateway}) from the root multi-stage \texttt{Dockerfile} with Buildx GHA cache, pushing \texttt{<7-char SHA>} and \texttt{latest} to \texttt{ghcr.io/<owner>/<image>}; (2)~\texttt{deploy} creates an ephemeral 3-node \texttt{k3d v5.8.3} cluster, waits for Traefik \texttt{IngressRouteTCP} CRD, imports the 7 SHA-tagged images (\texttt{values-images.yaml}), materializes \texttt{.env} from GitHub Secret \texttt{ENV\_FILE} (\texttt{umask 077}, \texttt{trap} cleanup), generates certs + 14 Secrets, installs Helm \texttt{values.yaml} (\texttt{--wait --timeout 25m}), checks all rollouts, waits 60\,s for Eureka, runs \texttt{run-all.sh --postman}, dumps diagnostics on failure, and discards the cluster.
+\end{itemize}
+All CI checks --- including \texttt{promtool} and the 5 \texttt{HealthProbesTest} suites --- passed green after commit \texttt{322e73e}. After switching \texttt{cd.yml} from \texttt{workflow\_run} to \texttt{push} on \texttt{main} (since \texttt{ci.yml} runs on \texttt{pull\_request} only), \textbf{\texttt{cd.yml} passed green end-to-end on \texttt{main}} with \texttt{ENV\_FILE} configured: 7~images pushed to GHCR, ephemeral 3-node \texttt{k3d} deployment (\texttt{values.yaml}), and \texttt{run-all.sh --postman}.
+
+\paragraph{Service Catalogue.}
+A Backstage-compatible catalogue (\texttt{catalog-info.yaml} at the root plus one descriptor in each of the seven modules, requiring no running Backstage server) declares the team group (\texttt{sidis-g6-3da}), system (\texttt{aisafe}), 12~infrastructure resources, service dependencies (\texttt{route-service} cleaned of unused \texttt{flight} links), and API links (\texttt{APIgateway/openapi.yaml} including \texttt{/api/v3/aircraft/\{path\}}, \texttt{discovery-service/openapi.yaml}, gRPC \texttt{.proto} files, and committed \texttt{../docs/openapi/<service>.json} specifications).
+
+\subsection{Contract Testing with Pact (Variant D0)}
+Under Variant~D0, consumer-driven message contracts using \textbf{Pact-JVM~\texttt{4.6.17}} (\textbf{Spec~\texttt{3.0.0} / V3}) verify asynchronous SFO T3 replies, complemented by HTTP Pact contracts, \textbf{JSON Schema Draft~2020-12} (\texttt{json-schema-validator:1.5.6}), and gRPC \texttt{.proto} parity (\texttt{contracts/README.md}). Within \emph{Aircraft \& Maintenance}, only \texttt{aircraft-service} sends T3 replies (\texttt{maintenance-service} belongs only to proposed GAUM, \texttt{ADR-012}). No Pact Broker is deployed; pacts are versioned in \texttt{contracts/pacts/} (\texttt{@PactFolder("../contracts/pacts")}). All \textbf{33 contract tests} passed and regenerated pacts matched Git identically (Table~\ref{tab:contracts}).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}p{2.5cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{4.2cm}}
+\toprule
+\textbf{Type / Scope} & \textbf{Consumer $\rightarrow$ Provider} & \textbf{Verified Interactions / Artifact} & \textbf{Test Classes} \\
+\midrule
+Pact V3 (Async T3) & \texttt{flight} $\rightarrow$ \texttt{aircraft} & \texttt{AIRCRAFT\_RESERVED} (empty payload), \texttt{AIRCRAFT\_REJECTED} (\texttt{AIRCRAFT\_UNAVAILABLE}, \texttt{TURNAROUND}); UUID regex, int \texttt{flightId}, numeric \texttt{occurredAt} (\texttt{flight-service-aircraft-service.json}). & \texttt{SfoRepliesConsumerPactTest}, \texttt{SfoRepliesProviderPactTest} \\
+\addlinespace[1.5pt]
+JSON Schema (T3) & \texttt{flight} $\leftrightarrow$ \texttt{aircraft} & \texttt{command.schema.json} (\texttt{aircraft.reserve}) and \texttt{reply.schema.json} with negative cases (missing \texttt{sagaId}, string \texttt{flightId}, missing \texttt{reason}). & \texttt{SfoT3ConsumerContractTest}, \texttt{SfoT3ProviderContractTest} \\
+\addlinespace[1.5pt]
+Pact V3 (HTTP) & \texttt{flight} $\rightarrow$ \texttt{airport} & \texttt{GET /api/airports/OPO} (\emph{airport OPO is operational}): \texttt{200} with \texttt{iataCode}, \texttt{status}. & \texttt{AirportsAndRoutesConsumerPactTest}, \texttt{AirportProviderPactTest} \\
+\addlinespace[1.5pt]
+Pact V3 (HTTP) & \texttt{flight} $\rightarrow$ \texttt{route} & \texttt{GET /api/routes/10} and \texttt{PATCH /api/routes/10} (\emph{route 10 is active}). & \texttt{AirportsAndRoutesConsumerPactTest}, \texttt{RouteProviderPactTest} \\
+\addlinespace[1.5pt]
+JSON Schema (HTTP) & \texttt{flight} $\rightarrow$ \texttt{aircraft} & Pre-T1 \texttt{GET /api/hangar/aircraft/\{reg\}} (\texttt{contracts/http/aircraft.schema.json}). & \texttt{HttpConsumerContractTest}, \texttt{AircraftHttpProviderContractTest} \\
+\addlinespace[1.5pt]
+gRPC (\texttt{.proto}) & \texttt{maint.}$\rightarrow$\texttt{aircraft}; \texttt{aircraft}$\rightarrow$\texttt{route} & Comment/whitespace-normalized parity of \texttt{aircraft.proto} and \texttt{route.proto}. & \texttt{ProtoContractTest}, \texttt{*GrpcServerContractTest}, \texttt{*GrpcAdapterTest} \\
+\bottomrule
+\end{tabularx}
+\caption{Contract testing coverage across async SFO T3 replies, HTTP, and gRPC (\texttt{contracts/}).}
+\label{tab:contracts}
+\end{table}
+
+Provider tests reuse real converters (\texttt{RabbitMQConfig.jsonMessageConverter()}) or \texttt{Spring6MockMvcTestTarget} with mocked collaborators (consumer T3 test overrides \texttt{sagaId}/\texttt{flightId} on the fixture to match the active Saga). Because \texttt{stable} and \texttt{canary} \texttt{flight-service} pods share \texttt{flight-service.sfo.replies} (\texttt{deploy/docs/deployment.md}), Canary evolution requires: (1)~optional additions only (no removals/renames/type changes); (2)~\texttt{schemaVersion=1} until dual-version consumers deploy first; and (3)~green CI contract tests prior to release (complementing, not replacing, runtime Canary checks).
+
+% ====================================================================
+\section{Quality Evaluation (ISO/IEC 25010)}
+
+Under Variant~\textbf{Q2}, this evaluation mirrors the 13 six-part quality attribute scenarios in \texttt{docs/quality-evaluation-iso25010.md}: mandatory \textbf{Reliability} (R1--R4) and \textbf{Compatibility} (C1--C3), plus \textbf{Security} (S1--S3) and \textbf{Performance efficiency} (P1--P3), complemented by \textbf{Maintainability} observations. All live runs executed on Dec~27, 2026 on single-host \texttt{k3d} (using a local \texttt{--address 127.0.0.1} RabbitMQ probe fix, now committed in \texttt{322e73e}); unit/integration baseline reflects commit \texttt{5845e65} (157/0/4 skipped \texttt{MtlsAmqpTest}), with full CI green post-\texttt{322e73e}.
+
+\subsection{Reliability (Availability) --- Scenarios R1--R4}
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.2cm} >{\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.35cm}}
+\toprule
+\textbf{ID} & \textbf{Scenario \& Requirement} & \textbf{Measured Evidence} & \textbf{Result} \\
+\midrule
+\textbf{R1} & Kill 1 \texttt{aircraft-service} pod; $\le$1\% failed reqs, all Sagas end. & 440/440 \texttt{COMPLETED}; 0\% failed in 4 runs, 1.5\% (5/340) in 1 run due to gateway HPA \texttt{4$\rightarrow$2} (99.7\% of 1\,640 reqs). & Met (4/5 runs) \\
+\textbf{R2} & RabbitMQ restart/kill (F1); $\ge$10 in-progress Sagas end, no duplicates. & 180/180 \texttt{SCHEDULED}, 0 duplicates; last Saga 39--41\,s post-fault (resend via PostgreSQL). & \textbf{Met} (4/4 runs) \\
+\textbf{R3} & RabbitMQ down 100\,s; rejected Sagas leave no booking. & 90/90 Sagas ended (44 \texttt{COMPLETED}, 46 \texttt{REJECTED}), \textbf{3 orphaned slots} in run~2. & \textbf{Not met} (1/2 runs) \\
+\textbf{R4} & All \texttt{aircraft-service} pods down 40\,s; recover $\le$120\,s post-Ready. & 211/211 \texttt{COMPLETED}; normal service +20.6 / +25.3\,s post-Ready (87\,s total); CB opened/closed cleanly. & \textbf{Met} (2/2 meas.) \\
+Infra & HPA, Sentinel failover, Canary, WP3 DLQs/alerts, CD. & HPA \texttt{PASS~14/0}; Sentinel 12\,s (\texttt{30/30}); Canary rollback; 134/134 WP3; 3 alerts fired live; \texttt{promtool}, \texttt{HealthProbesTest} \& \texttt{cd.yml} green. & Validated (TCP probes only) \\
+\bottomrule
+\end{tabularx}
+\caption{ISO/IEC~25010 Reliability (availability, fault tolerance, recoverability) scenarios (\texttt{docs/quality-evaluation-iso25010.md}).}
+\label{tab:iso-reliability}
+\end{table}
+
+\subsection{Compatibility (Interoperability) --- Scenarios C1--C3}
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.8cm} >{\raggedright\arraybackslash}p{5cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{1.5cm}}
+\toprule
+\textbf{ID} & \textbf{Scenario \& Requirement} & \textbf{Measured Evidence} & \textbf{Result} \\
+\midrule
+\textbf{C1} & Change message/API/\texttt{.proto} under contract; both sides pass. & \textbf{33/33 contract tests} pass; regenerated Pact~V3 JSONs match committed \texttt{contracts/pacts/}; single-trace HTTP/AMQP live. & \textbf{Met} \\
+\textbf{C2} & v2 clients remain compatible alongside \texttt{flight-service} v3 (A2). & \textbf{3/3} in \texttt{FlightApiVersioningTest}; RFC~9745/8594 headers announce 2027-07-01 sunset; OpenAPI~3.1 committed (CI drift check). & \textbf{Met} \\
+\textbf{C3} & Uncontracted call: \texttt{GET /api/hangar/analytics/fuel-efficiency}. & Returns \textbf{HTTP~\texttt{500}} even on initial data (\texttt{FlightClientDTO.range() is null}; \texttt{flight-service} omits \texttt{range}). & \textbf{Not met} \\
+Extra & OIDC, gRPC/REST/AMQPS, W3C \texttt{traceparent}, upcaster, Helm profiles. & Single Keycloak issuer; mTLS everywhere listed in Table~\ref{tab:tls-matrix}; \texttt{ObservabilityHttpTest}; lazy v1 upcasting; \texttt{values.yaml}/\texttt{-local.yaml}. & Validated \\
+\bottomrule
+\end{tabularx}
+\caption{ISO/IEC~25010 Compatibility (interoperability, co-existence) scenarios (\texttt{docs/quality-evaluation-iso25010.md}).}
+\label{tab:iso-compatibility}
+\end{table}
+
+\subsection{Security (S1--S3), Performance Efficiency (P1--P3), and Maintainability}
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.2cm} >{\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.35cm}}
+\toprule
+\textbf{ID} & \textbf{Scenario \& Requirement} & \textbf{Measured Evidence} & \textbf{Result} \\
+\midrule
+\textbf{S1} & Missing/tampered token or wrong role $\rightarrow$ \texttt{401}/\texttt{403}. & 4/4 live checks (\texttt{security-live-check.txt}); \textbf{52} passing \texttt{*JwtSecurityTest} tests. & \textbf{Met} \\
+\textbf{S2} & Client without CA cert refused by mTLS handshake. & TLS alert~\texttt{116} on \texttt{aircraft:8081} and \texttt{rabbitmq:5671}; no plain \texttt{5672}; \textbf{36} \texttt{Mtls*Test} passed. & \textbf{Met} \\
+\textbf{S3} & Credentials redacted before trace/log export (RGPD). & \textbf{5/5} \texttt{SensitiveDataMaskingTest}; \texttt{ObservabilityHttpTest}; erasure design in \texttt{ADR-017}. & \textbf{Met} \\
+\textbf{P1} & Normal load (6 flights, 10~threads/120\,s): $\ge$99\% avail., $\ge$95\% $\le$500\,ms. & 7/7 services OK in both runs (14:55 and 22:11~UTC; 100.00\% avail., 95.32\%--100.00\% $\le$500\,ms; Table~\ref{tab:slo-results}). & \textbf{Met} \\
+\textbf{P2} & Same load with \textbf{1\,836 flights} created by failure tests. & 100.00\% avail., \textbf{0.00\%} on \texttt{flight-service} and \textbf{78.73\%} on gateway ($\sim$320\,kB unpaginated v2 list; HPA \texttt{2$\rightarrow$5} did not help). & \textbf{Not met} \\
+\textbf{P3} & Unresponsive dependency stops attempt at 900\,ms. & \textbf{3/3} \texttt{RestTimeoutTest} (Apache + \texttt{simple()}); gateway has no timeout ($>$15\,s reads in Exp.~1b). & \textbf{Met} (in tests) \\
+\bottomrule
+\end{tabularx}
+\caption{Security and Performance efficiency scenarios (\texttt{docs/quality-evaluation-iso25010.md}).}
+\label{tab:iso-sec-perf}
+\end{table}
+
+\noindent\textbf{Maintainability.} Modular 12-ConfigMap Helm chart with checksum rollouts, single-source dashboards/alert rules (shared by Compose and Helm, validated by \texttt{promtool} in CI), \texttt{docs/adr/} index (16~ADRs + template), Backstage service catalogue, committed OpenAPI~3.1 specs, automated \texttt{run-all.sh --failures}, and \texttt{test-sfo-resilience.ps1}. Remaining debt: duplicated \texttt{tracing/} (6 modules) and \texttt{HealthProbesTest} (5 modules), \texttt{2.15.0-alpha} Logback appender, missing \texttt{sagaId} MDC in orchestrator, and \texttt{pwsh} CI step / Windows \texttt{ps1} script (Section~9).
+
+\subsection{Summary Assessment and Trade-offs}
+Key architectural trade-offs: \emph{availability over immediate response} (\texttt{202} accepted with broker down, $\sim$40\,s recovery latency); \emph{correctness over availability} (pre-T1 \texttt{503} refuses scheduling without route/aircraft data, \texttt{ADR-016}); and \emph{security over simplicity} (mTLS blocks kubelet HTTP readiness probes on business services).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.1cm} >{\raggedright\arraybackslash}p{2.0cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Characteristic} & \textbf{Rating} & \textbf{Primary Validated Strength} & \textbf{Key Remaining Gap} \\
+\midrule
+Reliability (avail.) \textbf{[Q2]} & Good (1 defect) & 0 lost Sagas in 15 runs (R1, R2, R4), HPA (\texttt{14/0}), Sentinel (12\,s), Canary, WP3 + 3 live alerts + \texttt{promtool} CI & \textbf{R3:} 3 orphaned slots in 100\,s outage; no RabbitMQ/Prometheus PV \\
+Compatibility (interop.) \textbf{[Q2]} & Good w/ contracts & C1 (33/33 Pact/Schema/\texttt{.proto}), C2 (v2/v3 A2), OpenAPI~3.1, OIDC, W3C \texttt{traceparent}, upcaster & \textbf{C3:} \texttt{fuel-efficiency} HTTP~\texttt{500} (no contract); OpenAPI error/type annotations \\
+Security & Good (covered) & S1 (4/4 live + 52 tests), S2 (TLS alert~116 + 36 tests), S3 (5/5), \texttt{gitleaks}, \texttt{ADR-017} & Plaintext infra/OTLP, base64 \texttt{etcd} Secrets, manual CA/erasure, git history \\
+Performance eff. & Good (small data) & P1 (7/7 OK, initial data), P3 (3/3 \texttt{RestTimeoutTest}, 900\,ms) & \textbf{P2:} \texttt{flight-service} \texttt{0.00\%} at 1\,836 flights; gateway missing timeout \\
+\bottomrule
+\end{tabularx}
+\caption{Summary ISO/IEC~25010 quality assessment for Group~6 (\texttt{docs/quality-evaluation-iso25010.md}).}
+\label{tab:iso-summary}
+\end{table}
+
+% ====================================================================
+\section{Known Limitations and Improvements}
+
+Table~\ref{tab:limitations} consolidates current academic-scope limitations, operational impacts, and recommended hardening steps.
+
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{3.4pt}
+\renewcommand{\arraystretch}{1.05}
+\setlength{\LTcapwidth}{\textwidth}
+\begin{xltabular}{\textwidth}{>{\raggedright\arraybackslash\hsize=1.14\hsize}X >{\raggedright\arraybackslash\hsize=0.94\hsize}X >{\raggedright\arraybackslash\hsize=0.92\hsize}X}
+\caption{Known system limitations, operational impacts, and recommended improvements.}
+\label{tab:limitations} \\
+\toprule
+\textbf{Area \& Current Limitation} & \textbf{Operational Impact} & \textbf{Potential Improvement} \\
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l}{\scriptsize\textit{Table~\ref{tab:limitations} (continued)}} \\
+\toprule
+\textbf{Area \& Current Limitation} & \textbf{Operational Impact} & \textbf{Potential Improvement} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r@{}}{\scriptsize\textit{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+
+\multicolumn{3}{@{}l}{\textbf{Deployment, Availability, Gateway \& Performance}} \\*[2pt]
+Single-replica infra (\texttt{postgresql}, \texttt{keycloak}, \texttt{rabbitmq}, \texttt{prometheus}, \texttt{grafana}, \texttt{jaeger}, \texttt{loki}); no PV on RabbitMQ/Prometheus/Jaeger (3 Grafana dashboards are ConfigMap-provisioned; UI edits lost). & Single points of failure; RabbitMQ restarts start empty (recovery relies on resend); Prometheus loses history on rule-change restarts; Jaeger loses 5\,000-trace cache. & Cluster PostgreSQL, RabbitMQ (quorum + PVC), Keycloak; add PVs for Prometheus/Jaeger. \\
+\addlinespace[2.5pt]
+Gateway shutdown \& timeouts (\texttt{\#62}): no \texttt{preStop} grace period; no HTTP client connect/response timeout; 20.6--25.3\,s post-Ready \texttt{503} tail. & 5 \texttt{connection refused} errors during HPA \texttt{4$\rightarrow$2}; 21--60 reads $>$15\,s in Exp.~1b; transient \texttt{503} window. & Add short \texttt{preStop} sleep, configure WebFlux client timeouts, and tune Eureka refresh intervals. \\
+\addlinespace[2.5pt]
+Single-host \texttt{k3d} cluster and legacy Compose drift (Redis \texttt{cluster-enabled no}, no \texttt{restart: on-failure}, independent RabbitMQ nodes; 400\,M limit). & Host failure downs all replicas; Compose CQRS read side fails without manual alignment; 5-PC deployment unmeasured. & Multi-node Kubernetes with pod anti-affinity; align Compose to Redis Sentinel and add \texttt{restart: on-failure}. \\
+\addlinespace[2.5pt]
+Performance \& API v3 (\textbf{P2}): unpaginated \texttt{GET /api/flights} returns $\sim$320\,kB ($\sim$0.5\,s idle) at 1\,836 flights; \texttt{FlightV3Controller} paginates in memory over \texttt{findAll()} (\texttt{limit} typed as \texttt{String}; \texttt{@MockBean} in test). & \texttt{0.00\%} $\le$500\,ms on \texttt{flight-service} and \texttt{78.73\%} on gateway under P2; HPA \texttt{2$\rightarrow$5} does not help. & Push cursor paging to SQL/Redis, migrate clients to v3, type \texttt{limit} as \texttt{int} with \texttt{@MockitoBean}. \\
+\addlinespace[2.5pt]
+CI/CD, Postman \& contracts: \texttt{ci.yml} runs on \texttt{pull\_request} only while \texttt{cd.yml} builds with \texttt{-DskipTests} on \texttt{push} to \texttt{main}; \texttt{helm-lint} checks \texttt{values.yaml} only; OpenAPI drift check warns only; no Pact Broker; \texttt{fuel-efficiency} (\textbf{C3}) has no contract and returns \texttt{500} (\texttt{range} null); Postman CI has 3 unasserted \texttt{500}s (\texttt{US106}, \texttt{US207}, \texttt{US212}) and 1 transient \texttt{US103} failure (49 fails in global collection). & Concurrent PR merges can bypass \texttt{java-tests} on the combined commit (only \texttt{run-all.sh --postman} checks it in CD); stale OpenAPI commits do not fail CI; broken \texttt{fuel-efficiency} report. & Require up-to-date branches before merge, lint \texttt{values-local.yaml}, send/read \texttt{range} + contract \texttt{fuel-efficiency}, fix Postman URLs/methods before adding assertions, investigate \texttt{US103}. \\
+\addlinespace[2.5pt]
+OpenAPI 3.1, catalogue \& packaging debt: specs omit error codes, show \texttt{200} on \texttt{POST /api/v3/flights}, non-nullable \texttt{nextCursor}, trailing-slash duplicates, \texttt{requestBody} on \texttt{GET /api/hangar/aircraft-features}, \texttt{application/json} on \texttt{/api/airports/import}; \texttt{APIgateway/\allowbreak openapi.yaml} \texttt{get}-only stubs; \texttt{aircraft-service/\allowbreak catalog-info.yaml} legacy desc.; \texttt{application-test.properties} omits \texttt{/api/v3/aircraft/**}; 4 legacy role literals in \texttt{HangarTemporalController}; \texttt{pwsh} CI check / Windows \texttt{ps1} script. & Generated docs under-specify runtime codes/types; \texttt{test} profile cannot route \texttt{/api/v3/aircraft/**}. & Annotate OpenAPI responses/schemas, clean catalogue description, sync \texttt{routes[0]}, drop legacy role literals, reuse root \texttt{Dockerfile} locally. \\
+
+\addlinespace[5pt]
+\multicolumn{3}{@{}l}{\textbf{Event Sourcing, Sagas \& Resilience}} \\*[2pt]
+SFO orchestrator defects (\texttt{ADR-007}, \textbf{R3}): single \texttt{RELEASE\_SLOT} on T2b timeout; every \texttt{flight} replica runs retry job concurrently; \texttt{sfo\_saga.\allowbreak aircraft\_registration} limited to 10~chars. & 3 orphaned slots in 100\,s outage; 5 attempts spent in 26\,s; HTTP~\texttt{500} scheduling aircraft with $>$10-char reg. & Transition to \texttt{COMPENSATING\_SLOT} on timeout, lock rows per replica (\texttt{SKIP LOCKED}), enforce 10-char validation (\texttt{400}) or widen column. \\
+\addlinespace[2.5pt]
+\texttt{AfterCommitRabbitMqPublisher} (no Transactional Outbox); post-commit broker errors in \texttt{SfoAircraftListener} log outside \texttt{sagaId} MDC; GAUM (\texttt{ADR-012}) design-only; T3 ignores future maintenance windows. & Crash right after commit drops outbound messages; unscheduled maintenance choreography unimplemented. & Add DB transactional outbox + async relay; implement GAUM if required beyond design scope. \\
+\addlinespace[2.5pt]
+Event Store \& Resilience4j debt: broad integrity catch (typo ``Optimal concurrency''), extra \texttt{load()} in \texttt{saveSnapshot}, \texttt{LocalDateTime} w/o UTC in \texttt{loadAt}, bare \texttt{ObjectMapper}; \texttt{503$\rightarrow$BulkheadFullException} uncounted failure; untuned bulkhead (10); \texttt{PATCH} unretried; \texttt{simple()} client outside \texttt{flight}; \texttt{408}/\texttt{429} ignored, gRPC \texttt{CANCELLED} counted; manual DLQ replay. & Unrelated errors map to \texttt{409}; timezone drift; transient \texttt{503}+saturation omits CB count; DLQs do not auto-repair Redis. & Match unique constraint explicitly, use UTC \texttt{Instant}, tune bulkheads under load, add DLQ replay runbooks. \\
+
+\addlinespace[5pt]
+\multicolumn{3}{@{}l}{\textbf{Security, RGPD \& Observability}} \\*[2pt]
+Unencrypted internal traffic on Eureka, Keycloak (dev), PostgreSQL, Redis/Sentinel, RabbitMQ UI, HAProxy stats, and OTLP (\texttt{4318}/\texttt{3100}); base64 Secrets in \texttt{etcd} (\texttt{ADR-010}); manual 365-day CA; pre-PR~\#59 secrets in Git history. & Eavesdropping exposes infra/non-credential logs; cluster Secret readers see credentials; manual rotation overhead. & Enable TLS on remaining infra/OTLP, \texttt{etcd} encryption, \texttt{NetworkPolicy}, \texttt{cert-manager}, rotate/purge old Git credentials. \\
+\addlinespace[2.5pt]
+RGPD (\texttt{ADR-017}): manual erasure procedure; no retention period for events, Sagas, or maintenance; steps~2, 5, 6 and \texttt{sfo\_saga} \texttt{UPDATE} untested; no encrypted backups. & Compliance relies on manual operator action and future retention policy. & Define retention per table, automate pseudonymization, consider Keycloak \texttt{sub} instead of username. \\
+\addlinespace[2.5pt]
+Observability debt: no Alertmanager; \texttt{tcpSocket} probes ignore business-service readiness; Grafana \texttt{SSL\_CERT\_FILE} overrides system trust; 6 duplicated \texttt{tracing/} and 5 \texttt{HealthProbesTest} copies; \texttt{2.15.0-alpha} appender; orchestrator omits \texttt{sagaId} MDC; \texttt{discovery-service} retains \texttt{100ms,500ms,1s}; C4 Level~2 PNG pending regeneration from updated \texttt{.puml}; \texttt{failure\_experiments.py} skips gateway cert check; \texttt{application} vs.\ \texttt{job} label split. & Alerts do not notify externally; pods w/o DB/broker still get traffic; Eureka percentiles capped at 1\,s; duplicated maintenance overhead. & Add Alertmanager, add unencrypted management port for readiness, create shared observability starter, regenerate C4 Level~2 PNG, verify gateway cert in scripts. \\
+\end{xltabular}
+\endgroup
+
+\paragraph{Prioritized Improvement Roadmap.}
+(1)~\textbf{Fuel report (\textbf{C3}):} send or read \texttt{range} and add a contract test for \texttt{fuel-efficiency}; (2)~\textbf{Messaging durability and R3:} resend \texttt{RELEASE\_SLOT} via \texttt{COMPENSATING\_SLOT}, claim one replica per Saga (\texttt{SKIP LOCKED}), widen/validate registration length, add RabbitMQ PVC, and adopt a Transactional Outbox; (3)~\textbf{Performance and gateway safety:} push cursor paging to SQL/Redis (\textbf{P2}) and add gateway HTTP timeouts + \texttt{preStop} sleep (\textbf{R1}/\textbf{P3}); and (4)~\textbf{Zero-trust, RGPD, and maintainability:} infra/OTLP TLS, \texttt{etcd} encryption, \texttt{cert-manager}, Alertmanager, management readiness port, RGPD retention policy (\texttt{ADR-017}), shared observability starter, and OpenAPI~3.1 annotations.
+
+% ====================================================================
+\appendix
+\section{Architecture Decision Records}
+Table~\ref{tab:adr-index} indexes the \textbf{16 ADRs} (\texttt{ADR-003}--\texttt{ADR-018}; \texttt{docs/adr/README.md} provides the full index and template; \texttt{ADR-001}/\texttt{002} do not exist). \texttt{ADR-018} carried number \texttt{015} until Dec~27, 2026; \texttt{ADR-008} was corrected to port \texttt{10131} (from \texttt{10084}).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.03}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.85cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}p{3.7cm}}
+\toprule
+\textbf{ADR} & \textbf{File} & \textbf{Author} & \textbf{Status} \\
+\midrule
+003 & \texttt{ADR-003-shared-postgres-event-store.md} & Lucas Santos & Accepted \\
+004 & \texttt{ADR-004-event-sourcing-and-upcasting.md} & Lucas Santos & Accepted \\
+005 & \texttt{ADR-005-keycloak-replaces-auth-service.md} & Martim Ferreira & Accepted \\
+006 & \texttt{ADR-006-user-token-vs-service-token.md} & Martim Ferreira & Accepted \\
+007 & \texttt{ADR-007-sfo-orchestrated-saga.md} & Gustavo Abrantes & Implemented (\texttt{\#51--65}) \\
+008 & \texttt{ADR-008-grpc-internal-communication.md} & Lucas Santos & Accepted (port \texttt{10131}) \\
+009 & \texttt{ADR-009-mtls-in-application-vs-service-mesh.md} & Martim Ferreira & Accepted \\
+010 & \texttt{ADR-010-kubernetes-secrets-vs-vault.md} & Martim Ferreira & Accepted \\
+011 & \texttt{ADR-011-loki-jaeger-vs-elk-zipkin.md} & Martim Ferreira & Accepted \\
+012 & \texttt{ADR-012-gaum-choreographed-saga.md} & Gustavo Abrantes & Proposed (design only) \\
+013 & \texttt{ADR-013-circuit-breakers.md} & Gustavo Abrantes & Implemented \\
+014 & \texttt{ADR-014-rabbitmq-dead-letters.md} & Gustavo Abrantes & Implemented \\
+015 & \texttt{ADR-015-retry-backoff-jitter.md} & Gustavo Abrantes & Implemented \\
+016 & \texttt{ADR-016-timeout-bulkhead-fallback.md} & Gustavo Abrantes & Implemented \\
+017 & \texttt{ADR-017-rgpd-erasure-and-immutable-events.md} & Martim Ferreira & Proposed (\texttt{\#62}) \\
+018 & \texttt{ADR-018-metrics-dashboards-and-alerts-as-code.md} & Martim Ferreira & Accepted (ex-\texttt{015}, \texttt{\#61}) \\
+\bottomrule
+\end{tabularx}
+\caption{Architecture Decision Records in \texttt{docs/architecture/decisions/} (\texttt{ADR-003}--\texttt{ADR-018}).}
+\label{tab:adr-index}
+\end{table}
+
+\section{OpenAPI Specifications}
+All five services depend on \texttt{springdoc-openapi-starter-webmvc-ui~\textbf{2.8.9}} (upgraded from \texttt{2.6.0} in \texttt{aircraft}, \texttt{airport}, \texttt{maintenance}; added to \texttt{flight} and \texttt{route} to fix HTTP~\texttt{500} on \texttt{/api/docs}). Generated specifications (\textbf{OpenAPI~3.1.0}, 66~REST operations plus 1~MVC view \texttt{/api/hangar/view/utilization} = 67~endpoints) are committed directly under \texttt{docs/openapi/<service>.json} via \texttt{scripts/exportar-openapi.sh} (normalizing \texttt{info.version: 1.0.0}, \texttt{servers: https://localhost:8443}, and \texttt{bearerAuth} JWT security) and drift-checked non-blockingly in CI (also packaged in artifact \texttt{contratos}; Table~\ref{tab:openapi-specs}).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.9cm} c >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{4.3cm}}
+\toprule
+\textbf{Service} & \textbf{Port} & \textbf{Markdown Spec \& Committed OpenAPI~3.1 File} & \textbf{Docs Path \& Gateway Prefix(es)} \\
+\midrule
+\texttt{aircraft-service} & \texttt{8081} & \texttt{aircraft-service/docs/api-specification.md}; \texttt{docs/openapi/aircraft-service.json} & \texttt{/api/docs}, \texttt{/api/swagger-ui}; \texttt{/api/\{hangar,catalog\}/**}, \texttt{/api/v3/aircraft/**} \\
+\texttt{airport-service} & \texttt{8091} & \texttt{airport-service/docs/api-specification.md}; \texttt{docs/openapi/airport-service.json} & \texttt{/api/docs}; \texttt{/api/airports/**} \\
+\texttt{flight-service} & \texttt{8111} & \texttt{flight-service/docs/api-specification.md}; \texttt{docs/openapi/flight-service.json} & \texttt{/api/docs}, \texttt{/api/swagger-ui}; \texttt{/api/\{flights,v3/flights\}/**} \\
+\texttt{maintenance-service} & \texttt{8121} & \texttt{maintenance-service/docs/api-specification.md}; \texttt{docs/openapi/maintenance-service.json} & \texttt{/api/docs}, \texttt{/api/swagger-ui}; \texttt{/api/maintenance/**} \\
+\texttt{route-service} & \texttt{8131} & \texttt{route-service/docs/api-specification.md}; \texttt{docs/openapi/route-service.json} & \texttt{/api/docs}, \texttt{/api/swagger-ui}; \texttt{/api/routes/**} \\
+\bottomrule
+\end{tabularx}
+\caption{Service API specifications, committed OpenAPI~3.1 JSON paths, and gateway routing prefixes (see \texttt{APIgateway/docs/routing-and-security.md} and \texttt{docs/security-access-matrix.md}).}
+\label{tab:openapi-specs}
+\end{table}
+
+\noindent\textbf{API v2 vs.\ v3, Variant~A2, and Deprecation Plan (\texttt{flight-service/docs/api-deprecation.md}).}
+Only \texttt{flight-service} evolves its collection endpoint to v3; the remaining four domain services retain v2 (with \texttt{aircraft-service} additionally exposing \texttt{/api/v3/aircraft/\{id\}/state}). On \texttt{flight-service}, \texttt{FlightV3Controller} exposes \texttt{GET /api/v3/flights?limit=20\&cursor=<opaque>} returning \texttt{\{"items": [...], "nextCursor": "..."\}} (\texttt{limit}~1--100, default~20; items sorted by \texttt{flightId}; opaque Base64URL cursor; \texttt{nextCursor: null} on final page; HTTP~\texttt{400} on invalid parameters), alongside unchanged bodies on \texttt{GET /api/v3/flights/aircraft/\{reg\}} and \texttt{/api/v3/flights/reports/route-utilization} (and \texttt{POST /api/v3/flights} in \texttt{SfoSagaController}).
+
+\texttt{FlightController} (\texttt{/api/flights}) is marked \texttt{@Deprecated}, and \texttt{ApiV2DeprecationFilter} (\texttt{HIGHEST\_PRECEDENCE}; bypassed by gateway \texttt{401} responses) adds \texttt{Deprecation: @1798761600} (RFC~9745), \texttt{Sunset: Thu, 01 Jul 2027 00:00:00 GMT} (RFC~8594), and \texttt{Link: </api/v3/flights>; rel="successor-version"} to every v2 response (configurable via \texttt{sidis.api.v2.\{deprecation,sunset\}}). Migration milestones: official deprecation \textbf{2027-01-01}; migrate known consumers (\texttt{FlightRestClientService}, Postman, E2E) by \textbf{2027-04-01}; traffic check and owner warnings \textbf{2027-06-01} via \texttt{sum by (uri, method) (increase(http\_server\_requests\_seconds\_count\{uri=\textasciitilde"/api/flights.*"\}[7d]))}; sunset \textbf{2027-07-01} after 14~traffic-free days (\texttt{404}/\texttt{410}). During Canary rollouts, clients should move to \texttt{GET /api/v3/flights} only after promotion.
+
+\section{Individual Contribution Statement (E6)}
+Table~\ref{tab:contributions} summarizes each member's agreed responsibility track, delivered artifacts, and estimated share of total project effort (accounting for implementation, coordination, code review, quality assurance, and report authoring).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.5cm} >{\centering\arraybackslash}p{1.1cm}}
+\toprule
+\textbf{Member (ID / Role)} & \textbf{Agreed Scope \& Delivered Components} & \textbf{Report Sections} & \textbf{Est.\ \%} \\
+\midrule
+Lucas Santos (\texttt{1241008}) \newline \textit{Project Manager, Core Architecture \& Data} &
+\textbf{Event Sourcing, Snapshots \& Temporal Queries (WP1):} \texttt{Aircraft} append-only stream, optimistic concurrency, snapshots every 11~events, \texttt{AircraftEventUpcaster}, and \texttt{GET /api/v3/aircraft/\{id\}/state?at=...} (\texttt{ADR-003}, \texttt{ADR-004}). \textbf{gRPC:} internal synchronous communication (\texttt{ADR-008}). \textbf{PM, QA \& Reporting:} Group~$G=6$ parameter derivation, task coordination across all tracks, PR/branch reviews (\#82--\#88, \#90, \texttt{1230850}), \texttt{cd.yml} \texttt{push: main} trigger update (AI-assisted checks declared in Appendix~D), and end-to-end report authoring, formatting, and code-to-Helm verification. &
+Entire report (authoring, editing \& consistency); Secs.~1, 3.1, 8, 9; Appendices~A--D &
+\textbf{30\%} \\
+\addlinespace[2pt]
+Martim Ferreira (\texttt{1230850}) \newline \textit{SecOps \& Observability} &
+\textbf{Security, mTLS \& Secrets (WP4):} Keycloak~\texttt{26.0.7} OAuth2/OIDC, RBAC, Client Credentials, \texttt{auth-service/} removal, private CA/mTLS, 14 Secrets (\texttt{ADR-005}, \texttt{006}, \texttt{009}, \texttt{010}), live \texttt{401}/\texttt{403}/TLS checks. \textbf{Observability (WP2, \#60--\#61):} Jaeger~\texttt{2.13.0}, Loki~\texttt{3.6.3}, RGPD masking \& \texttt{ADR-017}, RabbitMQ mTLS metrics (\texttt{:15691}), health groups + \texttt{HealthProbesTest}, 3 Grafana dashboards, 3 Prometheus alert rules + \texttt{promtool} CI (\texttt{ADR-018}, \texttt{322e73e}), \texttt{rabbitmq.yaml} probe fix, histogram cleanup, \texttt{Journey~3} Postman, \texttt{docs/adr/} index. \textbf{Chaos \& Quality (WP3, \#62):} 15 live failure runs incl.\ F1, ISO/IEC~25010 evaluation (R/C/S/P). &
+Inputs: Secs.~4.1--4.4, 5.2, 6.1--6.2, 8, 9 (review); Appendix~A (\texttt{ADR-017}/\texttt{018}) &
+\textbf{30\%} \\
+\addlinespace[2pt]
+Gustavo Abrantes (\texttt{1231121}) \newline \textit{Orchestration \& Resilience} &
+\textbf{SFO Saga (WP1):} \texttt{flight-service} orchestrator (T1--T4), participant idempotency receipts, compensations, and R0 curfew (\#55, \#65; \texttt{ADR-007}). \textbf{GAUM Saga (WP1):} proposed choreography design, diagram, and comparison (\#66; \texttt{ADR-012}). \textbf{Resilience \& DLQs (WP3):} Resilience4j stack (CB, Retry w/ backoff+jitter, 900\,ms timeout, Bulkhead, HTTP~\texttt{503} fallback), 11 RabbitMQ quorum DLQs, \texttt{SfoSagaMetrics}, \texttt{scripts/test-sfo-resilience.ps1}, and \texttt{rabbitmq-sfo} CI broker gate (\#67--\#71, PR~\#88; \texttt{ADR-013}--\texttt{016}). &
+Inputs: Secs.~2.2, 2.3, 3.2, 3.3, 4.1 (SFO metrics), 5.1 &
+\textbf{20\%} \\
+\addlinespace[2pt]
+Tiago Silva (\texttt{1201107}) \newline \textit{Infrastructure \& Quality} &
+\textbf{Kubernetes \& Autoscaling (WP5):} Helm chart (\texttt{deploy/helm/sidis}, $\ge$2~replicas full, probes, resource budgets), HPA (\texttt{PASS~14/FAIL~0}), Redis Sentinel failover. \textbf{CI/CD (WP5, PR~\#90):} root multi-stage \texttt{Dockerfile}/\texttt{.dockerignore}, \texttt{helm-lint}, \texttt{ci.yml}/\texttt{cd.yml} (GHCR, ephemeral \texttt{k3d}; switched to \texttt{push: main}), \texttt{springdoc~2.8.9}, committed OpenAPI~3.1 specs (\texttt{exportar-openapi.sh}, CI drift check). \textbf{Contracts, A2, SLOs \& Catalogue:} Canary rollout (\texttt{test-canary.sh}), Pact~V3 (\texttt{4.6.17}) + fail-fast CI order, JSON Schemas, \texttt{ProtoContractTest}, \texttt{flight-service} v3 cursor paging \& RFC~9745/8594 deprecation, HTTP SLOs + load test, Backstage catalogue. &
+Secs.~4.1 (SLOs), 7.1--7.7; Appendix~B (OpenAPI, v2/v3) &
+\textbf{20\%} \\
+\midrule
+\multicolumn{3}{r}{\textbf{Total}} & \textbf{100\%} \\
+\bottomrule
+\end{tabularx}
+\caption{Individual contribution statement (E6).}
+\label{tab:contributions}
+\end{table}
+
+\section{AI Use Declaration (E7)}
+Table~\ref{tab:ai-use} documents AI tools used, purposes, representative inputs, and critical verification.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.5cm} >{\raggedright\arraybackslash}p{3cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{7cm}}
+\toprule
+\textbf{Tool (User)} & \textbf{Purpose} & \textbf{Representative Prompts / Inputs} & \textbf{Critical Assessment \& Verification} \\
+\midrule
+Gemini \newline \scriptsize{(Lucas Santos)} & Peer-review assistance on GitHub PR diffs (\#82--\#88, \#90) and branch \texttt{1230850} (\texttt{\#61}, \texttt{\#62}). & Full \texttt{.diff} files and PR/branch updates asking for architectural, edge-case, and risk reviews plus Portuguese comments. & Caught \texttt{ADR-011}/\texttt{012} collision, wrong \texttt{ADR-007} link, 4 vs.\ 5 services in trace JSON, implicit \texttt{bulkhead-aspect-order}, \texttt{501$\rightarrow$503}, \texttt{503$\rightarrow$BulkheadFullException}, PR~\#90 v1--v3 gaps (all resolved in v3: A2, ArgoCD removed, OpenAPI~3.1 committed, catalogue fixes), plus in \texttt{1230850}: missing \texttt{--address 127.0.0.1} in \texttt{rabbitmq.yaml}, duplicate histogram override in 6 services, missing \texttt{promtool} CI hook, and \texttt{ADR-018} bound count wording (all resolved in commit \texttt{322e73e}, CI green). Verified against diffs/logs. \\
+\addlinespace[2pt]
+Gemini \newline \scriptsize{(Lucas Santos)} & LaTeX drafting, refactoring, formatting, and page-budget compaction for \texttt{main.tex}. & \texttt{main.tex}, Helm files, ADR index, PR~\#90 v3, \texttt{1230850} and \texttt{322e73e} diffs to sync tables, metrics, F1 runs, ISO/IEC~25010, and fit within 25 text pages. & Caught missing Appendix~A heading, duplicate Appendix~B/C and Sec.~7 lines, unescaped LaTeX, outdated draft claims (CB/timeout/DLQs, 62/64/67 endpoints, 9 vs.\ 12 ConfigMaps, 14 vs.\ 16 ADRs, Swagger UI confirmed in \texttt{flight}/\texttt{route}, post-\texttt{322e73e} CI and green \texttt{cd.yml} \texttt{push: main} sync). Cross-checked F1/SLO totals against raw logs. \\
+\addlinespace[2pt]
+Claude \newline \scriptsize{(Martim Ferreira)} & Supportive tool across the three project sprints: diagram formatting and doc proofreading (Sprints~1--2); boilerplate, shared patterns, dashboards, logging, and debugging (Sprint~3). & Documentation drafts and diagram layout (Sprints~1--2); prompts to generate boilerplate, replicate shared patterns across services, configure Grafana dashboards, structure logging, and troubleshoot bugs (Sprint~3). & Core architectural decisions and problem-solving remained the author's own (not used for conceptual design). Final artifacts passed CI (\texttt{HealthProbesTest}, \texttt{promtool}), live alert checks, and 15~\texttt{k3d} failure runs (\texttt{\#61}, \texttt{\#62}). \\
+\addlinespace[2pt]
+ChatGPT \newline \scriptsize{(Tiago Silva)} & Primarily drafting shell (\texttt{.sh}) scripts and debugging issues encountered during development. & Requests to write \texttt{.sh} scripts and ad-hoc debugging queries for problems as they arose. & Self-reported usage (no specific edited or rejected outputs listed). Resulting scripts were exercised in local/\texttt{k3d} workflows and CI (e.g., \texttt{scripts/\allowbreak exportar-openapi.sh}). \\
+\addlinespace[2pt]
+Claude \newline \scriptsize{(Gustavo Abrantes)} & Primarily coding assistance, especially for tests within the author's WP1/WP3 scope (SFO/GAUM, Resilience4j, and DLQs). & Self-reported concisely as "mainly Claude" for coding help, especially tests; specific prompts or secondary tools were not detailed. & No specific edited or rejected outputs reported. Resulting artifacts were verified by automated tests and CI (\texttt{test-sfo-resilience.ps1}: 134/134; Dec~26 WP3 rerun: 75/75; \texttt{rabbitmq-sfo} CI gate) and 15 live \texttt{k3d} failure runs (\texttt{\#62}, which also surfaced the documented R3/retry limits). \\
+\bottomrule
+\end{tabularx}
+\caption{AI use declaration (E7).}
+\label{tab:ai-use}
+\end{table}
+
+\end{document}
