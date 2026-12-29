@@ -143,6 +143,8 @@ SIDIS_G6_3DA/
 │   └── realm-aisafe.json  # realm, roles, clients and seed users (secrets as ${ENV} placeholders)
 ├── docs/
 │   ├── postman/
+│   ├── SIDIS-G06-3-Report.pdf
+│   ├── SIDIS-G06-3-Report.tex
 │   └── ...                # global documentation and diagrams
 ├── .env                   # local only (see .env.example)
 ├── .env.example
